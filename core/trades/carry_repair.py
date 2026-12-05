@@ -343,7 +343,7 @@ def run_cli(argv: list[str] | None, *, prog: str, doc: str, version: str, plan_p
 
     import shared.session
 
-    db = os.getenv("TRACKER_DB_PATH") or "/var/lib/mia/tracker/tracker.sqlite3"
+    db = os.getenv("TRACKER_DB_PATH") or "/var/lib/core/tracker/tracker.sqlite3"
     ap = argparse.ArgumentParser(prog=f"python -m {prog}", description=doc.split("\n\n")[0])
     ap.add_argument("--db", default=db, help="the Tracker database (inside the trades container)")
     ap.add_argument("--out", default=None, help="folder for the plan and the backup (default: <db folder>/repairs)")

@@ -83,14 +83,14 @@ def _gate_jobs(tmp_path: Path, s: Path, nm: Path) -> subprocess.CompletedProcess
     w.mkdir()
     (w / "plan.txt").write_text("AREAS\tweb\nVITEST\t\nNODE\t\nPS\t\nPLAYWRIGHT\tcore/web/playwright.config.ts\n"
                                 "TYPECHECK\tcore/web/tsconfig.json\n", encoding="utf-8")
-    (tmp_path / "ops.conf").write_text("PLAYWRIGHT_OFF_UNTIL=2026-12-02\n", encoding="utf-8")
+    (tmp_path / "ops.conf").write_text("PLAYWRIGHT_OFF_UNTIL=2027-01-05\n", encoding="utf-8")
     script = (f'W="{w}"; S="{ROOT}"; IN_SESSION=0; CLIENT_NM="{nm}"; export PATH="/opt/node/bin:$PATH"\n'
               "get() { awk -F'\\t' -v k=\"$1\" '$1 == k {print $2}' \"$W/plan.txt\"; }\n"
               "job_est() { echo \"$2\"; }\n"
               'spec() { local id="$2" dir="$4"; shift 4; echo "JOB $id"; [ "$id" = tsc ] && (cd "$dir" && "$@"); '
               'echo "RC $id $?"; }\n'
               + off + f'\nS="{s}"\n' + jobs)
-    env = {**os.environ, "MM_TEST_CLOCK": "1", "MM_NOW": "2026-11-15T20:00:00+05:30",
+    env = {**os.environ, "MM_TEST_CLOCK": "1", "MM_NOW": "2026-12-05T20:00:00+05:30",
            "MM_OPS_CONF": str(tmp_path / "ops.conf")}
     return subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True, timeout=300)
 

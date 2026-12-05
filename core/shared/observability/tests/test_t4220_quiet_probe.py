@@ -79,4 +79,4 @@ def test_the_chain_follows_the_environment_and_the_stack_sets_notable(caplog, mo
     client.get("/health/ready")                                       # 503: said
     assert [x.split(" answered ")[0] for x in said(caplog)] == ["GET /health/ready"]
     compose = (Path(__file__).resolve().parents[4] / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
-    assert "MIA_HTTP_LINES: notable" in compose
+    assert "MM_HTTP_LINES: notable" in compose

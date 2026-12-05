@@ -1,4 +1,4 @@
-"""T-1554: with MIA_KITE_GATEWAY_READS on, the Server reads holdings and runs the Kite permission probe through the
+"""T-1554: with MM_KITE_GATEWAY_READS on, the Server reads holdings and runs the Kite permission probe through the
 market-data gateway instead of calling Kite itself; off (the default) it reads as before. SIMULATED answers only."""
 from __future__ import annotations
 

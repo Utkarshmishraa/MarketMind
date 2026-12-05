@@ -84,10 +84,10 @@ def test_every_hot_path_is_a_nocopy_volume_and_binds_are_only_the_kept_list():
 def test_the_kite_env_file_stays_on_its_d_bind_outside_the_server_data_volume():
     server = COMPOSE["services"]["broker"]
     mounts = {m["target"]: m for m in server["volumes"]}
-    assert server["environment"]["SERVER_KITE_ENV_FILE"] == "/var/lib/mia/server-kite/.env.local"
-    kite = mounts["/var/lib/mia/server-kite"]
+    assert server["environment"]["SERVER_KITE_ENV_FILE"] == "/var/lib/core/server-kite/.env.local"
+    kite = mounts["/var/lib/core/server-kite"]
     assert kite["type"] == "bind" and kite["source"] == DATA_ROOT + "server-state" and not kite.get("read_only")
-    assert mounts["/opt/mia/server/data"]["type"] == "volume" and mounts["/opt/mia/server/data"]["source"] == "server-state"
+    assert mounts["/opt/core/server/data"]["type"] == "volume" and mounts["/opt/core/server/data"]["source"] == "server-state"
     assert ".env.local" in VOLUMES["server-state"]["exclude"] and ".kite-env-*" in VOLUMES["server-state"]["exclude"]
     others = [n for n, m in _mounts() if m["type"] == "bind" and m["source"].endswith("/server-state") and n != "broker"]
     assert others == []   # no other service ever sees the Kite env folder
@@ -95,22 +95,27 @@ def test_the_kite_env_file_stays_on_its_d_bind_outside_the_server_data_volume():
 
 def test_host_written_folders_stay_binds_laid_over_the_volume():
     ideas = {m["target"]: m for m in COMPOSE["services"]["ideas"]["volumes"]}
-    morning = ideas["/var/lib/mia/orchestrator/morning-check"]
+    morning = ideas["/var/lib/core/orchestrator/morning-check"]
     assert morning["type"] == "bind" and morning["source"].endswith("/orchestrator-state/morning-check") and morning["read_only"]
-    assert COMPOSE["services"]["ideas"]["environment"]["MARKETMIND_VERIFY_DIR"] == "/var/lib/mia/orchestrator/morning-check"
+    assert COMPOSE["services"]["ideas"]["environment"]["MARKETMIND_VERIFY_DIR"] == "/var/lib/core/orchestrator/morning-check"
     assert "morning-check" in VOLUMES["orchestrator-state"]["exclude"]
-    assert ideas["/var/lib/mia/watchdog"]["type"] == "bind" and ideas["/var/lib/mia/watchdog"]["read_only"]
-    day_logs = ideas["/var/lib/mia/day-logs"]   # T-3477: written on the host by log_copy.py, never by a container
+    assert ideas["/var/lib/core/watchdog"]["type"] == "bind" and ideas["/var/lib/core/watchdog"]["read_only"]
+    day_logs = ideas["/var/lib/core/day-logs"]   # T-3477: written on the host by log_copy.py, never by a container
     assert day_logs["type"] == "bind" and day_logs["source"].endswith("/logs") and day_logs["read_only"] is True
     jobs = {m["target"]: m for m in COMPOSE["services"]["jobs"]["volumes"]}
-    assert jobs["/var/lib/mia/archive-outbox"]["type"] == "bind"   # Mirror-Archive.ps1 reads it on the host
-    assert jobs["/var/lib/mia/tracker-ro"]["type"] == "volume" and jobs["/var/lib/mia/tracker-ro"]["read_only"] is True
+    assert jobs["/var/lib/core/archive-outbox"]["type"] == "bind"   # Mirror-Archive.ps1 reads it on the host
+    assert jobs["/var/lib/core/tracker-ro"]["type"] == "volume" and jobs["/var/lib/core/tracker-ro"]["read_only"] is True
 
 
 def test_secrets_are_never_volumes_or_copied():
     for _name, mount in _mounts():
-        if mount["target"] in ("/run/marketmind", "/run/aiad", "/var/lib/mia/insight-session"):
+        if mount["target"] in ("/run/marketmind", "/run/ai"):
             assert mount["type"] == "bind", mount
+    session = VOLUMES["kite-session-state"]
+    assert session["copy"] is False and session["exclude"] == ["session.env"]
+    for _name, mount in _mounts():
+        if mount["target"] == "/var/lib/core/insight-session":
+            assert mount["type"] == "volume" and mount["source"] == "kite-session-state"
     tool = _tool()
     for name in (".env.local", "session.env", "client-token", "session_token", "service-token", "telemetry-token", ".kite-env-x.tmp", "a.pem"):
         assert tool.is_secret(name), name
@@ -150,7 +155,7 @@ def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():
 
 def test_snapshot_reads_the_volumes_and_the_host_written_morning_check():
     action = PS_RUNNER.split("if ($Action -eq 'snapshot')", 1)[1].split("if ($Action -eq 'aiad-token')", 1)[0]
-    assert "Get-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX" in action
+    assert "Get-MmDataVolumes -Prefix $env:MARKETMIND_NAME_PREFIX | Where-Object { $_.Copy }" in action
     assert '"$($v.Name):/data/$($v.HostDir)"' in action
     assert "orchestrator-state/morning-check:/data/orchestrator-state/morning-check:ro" in action
     assert action.index("$volumeMounts") < action.index("data_backup.snapshot")

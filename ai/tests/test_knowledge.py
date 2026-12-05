@@ -14,7 +14,7 @@ from aiad.storage.db import connect, migrate
 
 @pytest.fixture
 def corpus(monkeypatch, tmp_path):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     rag.ensure_rag_schema()
     return monkeypatch
 
@@ -79,7 +79,7 @@ def test_ranking_metrics_deduplicate_and_handle_unanswerable():
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     db = tmp_path / "aiad.sqlite3"
     conn = connect(db)
     migrate(conn)
@@ -114,11 +114,11 @@ def test_knowledge_api_rejects_missing_tokens_browsers_secrets_and_bad_input(api
 
 
 def test_import_copies_a_host_store_read_only_into_an_empty_store(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "host.db"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "host.db"))
     rag.ensure_rag_schema()
     rag.ingest_document(source_type="market_event", source_key="e1", title="SIMULATED event",
                         body="Banks rallied on credit growth.", published_at="2026-10-01T07:00:00Z")
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "aiad.db"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "aiad.db"))
     counts = rag.import_from_sqlite(str(tmp_path / "host.db"))
     assert counts["rag_documents"] == 1 and counts["rag_revisions"] == 1 and counts["rag_chunks"] >= 1
     assert rag.search_knowledge("credit growth banks")["count"] == 1
@@ -127,13 +127,13 @@ def test_import_copies_a_host_store_read_only_into_an_empty_store(tmp_path, monk
 
 
 def test_merge_import_adds_only_missing_documents_and_keeps_aiad_copies(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "host.db"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "host.db"))
     rag.ensure_rag_schema()
     rag.ingest_document(source_type="market_event", source_key="shared", title="SIMULATED host copy",
                         body="Host version of the shared story about metals.", published_at="2026-10-01T07:00:00Z")
     rag.ingest_document(source_type="market_event", source_key="host-only", title="SIMULATED host only",
                         body="Pharma exporters gained on a weaker rupee.", published_at="2026-10-01T08:00:00Z")
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "aiad.db"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "aiad.db"))
     rag.ensure_rag_schema()
     rag.ingest_document(source_type="market_event", source_key="shared", title="SIMULATED ai copy",
                         body="ai version of the shared story about metals.", published_at="2026-10-02T07:00:00Z")
@@ -258,7 +258,7 @@ class _NoFts5(sqlite3.Connection):
 def test_a_sqlite_without_fts5_fails_loudly_never_ranks_by_date(monkeypatch, tmp_path):
     # T-3269: the no-FTS5 fallback is gone; a store that cannot build its search index is an error, not a quiet
     # date-ordered search that still says it ranked by relevance
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "no-fts.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "no-fts.sqlite3"))
     monkeypatch.setattr(rag, "connect_db", lambda path, timeout=3.0: sqlite3.connect(path, timeout=timeout, factory=_NoFts5))
     with pytest.raises(sqlite3.OperationalError, match="fts5"):
         rag.ensure_rag_schema()

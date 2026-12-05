@@ -319,7 +319,7 @@ def test_child_env_extra_rejects_secret_like_names():
     for name in ("ANTHROPIC_API_KEY", "GH_TOKEN", "db_password", "AUTHORIZATION"):
         with pytest.raises(ValueError):
             build_child_env({name: "x"}, source={})
-    assert build_child_env({"AIAD_MODE": "x"}, source={}) == {"AIAD_MODE": "x"}
+    assert build_child_env({"AI_MODE": "x"}, source={}) == {"AI_MODE": "x"}
 
 
 def test_health_warnings_are_redacted(monkeypatch):
@@ -346,4 +346,4 @@ def test_child_env_extra_cannot_bypass_allowlist():
     for name in ("LD_PRELOAD", "NODE_OPTIONS", "PYTHONPATH", "PATH", "HTTPS_PROXY"):
         with pytest.raises(ValueError):
             build_child_env({name: "x"}, source={"PATH": "/bin"})
-    assert build_child_env({"AIAD_MODE": "x"}, source={}) == {"AIAD_MODE": "x"}
+    assert build_child_env({"AI_MODE": "x"}, source={}) == {"AI_MODE": "x"}

@@ -19,7 +19,7 @@ def _refused(*_a, **_k):
 
 
 def _setup(monkeypatch, mode=None):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-token")
     if mode:
         monkeypatch.setenv("MARKETMIND_AI_MODE", mode)
     else:

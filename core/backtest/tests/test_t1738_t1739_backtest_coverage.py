@@ -425,7 +425,7 @@ def test_t2148_the_chain_writes_the_record_right_after_the_last_data_job():
 
 def test_t2148_the_job_writes_recent_sessions_as_a_data_jobs_record(tmp_path, monkeypatch):
     fixture_23_oct(tmp_path)
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     monkeypatch.setattr("backtest.core.load_config", lambda path=None: _config())
     result = tmp_path / "result.json"
     monkeypatch.setenv("BATCH_RESULT_FILE", str(result))

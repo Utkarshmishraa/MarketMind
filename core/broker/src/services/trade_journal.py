@@ -174,7 +174,7 @@ def order_evidence(fill, order, user_id, account):
 
 
 def _gateway_read(name):
-    """T-1555: one account read through the market-data gateway (MIA_KITE_GATEWAY_READS on); a rejected session raises
+    """T-1555: one account read through the market-data gateway (MM_KITE_GATEWAY_READS on); a rejected session raises
     the same 403 HTTPStatusError as a direct read, so the failure memory treats both alike."""
     from src.services import insight_data_client as gw
     try:

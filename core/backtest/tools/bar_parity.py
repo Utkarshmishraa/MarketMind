@@ -402,11 +402,11 @@ def night_main(argv: list[str]) -> int:
     from backtest.tools.forward_paper_trial import default_root
     parser = argparse.ArgumentParser(description="T-3593 nightly: live vs Kite bars, per live stock family")
     parser.add_argument("--session", required=True, type=date.fromisoformat)
-    parser.add_argument("--data", default=None, help="replay data root (default MIA_BACKTEST_DATA_DIR)")
-    parser.add_argument("--store", default=None, help="collector store (default MIA_SIGNAL_DATA_DIR, else <data>/market_minds)")
+    parser.add_argument("--data", default=None, help="replay data root (default MM_BACKTEST_DATA_DIR)")
+    parser.add_argument("--store", default=None, help="collector store (default MM_SIGNAL_DATA_DIR, else <data>/market_minds)")
     args = parser.parse_args(argv)
     data = Path(args.data) if args.data else default_root()
-    store = Path(args.store or os.getenv("MIA_SIGNAL_DATA_DIR") or data / "market_minds")
+    store = Path(args.store or os.getenv("MM_SIGNAL_DATA_DIR") or data / "market_minds")
     if not (store / "bars_1m").is_dir() or not (data / "minute_history" / "minute").is_dir():
         print(f"no live bars under {store} or no minute history under {data}")
         return 2

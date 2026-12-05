@@ -47,13 +47,13 @@ def test_every_pyproject_dependency_is_locked_inside_its_range():
 def test_ai_image_installs_only_the_hashed_lock():
     compose = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
     ai = re.sub(r"\\\n\s*", "", compose["services"]["ai"]["build"]["dockerfile_inline"])
-    assert "COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt" in ai
-    install = next(l for l in ai.splitlines() if "-r /tmp/aiad-runtime.lock.txt" in l)
+    assert "COPY requirements/runtime.lock.txt /tmp/ai-runtime.lock.txt" in ai
+    install = next(l for l in ai.splitlines() if "-r /tmp/ai-runtime.lock.txt" in l)
     assert "--require-hashes" in install and "--only-binary=:all:" in install
-    assert "pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/aiad" in ai   # never re-resolves
+    assert "pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/ai" in ai   # never re-resolves
     # 30 Oct: the build backend is hash-locked too (no isolated download of a floating setuptools at build time)
-    assert "COPY requirements/build.lock.txt /tmp/aiad-build.lock.txt" in ai
-    build = next(l for l in ai.splitlines() if "-r /tmp/aiad-build.lock.txt" in l)
+    assert "COPY requirements/build.lock.txt /tmp/ai-build.lock.txt" in ai
+    build = next(l for l in ai.splitlines() if "-r /tmp/ai-build.lock.txt" in l)
     assert "--require-hashes" in build and "--only-binary=:all:" in build
     lock = (ROOT / "ai" / "requirements" / "build.lock.txt").read_text(encoding="utf-8")
     assert re.search(r"^setuptools==[\d.]+ \\\n\s+--hash=sha256:[0-9a-f]{64}$", lock, re.M)

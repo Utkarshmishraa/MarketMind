@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     """The manual fallback, inside the trades container (TRACKER_DB_PATH: the tracker-state volume; the fills from the
     server by SERVER_API_BASE_URL). Dry run by default: reads the Tracker DB read-only and writes the plan (0600) under
     <tracker DB folder>/repairs; --apply --plan takes a backup there first (carry_repair.apply_with_backup)."""
-    db = Path(os.getenv("TRACKER_DB_PATH") or "/var/lib/mia/tracker/tracker.sqlite3")
+    db = Path(os.getenv("TRACKER_DB_PATH") or "/var/lib/core/tracker/tracker.sqlite3")
     ap = argparse.ArgumentParser(description="T-2389: a stored CNC sale from holdings -> the closed sale (dry run)")
     ap.add_argument("--tracker-db", default=db)
     ap.add_argument("--server-base", default=(os.getenv("SERVER_API_BASE_URL") or "http://broker:8000").rstrip("/"))

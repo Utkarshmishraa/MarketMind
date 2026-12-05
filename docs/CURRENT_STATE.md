@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| broker | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| collector | `2abc2546` | 21 Nov 21:54 IST | deploy collector 2abc2546, check passed |
-| ideas | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| jobs | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| market-data | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| trades | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
-| web | `2abc2546` | 21 Nov 21:53 IST | deploy/gate of 2abc2546, check passed |
+| ai | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| broker | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| collector | `2d5ec916` | 5 Dec 14:03 IST | deploy collector 2d5ec916, check passed |
+| ideas | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| jobs | `4c0cd7e1` | 5 Dec 14:21 IST | deploy/gate of 4c0cd7e1, check passed |
+| market-data | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| trades | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| web | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 21 Nov 21:54 IST · `2abc2546` · collector deployed, check passed · collector at 2abc2546; no ticket names this commit
-- 21 Nov 21:53 IST · `2abc2546` · deployed, check passed · every service at 2abc2546; no ticket names this commit
-- 21 Nov 20:08 IST · `4a43483c` · collector deployed, check passed · collector at 4a43483c; no ticket names this commit
-- 21 Nov 20:08 IST · `4a43483c` · deployed, check passed · every service at 4a43483c; no ticket names this commit
-- 21 Nov 20:01 IST · `290a74a1` · collector deployed, check passed · collector at 290a74a1; no ticket names this commit
+- 5 Dec 14:21 IST · `4c0cd7e1` · deployed (jobs), check passed · jobs at 4c0cd7e1; no ticket names this commit
+- 5 Dec 14:19 IST · `4c0cd7e1` · deployed, check passed · T-4349, T-4350, T-4351, T-4352
+- 5 Dec 14:03 IST · `2d5ec916` · collector deployed, check passed · collector at 2d5ec916; no ticket names this commit
+- 5 Dec 14:00 IST · `2d5ec916` · deployed, check passed · T-4346
+- 5 Dec 03:30 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
@@ -67,7 +67,7 @@
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (77; open tickets whose notes say Monday or in session):
+**In-session checks pending** (78; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -94,7 +94,7 @@
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 52 more (Development page)
+- … and 53 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
@@ -266,7 +266,7 @@ in git history (`git show 543472879:<path>`, `docs/PROCESS.md` section 10):
 
 ---
 
-## 7. Rules (full reasons in `docs/DECISIONS.md` and `CLAUDE.md`)
+## 7. Rules (full reasons in `docs/DECISIONS.md` and `owner.md`)
 
 - **Trading safety:** MarketMind never places, changes or cancels a broker order. AI never approves, sizes or executes a
   trade.

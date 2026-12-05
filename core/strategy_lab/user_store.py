@@ -1,6 +1,6 @@
 """Storage of the user's own strategies and their night research runs (T-1242 / T-1243). Owned by strategy_lab.
 
-One SQLite file, ``<replay data root>/strategy_lab/user_strategies.sqlite3`` (env ``MIA_USER_STRATEGIES_DB``). It sits
+One SQLite file, ``<replay data root>/strategy_lab/user_strategies.sqlite3`` (env ``MM_USER_STRATEGIES_DB``). It sits
 beside the research data the jobs container replays and NOT in the signal engine's ``engine.sqlite3`` (where the
 research ledger lives): the live engine never opens it. Writers, one per table:
 
@@ -25,7 +25,7 @@ from shared.observability.sqlite_pool import pooled_connection
 
 from strategy_lab.user_spec import LABEL, Bounds, UserSpecError, load_bounds, parse_spec
 
-ENV = "MIA_USER_STRATEGIES_DB"
+ENV = "MM_USER_STRATEGIES_DB"
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS user_strategy_versions (
     strategy_id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, spec_json TEXT NOT NULL,
@@ -54,7 +54,7 @@ def default_path() -> Path:
     override = os.getenv(ENV, "").strip()
     if override:
         return Path(override)
-    root = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    root = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
     base = Path(root) if root else BACKTEST_DATA_DIR
     return base / "strategy_lab" / "user_strategies.sqlite3"
 

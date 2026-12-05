@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_TEXT = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
 COMPOSE = yaml.safe_load(COMPOSE_TEXT)
 SERVICES = COMPOSE["services"]
-TARGET = "/var/lib/mia/jobs"
+TARGET = "/var/lib/core/jobs"
 
 
 def _mounts(service: str) -> dict:
@@ -37,7 +37,7 @@ def test_jobs_is_the_only_read_write_user_of_its_volume():
 
 def test_jobs_only_reads_the_decisions_store():
     jobs = _mounts("jobs")
-    for target in ("/var/lib/mia/orchestrator", "/opt/mia/orchestrator/data"):
+    for target in ("/var/lib/core/orchestrator", "/opt/core/orchestrator/data"):
         assert jobs[target]["source"] == "orchestrator-state" and jobs[target]["read_only"] is True, target
     owners = yaml.safe_load((ROOT / "docs" / "architecture" / "owners.yaml").read_text(encoding="utf-8"))["store_mounts"]
     assert not [e for e in owners["exceptions"] if e["service"] == "jobs" and e["store"] == "orchestrator-state"]
@@ -45,17 +45,17 @@ def test_jobs_only_reads_the_decisions_store():
 
 def test_every_moved_file_has_one_place_shared_by_its_writer_and_readers():
     env = {name: SERVICES[name]["environment"] for name in ("jobs", "ideas", "market-data")}
-    readers = {"MIA_PAPER_LEDGER_DB": "ideas", "BATCH_SCHEDULER_STATE": "ideas", "MARKET_EVENTS_DIR": "ideas",
-               "MIA_ARCHIVE_DIR": "market-data"}
+    readers = {"MM_PAPER_LEDGER_DB": "ideas", "BATCH_SCHEDULER_STATE": "ideas", "MARKET_EVENTS_DIR": "ideas",
+               "MM_ARCHIVE_DIR": "market-data"}
     for variable, reader in readers.items():
         value = env["jobs"][variable]
         assert value.startswith(TARGET + "/"), variable
         assert env[reader][variable] == value, (variable, reader)
         assert COMPOSE_TEXT.count(value) == 1, variable   # written once: the anchor both services use
-    assert env["jobs"]["MIA_JOBS_STATE_DIR"] == TARGET
-    assert env["jobs"]["MIA_BUDGET_REPORT_DIR"].startswith(TARGET + "/")
+    assert env["jobs"]["MM_JOBS_STATE_DIR"] == TARGET
+    assert env["jobs"]["MM_BUDGET_REPORT_DIR"].startswith(TARGET + "/")
     for service in ("ideas", "market-data"):   # nothing a reader writes points into the read-only volume
-        assert "MIA_JOBS_STATE_DIR" not in env[service] and "MIA_BUDGET_REPORT_DIR" not in env[service], service
+        assert "MM_JOBS_STATE_DIR" not in env[service] and "MM_BUDGET_REPORT_DIR" not in env[service], service
 
 
 def test_the_storage_page_finds_the_moved_stores_in_the_jobs_volume():

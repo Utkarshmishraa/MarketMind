@@ -2,7 +2,7 @@
 // T-2450 Ask MarketMind (owner decision D1, 30 Oct): one floating button at the bottom right of EVERY page (mounted
 // once by the app shell). Opened from a page it carries that page's subject (?symbol=, or a page's own
 // window.dispatchEvent(new CustomEvent('mm:ask', {detail: {symbol}}))). D2: the facts card first (MarketMind's own
-// facts, no AI), then the AI answer's sentences appended one by one, each already checked by AIAD before it was sent,
+// facts, no AI), then the AI answer's sentences appended one by one, each already checked by ai before it was sent,
 // with sources and the provider label. The panel is a non-modal dialog: Esc closes it and the focus returns to the
 // button; on a phone the button is small and the panel is a bottom sheet. The model is lib/ask-marketmind.ts.
 // T-2524: loaded on first use by the shell's launcher (./AskLauncher.jsx), which hands over its first request (openWith).

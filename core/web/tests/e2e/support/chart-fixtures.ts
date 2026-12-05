@@ -23,8 +23,8 @@ export const leg = (id: string, name: string, ts: string, qty: number, status: '
   anchor_entry: 118.2, opened_at: iso(opened), opened_at_basis: 'FIRST_FILL', pnl, realised: status === 'CLOSED' ? pnl : 0, ltp: 121.4,
   entry_price: 118.6, exit_price: status === 'CLOSED' ? 121 : null, closed_at: status === 'CLOSED' ? iso('11:30:00') : null,
   levels: {status: 'AVAILABLE', stop: 108, current_stop: 112, targets: [131.6, 140], underlying_invalidation: 25110},
-  // T-1529: the Tracker's one level block, carried by every leg (open or closed); the chart's MIA / YOUR lines read only it
-  // T-2050 / T-2376: the stop in force the Tracker decided (here MIA's rule stop; no plan or GTT stop of yours)
+  // T-1529: the Tracker's one level block, carried by every leg (open or closed); the chart's core / YOUR lines read only it
+  // T-2050 / T-2376: the stop in force the Tracker decided (here core's rule stop; no plan or GTT stop of yours)
   level_sources: {mia: {source: 'MIA_RULE', status: 'AVAILABLE', initial_stop: 108, stop: 112, trailed: true, targets: [131.6, 140]},
     yours: {source: 'BROKER_GTT', gtt_stop: null, gtt_target: null, own_stop: null}, in_force: {source: 'MIA_RULE', stop: 112}},
 });

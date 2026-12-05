@@ -102,7 +102,7 @@ def _run(tmp_path, snippet: str, jobs: int = 1) -> subprocess.CompletedProcess:
     script.write_text(
         "set -uo pipefail\n"
         f"W={tmp_path}/w; WT=$W/tmp; S={tmp_path}/s; mkdir -p $W/res $WT $S\n"   # owner 11 Nov 2026: tests' temp is $WT
-        f"MIA_PY={sys.executable}; AIAD_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
+        f"CORE_PY={sys.executable}; AI_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
         "declare -A LABEL=(); n_jobs=0\n" + _queue_code() + "\n" + snippet, encoding="utf-8")
     return subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=300)
 
@@ -133,7 +133,7 @@ def test_a_heavy_file_runs_split_over_shards_and_every_test_runs_exactly_once(tm
                        'for i in "${!SPEC_ID[@]}"; do echo "SPEC ${SPEC_EST[$i]} ${SPEC_LABEL[$i]}"; done\n'
                        'queue_heaviest_first; wait\n'
                        'for r in "${REC[@]}"; do IFS="|" read -r prefix n durf xmls <<<"$r"; '
-                       '"$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
+                       '"$CORE_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
                        '--shards "$n" "${xmls}"*.xml; done\n'
                        'cat $W/res/*.rc\n', jobs=3)
     specs = [line for line in r.stdout.splitlines() if line.startswith("SPEC ")]
@@ -215,7 +215,7 @@ def test_the_impact_gate_verdict_prints_why_a_guard_shard_failed(tmp_path):
     (w / "res" / "ok.rc").write_text("0\n", encoding="utf-8")
     script = tmp_path / "verdict.sh"
     script.write_text("set -uo pipefail\n"
-                      f"W={w}; S={ROOT}; MIA_PY={sys.executable}; failed=()\n"
+                      f"W={w}; S={ROOT}; CORE_PY={sys.executable}; failed=()\n"
                       "declare -A LABEL=([guards]='guards — tests/guards.txt' [ok]='a suite')\n"
                       + verdict + '\necho "FAILED_LIST=${failed[*]}"\n', encoding="utf-8")
     out = subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=120).stdout

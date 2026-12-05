@@ -216,7 +216,7 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await page.goto('/ai');   // T-3409: the AI is its own page
   await expect(nav.getByRole('link', {name: 'AI', exact: true})).toHaveAttribute('aria-current', 'page');
   // the 9 pages, in order
-  await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Dashboard', 'Desk', 'Trades', 'Options', 'Charts', 'News', 'Backtest', 'AI', 'System']);
+  await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI', 'System']);
 });
 
 test('T-1399 / owner 4 Nov: the status chips only in the header group, no prices in the header (shell level)', async ({page}) => {
@@ -315,8 +315,8 @@ test('T-1399 page titles use the navigation names (T-678 / T-1011), sub-pages na
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: 1366, height: 768});
-  for (const [route, title] of [['/trades', 'Trades'], ['/option-chain', 'Options'], ['/option-chain', 'Options'], ['/charts', 'Charts'],
-    ['/ideas', 'Desk'], ['/research', 'Backtest'], ['/system', 'System'], ['/trades?tab=holdings', 'Trades · Holdings'],
+  for (const [route, title] of [['/home', 'Home'], ['/trades', 'Trades'], ['/option-chain', 'Option chain'], ['/charts', 'Charts'],
+    ['/ideas', 'Ideas'], ['/research', 'Research'], ['/system', 'System'], ['/trades?tab=holdings', 'Trades · Holdings'],
     ['/research?tab=paper', 'Research · Paper'], ['/ai', 'AI'], ['/ai/news', 'News']] as const) {
     const response = await page.goto(route, {waitUntil: 'domcontentloaded'});
     expect(response?.status(), `${route} document response`).toBeLessThan(400);

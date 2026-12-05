@@ -1,6 +1,6 @@
-// T-2050 (live 26 Oct, NIFTY 22600 CE): one position showed three stops: the Desk 150.60 (MIA trail), Trades 120 (your
-// broker GTT) and the Chart "to your stop" from MIA's stop. The Tracker's level_sources.in_force (T-2003: your plan > your
-// GTT > MIA rule) is THE stop on every reader; a tighter MIA trail is a second, labelled fact, never "the stop".
+// T-2050 (live 26 Oct, NIFTY 22600 CE): one position showed three stops: the Desk 150.60 (core trail), Trades 120 (your
+// broker GTT) and the Chart "to your stop" from core's stop. The Tracker's level_sources.in_force (T-2003: your plan > your
+// GTT > core rule) is THE stop on every reader; a tighter core trail is a second, labelled fact, never "the stop".
 // T-2507 B2: the Desk shows no open trade any more (Trades, the chart and the alerts read the trade).
 // Fails on the old readers: the Desk row said "SL 150.60", the risk step and the chart tile measured 150.60, the browser
 // approach rule fired on the trail, and a USER_PLAN stop read "no stop" on Trades. SIMULATED data, fixed clock.
@@ -15,7 +15,7 @@ const {positionLevels} = require('../lib/position-levels.js');   // the registry
 const FX = require('../lib/desk-logic/alerts-fx.js');
 
 const NOW = Date.parse('2026-10-26T06:00:00Z');   // 11:30 IST, SIMULATED
-// the 26 Oct shape: MIA's rule stop 107.30 trailed to 150.60; your broker GTT stop 120 covers the whole quantity
+// the 26 Oct shape: core's rule stop 107.30 trailed to 150.60; your broker GTT stop 120 covers the whole quantity
 const SOURCES = {in_force: {stop: 120, source: 'BROKER_GTT', label: 'your broker GTT stop'},
   mia: {source: 'MIA_RULE', status: 'AVAILABLE', stop: 150.6, initial_stop: 107.3, trailed: true, targets: [190, 210]},
   yours: {source: 'BROKER_GTT', gtt_status: 'AVAILABLE', gtt_stop: 120, gtt_target: null, own_stop: null, own_stop_source: null}};
@@ -29,23 +29,23 @@ const TRADE = {status: 'OPEN', side: 'BUY', quantity: 75, avg_price: 160, ltp: 1
   broker_gtt: {status: 'AVAILABLE', triggers: [{label: 'STOP_TRIGGER', trigger: 120, price: 119.5, quantity: 75, covers_position: true}]}};
 
 describe('T-2050 one stop in force on every reader', () => {
-  it('the shared rule: the stop in force, and a tighter MIA trail as its own labelled line', () => {
+  it('the shared rule: the stop in force, and a tighter core trail as its own labelled line', () => {
     const f = stopInForce(ROW);
     expect(f).toMatchObject({stop: 120, source: 'BROKER_GTT', trail: {stop: 150.6, word: 'Rule trail'}});
     expect(f.text).toBe('Rule trail 150.60 · your stop in force 120.00 (GTT)');
-    // MIA in force: no second line
+    // core in force: no second line
     expect(stopInForce({...ROW, level_sources: {...SOURCES, in_force: {stop: 150.6, source: 'MIA_RULE'}}}).trail).toBeNull();
-    // a MIA stop LOOSER than your stop is not shown as a trail
+    // a core stop LOOSER than your stop is not shown as a trail
     expect(stopInForce({...ROW, level_sources: {...SOURCES, mia: {...SOURCES.mia, stop: 110}}}).trail).toBeNull();
   });
 
-  it('short positions: the stop is above, so a LOWER MIA trail is the tighter one', () => {
+  it('short positions: the stop is above, so a LOWER core trail is the tighter one', () => {
     const short = {...ROW, side: 'SELL', level_sources: {...SOURCES, in_force: {stop: 180, source: 'USER_PLAN'}, mia: {...SOURCES.mia, stop: 170, trailed: true}}};
     expect(stopInForce(short)).toMatchObject({stop: 180, source: 'USER_PLAN', trail: {stop: 170}});
     expect(stopInForce({...short, level_sources: {...short.level_sources, mia: {...SOURCES.mia, stop: 190}}}).trail).toBeNull();
   });
 
-  it('the levels reader: SL is the stop in force with its source; the MIA trail is a labelled extra, never SL', () => {
+  it('the levels reader: SL is the stop in force with its source; the core trail is a labelled extra, never SL', () => {
     expect(positionLevels(ROW)).toMatchObject({stop: 120, source: 'BROKER_GTT', trailText: 'Rule trail 150.60'});
   });
 
@@ -72,8 +72,8 @@ describe('T-2050 one stop in force on every reader', () => {
 });
 
 // Live 29 Oct 03:20 (776ac4f2), RELIANCE NOV 1200 CE (anonymised STKB, the live read's level fields): bought at 32.15
-// (1,000), MIA's rule stop 33.90 trailed to 38.15, no GTT and no own plan, so the MIA rule stop 38.15 is in force. The
-// Trades "Targets & stop" card said "MIA's rule stop ₹33.90" and its rule table "Stop (MIA rule) 33.90" beside the Desk
+// (1,000), core's rule stop 33.90 trailed to 38.15, no GTT and no own plan, so the core rule stop 38.15 is in force. The
+// Trades "Targets & stop" card said "core's rule stop ₹33.90" and its rule table "Stop (core rule) 33.90" beside the Desk
 // and Chart 38.15: ruleLevels read levels.stop (the stop at entry) instead of the stop in force.
 const STKB = {status: 'OPEN', side: 'BUY', quantity: 1000, avg_price: 32.15, entry_price: 32.15, anchor_entry: 39.35, ltp: 22.4,
   lot_size: 500, kind: 'OPTION', exchange: 'NFO',

@@ -22,7 +22,7 @@ never read. Inside development: SELECTION window history_from (backtest.yaml, 20
 from 2016-10-18)..2021-12-31 (walk-forward by calendar year), and an
 OUT-OF-SAMPLE window 2022-01-01..end of development, never examined before for these families.
 
-    python -m backtest.tools.ema_cross_study --out <dir>      (MIA_BACKTEST_DATA_DIR = the backtest data root)
+    python -m backtest.tools.ema_cross_study --out <dir>      (MM_BACKTEST_DATA_DIR = the backtest data root)
 """
 from __future__ import annotations
 

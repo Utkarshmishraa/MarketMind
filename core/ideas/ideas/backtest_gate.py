@@ -61,8 +61,8 @@ def gated_events(settings: dict) -> set[str]:
 # ── the verdict file (shared.contracts.backtest_verdict; written by backtest.core.live_verdict) ─────────────────
 
 def verdict_root() -> Path | None:
-    """The backtest data root every container mounts (MIA_BACKTEST_DATA_DIR); None = no verdict file anywhere."""
-    value = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    """The backtest data root every container mounts (MM_BACKTEST_DATA_DIR); None = no verdict file anywhere."""
+    value = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
     return Path(value) if value else None
 
 

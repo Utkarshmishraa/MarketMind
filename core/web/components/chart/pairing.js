@@ -7,7 +7,7 @@
 // - alignedTimes / withWhitespace: lightweight-charts places bars by their index, not their time, so a sparse option
 //   series (minutes without a trade) drew wider bars than its underlying and the candles of one time were not under each
 //   other. Both panes get the union of both panes' candle times; a time a pane has no candle for is a whitespace bar.
-// - paneLevels: the idea and trade lines of a pane from ONE rule for every pane and every timeframe (MIA levels vs YOUR
+// - paneLevels: the idea and trade lines of a pane from ONE rule for every pane and every timeframe (core levels vs YOUR
 //   GTT / own stop on the contract, the idea's invalidation / trigger and your invalidation on the underlying).
 // Read-only research display: nothing here places, changes or suggests an order.
 import {ideaLevelsFor} from '@/lib/chart-history';
@@ -105,7 +105,7 @@ export const timesSignature = times => (Array.isArray(times) && times.length ? `
 
 /**
  * The idea and trade lines of one pane. role 'contract' (or 'single'): the ideas priced on this contract (entry, stop,
- * targets) and your leg's MIA levels vs YOUR GTT / own stop (model.tradeLines, T-1311); role 'underlying': the ideas'
+ * targets) and your leg's core levels vs YOUR GTT / own stop (model.tradeLines, T-1311); role 'underlying': the ideas'
  * underlying invalidation and trigger, an equity idea's levels, and your leg's underlying invalidation. The same rule on
  * every pane and every timeframe: price levels never depend on the candle interval. T-3080: only live ideas, plus the
  * one ended idea this screen was opened on (`recordId`), labelled as ended (chart-history.ideaLevelsFor).

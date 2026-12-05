@@ -7,7 +7,7 @@ is appended, once per new timestamp/book per contract, to ``<root>/<YYYY-MM-DD>/
 tapes what it fetches from Kite (option_quotes.ndjson); the Orchestrator tapes every quote its liquidity gate used,
 whichever source answered (desk_quotes.ndjson), so the replay sees what the live gate saw. The replay serves the latest body
 received at or before the replay clock, relabelled KITE_REPLAY with the recorded session date: it never contacts Kite
-and never presents a recorded quote as live. Recording is off unless MIA_QUOTE_TAPE_DIR is set, and it never
+and never presents a recorded quote as live. Recording is off unless MM_QUOTE_TAPE_DIR is set, and it never
 raises into the quote path (a full disk loses tape lines, not quotes). Market data only: no token, no account data."""
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ MAX_LINES_PER_DAY = 400_000   # ~100 MB at ~250 B a line: a runaway loop stops t
 # T-1602: the ONE setting naming the tape folder, read by every writer (Insight, the liquidity gate) and every reader
 # (session outcomes, paper ledger, alert review, HELD track). 23 Oct: the jobs container did not have the reader's
 # variable (two names, set per service), so every nightly run said the tape was unavailable although it was on disk.
-TAPE_DIR_ENV = "MIA_QUOTE_TAPE_DIR"
+TAPE_DIR_ENV = "MM_QUOTE_TAPE_DIR"
 # T-1344 (from T-1336: a fill at the bid could be assumed for 1 lot only, the tape had no size): Kite /quote returns
 # market depth as the five best bid and offer levels, each {price, quantity, orders}, plus last_trade_time
 # (https://kite.trade/docs/connect/v3/market-quotes/, read 22 Oct 2026). A body that carries a Kite-shaped ``depth``
@@ -82,7 +82,7 @@ def _taped_body(body: dict) -> tuple[dict, dict | None]:
 
 
 def tape_dir() -> Path | None:
-    """The quote-tape root (``<root>/<YYYY-MM-DD>/<file>``) from MIA_QUOTE_TAPE_DIR, or None when it is not set."""
+    """The quote-tape root (``<root>/<YYYY-MM-DD>/<file>``) from MM_QUOTE_TAPE_DIR, or None when it is not set."""
     value = os.getenv(TAPE_DIR_ENV, "").strip()
     return Path(value) if value else None
 

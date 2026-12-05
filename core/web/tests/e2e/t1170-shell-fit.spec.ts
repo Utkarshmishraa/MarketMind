@@ -1,5 +1,6 @@
 import {test, expect} from './support/test';
 import {BASE_URL} from './support/env';
+import {indicesBody, SHELL_NOW} from './support/shell-fixtures';
 import {LAYOUT} from '../../lib/ui-layout.js';
 
 // Owner 21 Oct 2026: "Footer and header look like they are getting cut ... and too squeezed", "our UI should be responsive
@@ -14,11 +15,12 @@ for (const [width, height] of SIZES) {
   test(`T-1170 header and Market panel hold their items and no page scrolls sideways at ${width}x${height}`, async ({page}) => {
     test.setTimeout(120_000);
     const app = new URL(BASE_URL).origin;
-    await page.clock.setFixedTime(new Date('2026-10-21T11:00:00+05:30'));
+    await page.clock.setFixedTime(SHELL_NOW);
     await page.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === app && !url.pathname.startsWith('/api/')) return route.continue();
       if (route.request().method() !== 'GET') return route.abort();
+      if (url.pathname.endsWith('/api/ideas/market/indices')) return route.fulfill({json: indicesBody()});
       return route.fulfill({json: {mode: 'SIMULATED', items: [], checks: [], symbols: [], status: 'UNKNOWN', indices: [], settings: [], jobs: [], alerts: []}});
     });
     await page.setViewportSize({width, height});

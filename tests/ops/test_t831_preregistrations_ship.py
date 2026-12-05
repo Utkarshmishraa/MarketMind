@@ -37,7 +37,7 @@ def test_both_runners_copy_the_reviews_next_to_the_code():
 
 
 def test_the_image_layout_finds_the_preregistration(tmp_path):
-    # the image: code at /opt/mia, REPO resolves to /opt (no docs), the context put docs/reviews under /opt/mia/docs
+    # the image: code at /opt/core, REPO resolves to /opt (no docs), the context put docs/reviews under /opt/core/docs
     opt, mia = tmp_path / "opt", tmp_path / "opt" / "core"
     candidate = pr.CANDIDATES["t857-cap2-15m"]
     target = mia / candidate.preregistration

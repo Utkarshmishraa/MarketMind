@@ -175,19 +175,19 @@ def test_infrastructure_failures_do_not_trigger_paid_escalation(conn):
 
 
 def test_t3646_router_uses_only_the_configured_model_never_a_larger_or_experimental_one(conn, monkeypatch):
-    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    monkeypatch.delenv("AI_PREFERRED_LOCAL_MODEL", raising=False)
     make_trusted(conn, digest="dx")   # even earned trust and residency never move the choice off the configured model
     lora = model("qwen3-8b-mm-lora:experimental", "dx", size=4.9, resident=True)
     big = model("qwen3:14b", "d14", size=8.6)
     small = model("qwen3:8b", "d8", size=4.9)
     d = route(TaskProfile(category="log-analysis"), [lora, big, small], snap(12, ram_gb=32), conn)
     assert d.action == "run_local" and d.model_id == "qwen3:8b"
-    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:14b")
+    monkeypatch.setenv("AI_PREFERRED_LOCAL_MODEL", "qwen3:14b")
     assert route(TaskProfile(category="log-analysis"), [lora, big, small], snap(12, ram_gb=32), conn).model_id == "qwen3:14b"
 
 
 def test_t3646_missing_configured_model_fails_closed_without_another_model(conn, monkeypatch):
-    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    monkeypatch.delenv("AI_PREFERRED_LOCAL_MODEL", raising=False)
     others = [model("qwen3-8b-mm-lora:experimental", "dx", resident=True), model("qwen3:14b", "d14", size=8.6)]
     cfg = RouterConfig(paid_enabled={"claude": True, "codex": True})
     d = route(TaskProfile(category="log-analysis"), others, snap(12, ram_gb=32), conn, cfg)

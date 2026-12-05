@@ -21,7 +21,7 @@ const call = (pathname, { method = 'POST', host = '127.0.0.1:4000', peer = PEER_
   return new NextRequest(new URL(pathname, `${scheme}://${host}`), { method, headers: h, body: method === 'GET' ? undefined : '{"post_id":"1"}' });
 };
 
-afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
 
 describe('T-4238 the extension\'s ingest write', () => {
   it('is recognised only as POST on the exact path with a Bearer token', () => {
@@ -45,7 +45,7 @@ describe('T-4238 the extension\'s ingest write', () => {
   });
 
   it('passes for the owner\'s Tailscale login too', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     const response = await middleware(call(INGEST, { host: TS, login: OWNER, headers: { authorization: TOKEN, ...EXTENSION } }));
     expect(response.status).toBe(200);
   });
@@ -60,7 +60,7 @@ describe('T-4238 the extension\'s ingest write', () => {
   });
 
   it('is still owner-only: a backend container, a tailnet visitor with no login and a tester get 403', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [{ peer: PEER_OTHER }, { peer: null }, { host: TS }, { host: TS, login: 'friend@example.com' }]) {
       const response = await middleware(call(INGEST, { ...who, headers: { authorization: TOKEN, ...EXTENSION } }));
       expect(response.status, JSON.stringify(who)).toBe(403);
@@ -72,7 +72,7 @@ describe('T-4238 the channel reads are owner-only', () => {
   const reads = ['/api/ideas/channel-ideas', '/api/ideas/channel-ideas?day=2026-11-19', '/api/ideas/channel-report', '/api/ideas/channel/window'];
 
   it('a viewer gets the private-read 403 and the owner passes', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of reads) {
       const viewer = await middleware(call(path, { method: 'GET', host: TS }));
       expect(viewer.status, path).toBe(403);

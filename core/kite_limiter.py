@@ -228,7 +228,7 @@ def interval(family: str) -> float:
     return 1.0 / max(target, 0.01)
 
 
-SHARED_DIR = Path("/run/mia/kite-limiter")
+SHARED_DIR = Path("/run/core/kite-limiter")
 
 
 def _fallback_dir() -> Path:
@@ -237,11 +237,11 @@ def _fallback_dir() -> Path:
 
 def state_dir() -> Path:
     """The directory whose files hold each family's next-free slot (see the module note, T-413)."""
-    for name in ("MIA_KITE_LIMITER_DIR", "KITE_LIMITER_DIR"):
+    for name in ("MM_KITE_LIMITER_DIR", "KITE_LIMITER_DIR"):
         value = os.getenv(name, "").strip()
         if value:
             return Path(value)
-    try:   # a user outside the service group (a developer, the release gate) may not even see inside /run/mia
+    try:   # a user outside the service group (a developer, the release gate) may not even see inside /run/core
         if SHARED_DIR.is_dir() and os.access(SHARED_DIR, os.W_OK | os.X_OK):
             return SHARED_DIR
     except OSError:

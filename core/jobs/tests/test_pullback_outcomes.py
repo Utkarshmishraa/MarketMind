@@ -46,7 +46,7 @@ def run(services, session="2026-11-09", monkeypatch=None):
 
 
 def test_a_read_gets_its_same_day_outcome_and_price_and_stays_due(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     services = Services([READ], [bar("2026-11-09", "11:00", 101), bar("2026-11-09", "15:25", 99)],
                         [bar("2026-11-09", "15:25", 8)])
     out = run(services)
@@ -57,14 +57,14 @@ def test_a_read_gets_its_same_day_outcome_and_price_and_stays_due(monkeypatch):
 
 
 def test_candles_before_the_read_do_not_count(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     services = Services([READ], [bar("2026-11-09", "09:30", 50), bar("2026-11-09", "15:25", 101)], [])
     run(services)
     assert services.saved[0]["outcome"]["held_day"] is True
 
 
 def test_each_instrument_is_read_once_per_run(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     second = {**READ, "read_id": "read-0002"}
     services = Services([READ, second], [bar("2026-11-09", "15:25", 101)], [bar("2026-11-09", "15:25", 8)])
     run(services)
@@ -72,16 +72,16 @@ def test_each_instrument_is_read_once_per_run(monkeypatch):
 
 
 def test_ai_off_is_not_a_failure_and_writes_nothing(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     services = Services([READ], [], [], ai_up=False)
     assert run(services) == {"status": "AI_OFF", "scored": 0} and services.saved is None
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN")
-    monkeypatch.delenv("SCHEDULER_AIAD_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("AI_CLIENT_TOKEN")
+    monkeypatch.delenv("SCHEDULER_AI_TOKEN_FILE", raising=False)
     assert run(services)["status"] == "AI_OFF"
 
 
 def test_a_read_without_scoring_facts_is_left_out(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     services = Services([{**READ, "facts": {}}], [], [])
     assert run(services)["scored"] == 0 and services.saved == []
 

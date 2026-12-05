@@ -44,9 +44,9 @@ _SERVICE_HOST = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 def service_hosts() -> frozenset[str]:
     """T-795 (owner 15 Oct): in Docker, core reaches ai on the private compose network by its service name. Only the
-    bearer-token SERVICE routes accept that one name (AIAD_SERVICE_HOST, a single DNS label such as 'aiad'); the
+    bearer-token SERVICE routes accept that one name (AI_SERVICE_HOST, a single DNS label such as 'aiad'); the
     browser-session routes stay loopback-only. Unset or malformed = loopback only (the default)."""
-    name = os.environ.get("AIAD_SERVICE_HOST", "").strip().lower()
+    name = os.environ.get("AI_SERVICE_HOST", "").strip().lower()
     return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
 
 

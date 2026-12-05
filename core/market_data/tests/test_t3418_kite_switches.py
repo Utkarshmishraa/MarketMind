@@ -7,6 +7,7 @@ values; the test answers status, time taken and a short summary with counts only
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -16,6 +17,13 @@ from market_data.tests.test_t1554_account_reads import app_with  # noqa: F401  (
 
 UUID = "550e8400-e29b-41d4-a716-446655440000"
 ALERTS = [{"uuid": UUID, "name": "SIM", "status": "enabled"}, {"uuid": UUID, "name": "SIM 2", "status": "disabled"}]
+
+
+class FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        fixed = cls(2026, 11, 12, 12, tzinfo=UTC)
+        return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
 
 
 def _switches(off: set[str]):
@@ -102,6 +110,7 @@ def test_the_basket_test_prices_a_nifty_calendar_spread(monkeypatch, switched):
     from datetime import date
     from market_data import kite_api_probe
     switched(set())
+    monkeypatch.setattr(kite_api_probe, "datetime", FixedDateTime)
     rows = [{"segment": "NFO-FUT", "name": "NIFTY", "expiry": "2026-12-29", "tradingsymbol": "NIFTY26DECFUT",
              "lot_size": 75, "instrument_token": 2},
             {"segment": "NFO-FUT", "name": "NIFTY", "expiry": "2026-11-24", "tradingsymbol": "NIFTY26NOVFUT",

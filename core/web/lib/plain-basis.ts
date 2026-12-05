@@ -5,7 +5,7 @@
 import {CODES, ID_SOURCE as ID, STATUS_WORDS, plainText as wordsOf} from '@/lib/ui-core/plain-words.js';
 
 const BASIS_CODES = ['SINCE_ENTRY_FILLS_FIFO_V1', 'TODAY_CARRY_AT_PREV_CLOSE_FILLS_FIFO_V1', 'TODAY_OPENED_TODAY_FILLS_FIFO_V1',
-  'FILLS_FIFO_V1', 'MIA_ESTIMATE_COSTS_YAML'];
+  'FILLS_FIFO_V1', 'MM_ESTIMATE_COSTS_YAML'];
 const FORMULAS = [
   ['net_since_entry = gross_since_entry - charges_since_entry', 'Net is gross minus charges'],
   ['net_today = pnl_today - charges_today', "Net today is today's profit or loss minus today's charges"],

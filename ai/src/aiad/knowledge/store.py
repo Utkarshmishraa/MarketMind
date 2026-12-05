@@ -52,7 +52,7 @@ def ensure_rag_schema(timeout: float | None = None) -> bool:
 
 
 def _db_path() -> str:
-    override = os.environ.get("AIAD_KNOWLEDGE_DB")
+    override = os.environ.get("AI_KNOWLEDGE_DB") or os.environ.get("AIAD_KNOWLEDGE_DB")
     return override or str(default_data_dir() / "knowledge.sqlite3")
 
 

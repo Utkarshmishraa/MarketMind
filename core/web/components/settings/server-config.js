@@ -1,12 +1,12 @@
 // the Kite redirect URL, READ from configuration (never typed into
-// the code): MIA_KITE_REDIRECT_URL in the client's environment, else the same key in /etc/mia/mia.conf. Not set is shown as
+// the code): MARKETMIND_KITE_REDIRECT_URL in the client's environment, else the same key in /etc/marketmind/marketmind.conf. Not set is shown as
 // NOT CONFIGURED, never guessed. It is the web server's environment, not core/config, so it stays here (the
 // schedule and facts come from the Orchestrator's config/context read). Nothing secret is read: mia.conf is scanned for
 // this one key.
 import {readFile} from 'node:fs/promises';
 import {MIA_CONF} from '../system/server-config';
 
-export const REDIRECT_KEY = 'MIA_KITE_REDIRECT_URL';
+export const REDIRECT_KEY = 'MARKETMIND_KITE_REDIRECT_URL';
 
 /** A configured redirect URL is used only when it is an absolute http(s) URL whose path ends in /kite-callback. */
 export function validRedirect(value) {
@@ -28,21 +28,22 @@ export function kiteRedirect({env = process.env, miaConf = null} = {}) {
     return url ? {url, key: REDIRECT_KEY, source: `${REDIRECT_KEY} (environment)`, problem: null}
       : {url: null, key: REDIRECT_KEY, source: `${REDIRECT_KEY} (environment)`, problem: 'set but not an http(s) URL ending in /kite-callback'};
   }
-  const m = new RegExp(`^\\s*${REDIRECT_KEY}=["']?([^"'\\s#]+)`, 'm').exec(String(miaConf || ''));
+  const conf = String(miaConf || '');
+  const m = new RegExp(`^\\s*${REDIRECT_KEY}=["']?([^"'\\s#]+)`, 'm').exec(conf);
   if (m) {
     const url = validRedirect(m[1]);
-    return url ? {url, key: REDIRECT_KEY, source: `${REDIRECT_KEY} in /etc/mia/mia.conf`, problem: null}
-      : {url: null, key: REDIRECT_KEY, source: `${REDIRECT_KEY} in /etc/mia/mia.conf`, problem: 'set but not an http(s) URL ending in /kite-callback'};
+    return url ? {url, key: REDIRECT_KEY, source: `${REDIRECT_KEY} in /etc/marketmind/marketmind.conf`, problem: null}
+      : {url: null, key: REDIRECT_KEY, source: `${REDIRECT_KEY} in /etc/marketmind/marketmind.conf`, problem: 'set but not an http(s) URL ending in /kite-callback'};
   }
   return {url: null, key: REDIRECT_KEY, source: 'not set', problem: null};
 }
 
 /** Pass the callback explicitly from the server runtime to avoid losing it in the standalone bundle. */
 export function runtimeKiteRedirect({redirectUrl, miaConf = null} = {}) {
-  return kiteRedirect({env: {MIA_KITE_REDIRECT_URL: redirectUrl}, miaConf});
+  return kiteRedirect({env: {MARKETMIND_KITE_REDIRECT_URL: redirectUrl}, miaConf});
 }
 
-export async function loadKiteRedirect({redirectUrl = process.env.MIA_KITE_REDIRECT_URL} = {}) {
+export async function loadKiteRedirect({redirectUrl = process.env.MARKETMIND_KITE_REDIRECT_URL} = {}) {
   const miaConf = await readFile(MIA_CONF, 'utf8').catch(() => null);
   return runtimeKiteRedirect({redirectUrl, miaConf});
 }

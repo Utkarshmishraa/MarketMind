@@ -39,7 +39,7 @@ def test_no_outbox_folder_writes_nothing(watchdog, tmp_path):
 
 def test_the_collector_reads_it_through_its_existing_archive_outbox_bind():
     feed = (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")
-    assert "/archive-outbox" in feed and "target: /var/lib/mia/archive-outbox" in feed
+    assert "/archive-outbox" in feed and "target: /var/lib/core/archive-outbox" in feed
 
 
 def test_a_failed_write_is_reported_not_swallowed(watchdog, tmp_path):

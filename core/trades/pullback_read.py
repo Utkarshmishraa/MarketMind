@@ -60,7 +60,7 @@ def load_config() -> dict[str, Any]:
 
 
 def _ai() -> tuple[str, str]:
-    return os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), client_token()
+    return os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/"), client_token()
 
 
 def read_id_of(position_id: str, timeframe: str, candle_at: datetime) -> str:

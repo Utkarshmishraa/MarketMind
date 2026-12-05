@@ -793,7 +793,7 @@ def main(argv=None) -> int:
                                                 "(backtest.sandbox.package_replay); default the day's Strategy "
                                                 "ideas and held strategies (backtest.sandbox.package_sources)")
     parser.add_argument("--tracker-db", help="the Tracker store (held strategies), read only; default "
-                                             "$MIA_TRACKER_DB_ARCHIVE")
+                                             "$MM_TRACKER_DB_ARCHIVE")
     args = parser.parse_args(argv)
     run_dir = Path(args.run).resolve()
     trades = json.loads(Path(args.trades_file).read_text(encoding="utf-8")) if args.trades_file else None

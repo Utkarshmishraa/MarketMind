@@ -1,7 +1,7 @@
-"""T-1830 prep: the shadow comparison that proves the market-data gateway account reads before MIA_KITE_GATEWAY_READS
+"""T-1830 prep: the shadow comparison that proves the market-data gateway account reads before MM_KITE_GATEWAY_READS
 is switched on. It never flips that switch.
 
-While the switch is OFF and ``MIA_KITE_GATEWAY_SHADOW`` is on (default on), the Server samples holdings, trades,
+While the switch is OFF and ``MM_KITE_GATEWAY_SHADOW`` is on (default on), the Server samples holdings, trades,
 orders and margins both ways: the direct read it uses today (``broker_positions._get_json``: the shared Kite limiter)
 and the gateway read the switch would use (``insight_data_client.account``). At most every SAMPLE_SECONDS in the
 session (market_state_service.scan_phase == "session") plus once after the close; nothing off-market or on a day the
@@ -26,7 +26,7 @@ from typing import Any, Callable
 from shared.contracts import gateway_reads
 from src.services import market_state_service
 
-SHADOW_SWITCH = "MIA_KITE_GATEWAY_SHADOW"
+SHADOW_SWITCH = "MM_KITE_GATEWAY_SHADOW"
 NAMES = ("holdings", "trades", "orders", "margins")
 SAMPLE_SECONDS = 900          # owner/lead 25 Oct: at most every 15 min in session (it doubles the account reads)
 LOOP_SECONDS = 60             # how often the worker checks the plan

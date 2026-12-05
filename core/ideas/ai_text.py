@@ -29,7 +29,7 @@ def _token() -> str:
 
 
 def _cfg() -> tuple[str, str]:
-    return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
+    return (os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
 
 
 # T-2451, one timeout chain: the time budget of each kind of answer, in this one place. ai receives it
@@ -90,7 +90,7 @@ def runtime_off() -> bool:
 async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dict[str, Any]:
     base, token = _cfg()
     if not token:
-        raise AiadUnavailable("AI service not configured (AIAD_CLIENT_TOKEN)")
+        raise AiadUnavailable("AI service not configured (AI_CLIENT_TOKEN)")
     from ideas import ai_demand
 
     # T-3495: the AI is used now: the host watchdog starts ai and Ollama when they rest, and keeps them while used

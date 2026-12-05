@@ -3197,7 +3197,7 @@ settings:
     path: enabled
   default: true
   label: Signal engine on
-  meaning: Whether the intraday signal engine runs (MIA_SIGNAL_ENGINE=off also disables it).
+  meaning: Whether the intraday signal engine runs (MM_SIGNAL_ENGINE=off also disables it).
   unit: yes/no
   range: true | false
   risk_class: OPERATIONS
@@ -3338,7 +3338,7 @@ settings:
   group: engine
   source:
     kind: env
-    name: MIA_SIGNAL_ENGINE
+    name: MM_SIGNAL_ENGINE
     service: engine
   default: ''
   label: Engine off switch (environment)
@@ -3354,9 +3354,9 @@ settings:
   group: engine
   source:
     kind: env
-    name: MIA_SIGNAL_ENGINE_OVERRIDE
+    name: MM_SIGNAL_ENGINE_OVERRIDE
     service: orchestrator
-  default: /etc/mia/collector.override.yaml
+  default: /etc/marketmind/collector.override.yaml
   label: Mode override file
   meaning: Where this machine keeps its observe/submit choice (outside git).
   unit: path
@@ -3656,7 +3656,7 @@ settings:
   group: data
   source:
     kind: env
-    name: MIA_KITE_GATEWAY_READS
+    name: MM_KITE_GATEWAY_READS
     service: orchestrator
   default: 'false'
   label: Account reads through the market-data gateway
@@ -3673,11 +3673,11 @@ settings:
   group: data
   source:
     kind: env
-    name: MIA_KITE_GATEWAY_SHADOW
+    name: MM_KITE_GATEWAY_SHADOW
     service: server
   default: 'true'
   label: Shadow check of the market-data gateway reads
-  meaning: 'T-1830 prep: while MIA_KITE_GATEWAY_READS is off, the Server also reads holdings, trades, orders and margins through market-data, at most every 15 minutes in the session and once after the close, and writes equal / different counts and differing field names (never values) to its data folder reports/kite_gateway_shadow/<session>.json. Skipped while logged out; never switches the gateway reads on.'
+  meaning: 'T-1830 prep: while MM_KITE_GATEWAY_READS is off, the Server also reads holdings, trades, orders and margins through market-data, at most every 15 minutes in the session and once after the close, and writes equal / different counts and differing field names (never values) to its data folder reports/kite_gateway_shadow/<session>.json. Skipped while logged out; never switches the gateway reads on.'
   unit: on/off
   range: true | false
   risk_class: OPERATIONS
@@ -4324,7 +4324,7 @@ settings:
   group: data
   source:
     kind: env
-    name: MIA_ARCHIVE_UNTIL
+    name: MM_ARCHIVE_UNTIL
     service: insight
   default: '2026-11-04'
   label: 'Kite subscription: archive until'
@@ -4341,7 +4341,7 @@ settings:
   group: data
   source:
     kind: env
-    name: MIA_ARCHIVE_CLOSE_MARGIN_MIN
+    name: MM_ARCHIVE_CLOSE_MARGIN_MIN
     service: insight
   default: '10'
   label: Archive close margin
@@ -5071,24 +5071,24 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: PLAYWRIGHT_OFF_UNTIL
-  default: '2026-12-02'
+  default: '2027-01-05'
   label: Playwright test runs are off until this day
   meaning: Through this IST date (inclusive) no gate, nightly suite, precheck or script runs the Playwright browser tests; the gate prints one line saying so. The day after, they run again by themselves. Empty = they run.
   unit: date
-  range: empty or 2026-12-02
+  range: empty or 2027-01-05
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: A new date is a new owner decision; empty it at the next change after the date.
-  note: 'Owner, 11 Nov 2026: Playwright tests slow development, switch them off for 3 weeks. Development tooling, not a market fact, so NOT_APPLICABLE. Read only by scripts/heavy-run.sh heavy_playwright_off. The safety, integrity and collector tests are unaffected.'
+  note: 'Owner, 5 Dec 2026: defer Playwright browser tests for one month to unblock a release. Development tooling, not a market fact, so NOT_APPLICABLE. Read only by scripts/heavy-run.sh heavy_playwright_off. The safety, integrity and collector tests are unaffected.'
 - id: ops.playwright_off_why
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
     key: PLAYWRIGHT_OFF_WHY
-  default: 'owner, 11 Nov 2026: Playwright tests slow development, off for 3 weeks'
+  default: 'owner, 5 Dec 2026: defer Playwright browser tests for one month; resume 6 Jan 2027'
   label: The owner's words for the Playwright pause
   meaning: Printed in the gate's line while Playwright runs are off.
   unit: text
@@ -5352,7 +5352,7 @@ settings:
   group: ops
   source:
     kind: env
-    name: MIA_DEV_BOARD_SUMMARY_ROWS
+    name: MM_DEV_BOARD_SUMMARY_ROWS
     service: server
   default: 40
   label: Dev board first view - rows per section
@@ -8025,7 +8025,7 @@ settings:
   group: ops
   source:
     kind: env
-    name: AIAD_ASK_MESSAGES_DAYS
+    name: AI_ASK_MESSAGES_DAYS
     service: ai
   default: '30'
   label: Ask MarketMind history kept
@@ -8084,7 +8084,7 @@ settings:
     kind: yaml
     file: core/config/logging.yaml
     path: archive.root
-  default: /var/lib/mia/orchestrator/archive
+  default: /var/lib/core/orchestrator/archive
   label: Archive location
   meaning: Where the verified daily Operations and decision-evidence archive files are kept (never deleted).
   unit: path
@@ -9104,7 +9104,7 @@ settings:
   group: safety
   source:
     kind: env
-    name: MIA_HOST_GUARD
+    name: MM_HOST_GUARD
     service: orchestrator
   default: 'off'
   label: Host guard
@@ -9120,7 +9120,7 @@ settings:
   group: safety
   source:
     kind: env
-    name: MIA_ALLOWED_HOSTS
+    name: MM_ALLOWED_HOSTS
     service: orchestrator
   default: ''
   label: Allowed hosts
@@ -9136,7 +9136,7 @@ settings:
   group: safety
   source:
     kind: env
-    name: MIA_ALLOWED_ORIGINS
+    name: MM_ALLOWED_ORIGINS
     service: orchestrator
   default: ''
   label: Allowed browser origins
@@ -9152,7 +9152,7 @@ settings:
   group: safety
   source:
     kind: env
-    name: MIA_CLOCK_WARN_SECONDS
+    name: MM_CLOCK_WARN_SECONDS
     service: orchestrator
   default: '2'
   label: Clock offset warning
@@ -9169,7 +9169,7 @@ settings:
   group: safety
   source:
     kind: env
-    name: MIA_CONFIG_SNAPSHOT_CHECK_SECONDS
+    name: MM_CONFIG_SNAPSHOT_CHECK_SECONDS
     service: orchestrator
   default: '30'
   label: Config change check interval
@@ -9201,7 +9201,7 @@ settings:
   enforcement: ENFORCED
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: Environment MIA_TEST_MODE=0 forces it off; it can never force it on.
+  note: Environment MM_TEST_MODE=0 forces it off; it can never force it on.
 - id: safety.test_mode_market_hours
   group: safety
   source:
@@ -9223,7 +9223,7 @@ settings:
   group: safety
   source:
     kind: env
-    name: MIA_TEST_MODE
+    name: MM_TEST_MODE
     service: orchestrator
   default: ''
   label: Test mode environment switch

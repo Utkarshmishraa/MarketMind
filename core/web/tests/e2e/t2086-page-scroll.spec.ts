@@ -71,14 +71,10 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
         await expect(shell).toBeVisible();
         // T-2449 / T-2482: Market insight draws its options tool after mount; the long content goes in once it is there
         if (route === '/option-chain') await expect(page.getByTestId('market-insight-screen')).toBeVisible({timeout: 30_000});
-        // Layout stress fixture: long read-only content in the page, rather than an
-        // artificially tall shell. Every route uses the same shell scroll contract.
+        // Layout stress fixture: side lists scroll their own long content; other pages extend the shell scroller.
         await shell.evaluate(root => {
-          // T-2419: beside a list the main column (the case) is pinned and scrolls on its own (overscroll contained), and
-          // the list is what extends the page: on such a page the long content goes in the list
-          // (Market insight is two templates, the options tool then the research details: the last one ends the page)
-          const pages = root.querySelectorAll('.ui-page');
-          const page = root.querySelector('.ui-list') || pages[pages.length - 1] || root.firstElementChild || root;
+          // A ui-page clips its canvas. Content without a side list must extend the shell, not that clipped canvas.
+          const content = root.querySelector('.ui-list') || root;
           const details = document.createElement('section');
           details.setAttribute('data-testid', 'long-readonly-details');
           details.style.flex = 'none';
@@ -86,20 +82,25 @@ for (const [width, height] of [[384, 800], [1197, 900], [1366, 768], [1920, 1080
             const p = document.createElement('p'); p.textContent = `SIMULATED detail ${i + 1}: entry, stop, target and timestamp remain readable.`;
             details.append(p);
           }
-          page.append(details);
+          content.append(details);
         });
-        const before = await shell.evaluate(n => n.scrollTop);
-        // the wheel goes over the list column where a page has one (over the pinned case it scrolls the case, T-2419)
-        const list = page.locator('.ui-list').first();
-        if ((await list.count()) && await list.isVisible()) await list.hover({position: {x: 20, y: 20}});
+        const list = shell.locator('.ui-list').first();
+        const listCanScroll = (await list.count()) > 0 && await list.evaluate(n => {
+          const overflowY = getComputedStyle(n).overflowY;
+          return (overflowY === 'auto' || overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 1;
+        });
+        const scrollOwner = listCanScroll ? list : shell;
+        const before = await scrollOwner.evaluate(n => n.scrollTop);
+        if (listCanScroll) await list.hover({position: {x: 20, y: 20}});
         else await shell.hover();
         await page.mouse.wheel(0, height);
-        await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBeGreaterThan(before);
-        await shell.evaluate(n => { n.scrollTop = n.scrollHeight; });
-        await expect(shell.getByTestId('long-readonly-details').locator('p').last()).toBeInViewport();
+        await expect.poll(() => scrollOwner.evaluate(n => n.scrollTop)).toBeGreaterThan(before);
+        const lastDetail = shell.getByTestId('long-readonly-details').locator('p').last();
+        await lastDetail.scrollIntoViewIfNeeded();
+        await expect(lastDetail).toBeInViewport();
         expect(await shell.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true);
-        await shell.evaluate(n => { n.scrollTop = 0; });
-        await expect.poll(() => shell.evaluate(n => n.scrollTop)).toBe(0);
+        await scrollOwner.evaluate(n => { n.scrollTop = 0; });
+        await expect.poll(() => scrollOwner.evaluate(n => n.scrollTop)).toBe(0);
       } finally { await fx?.close(); }
     });
   });

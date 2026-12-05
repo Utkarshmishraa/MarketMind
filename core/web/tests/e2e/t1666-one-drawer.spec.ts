@@ -6,10 +6,10 @@ import * as F from '../market-insight-fixtures.js';
 // opened as a second drawer stacked over it; "model inside model - unable to read the data behind the model"). The rule,
 // app-wide in the one drawer (components/ui/Drawer.tsx): only ONE drawer is ever in the DOM. A drawer opened from inside
 // the open drawer replaces it and keeps a Back step ("‹ Back · Esc" and Esc return to it with its state); Esc on the
-// first drawer closes it; a drawer opened from the page clears the stack. No dim over the page: it stays readable beside
-// the drawer. SIMULATED backends, fixed clock, 1366x768.
+// first drawer closes it; a drawer opened from the page clears the stack. Since 12 Nov the owner calls for one
+// centred modal and one backdrop. SIMULATED backends, fixed clock, 1366x768.
 // FUNCTIONAL: one `.ui-drawer` at most at every moment of the walk (a page-wide observer counts them), Back and Esc behave.
-// UX: the page beside the drawer is not covered (no scrim), focus goes into the drawer and back to the opener.
+// UX: focus goes into the drawer and back to the opener.
 // Fails on the old app: Options drew its chart drawers as a second overlay (own scrim, aria-modal) over the page's card
 // drawer, the quick view and the Dashboard research drawer were second drawers too, and no drawer had a Back step.
 
@@ -42,17 +42,9 @@ async function settle(page: Page) {
   if (await kpis.count()) await expect(kpis.first()).toHaveAttribute('data-kpi-ready', 'true', {timeout: 40_000});
 }
 
-/** The page beside the open drawer is readable: the drawer takes one side and nothing dims or covers the rest. */
-async function pageStaysReadable(page: Page) {
-  const r = await page.evaluate(() => {
-    const d = document.querySelector('.ui-drawer[data-open="true"]')!.getBoundingClientRect();
-    const box = (document.querySelector('.app-content') || document.body).getBoundingClientRect();
-    const x = Math.max(box.left + 4, d.left - 40), y = box.top + box.height / 2;
-    const hit = document.elementFromPoint(x, y) as HTMLElement | null;
-    return {drawerLeft: d.left, boxLeft: box.left, covered: Boolean(hit && hit.closest('[class*="crim"], [class*="backdrop"], .ui-drawer'))};
-  });
-  expect(r.drawerLeft - r.boxLeft, 'the drawer leaves the page visible beside it').toBeGreaterThan(100);
-  expect(r.covered, 'no scrim or backdrop over the page beside the drawer').toBe(false);
+async function expectSingleModal(page: Page) {
+  await expect(page.locator('[data-drawer-backdrop]')).toHaveCount(1);
+  await expect(page.locator(`${OPEN}[aria-modal="true"]`)).toBeVisible();
 }
 
 /** From a drawer, open the first drawer link inside it; checks Back and Esc. Returns false when the drawer has none. */
@@ -76,7 +68,7 @@ async function nestedStep(page: Page, firstTitle: string) {
   return true;
 }
 
-/** Opens card drawers in turn until one holds a drawer link; then the page-replaces-the-stack check; then Esc closes. */
+/** Opens card drawers until one holds a nested link and checks that Escape closes the root drawer. */
 async function walk(page: Page, name: string) {
   const titles = page.locator('article.ui-card[data-card] > header button.ui-card-title, .ui-kpi[data-kpi]:not([data-kpi-hidden])').filter({visible: true});
   const n = Math.min(await titles.count(), 10);
@@ -92,20 +84,10 @@ async function walk(page: Page, name: string) {
     await expect(open).toBeVisible();
     await expect(page.locator(DRAWER), `${name}: one drawer`).toHaveCount(1);
     opened += 1;
-    if (opened === 1) await pageStaysReadable(page);
+    if (opened === 1) await expectSingleModal(page);
     const title = (await open.locator('.ui-drawer-title').first().textContent()) || '';
     nested = await nestedStep(page, title);
-    // from the page while a drawer is open (a title left of it, not under it): it replaces the drawer, no Back
-    const left = await page.locator(OPEN).evaluate(d => d.getBoundingClientRect().left);
-    const boxes = await titles.evaluateAll(ns => ns.map(el => el.getBoundingClientRect().right));
-    const j = boxes.findIndex((right, k) => k !== i && right > 0 && right < left - 4);
-    if (j >= 0) {
-      await titles.nth(j).click();
-      if (await page.locator(OPEN).count()) {
-        await expect(page.locator(DRAWER), `${name}: a page click while a drawer is open keeps one drawer`).toHaveCount(1);
-        await expect(page.locator(`${OPEN} [data-drawer-back]`), `${name}: opened from the page, so no Back`).toHaveCount(0);
-      }
-    }
+    await expect(page.locator(`${OPEN} [data-drawer-back]`), `${name}: root drawer has no Back`).toHaveCount(0);
     await page.keyboard.press('Escape');   // Esc on the first drawer closes it
     await expect(page.locator(OPEN)).toHaveCount(0);
   }
@@ -130,59 +112,53 @@ for (const v of [...PAGES.filter(p => p.path !== '/ideas'), ...MORE_VIEWS]) {
     if (MUST_NEST.has(v.name)) expect(res.nested, `${v.name}: a drawer link inside a drawer was walked`).toBe(true);
     const s = await seen(page);
     expect(s.max, `${v.name}: drawers in the DOM at once`).toBeLessThanOrEqual(1);
-    expect(s.modal, `${v.name}: dimmed modal dialogs`).toBe(0);
+    expect(s.modal, `${v.name}: simultaneous modal dialogs`).toBeLessThanOrEqual(1);
   });
 }
 
-test('T-1666 Options (T-3663: the option chart is a full-width row now, so Price vs positions stands in): a chart drawer and Volatility by strike (Part 9: was Easy to trade?) are never two drawers; Back keeps the scroll', async ({page}) => {
+test('T-1666 Option chain: Price vs OI is inline and Back from position flow restores the card scroll', async ({page}) => {
   test.setTimeout(120_000);
   await watchDrawers(page);
   await page.clock.setFixedTime(new Date(F.NOW));
   await mockOptions(page);
   await page.goto('/option-chain?symbol=NIFTY');
   await settle(page);
-  const card = page.locator('article.ui-card[data-card="iv"]');
-  // the order of the screenshot: the 5-minute option chart is open, then the volatility card is opened
+  const card = page.locator('article.ui-card[data-card="change"]');
   await page.getByTestId('mi-tools').locator('[data-drawer-launcher="pvo"] button').click();
-  await expect(page.locator(`${OPEN}[data-drawer="pvo"]`)).toBeVisible();
-  await expect(page.locator(`${OPEN} .ui-drawer-title`)).toHaveText('Price vs OI for a strike');
-  await pageStaysReadable(page);
-  // from the page (the card sits beside / under the wide chart drawer; the keyboard reaches it): it replaces the chart,
-  // never stacks over it
-  await card.locator('button.ui-card-title').focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator(`${OPEN}[data-drawer="card:iv"]`)).toBeVisible();
+  await expect(page.locator('[data-card="price-vs-oi"]')).toBeInViewport();
+  await expect(page.locator(OPEN)).toHaveCount(0);
+  await card.locator('button.ui-card-title').click();
+  await expect(page.locator(`${OPEN}[data-drawer="card:change"]`)).toBeVisible();
+  await expectSingleModal(page);
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toHaveCount(0);
 
-  // inside the volatility card: scroll, open the 5-minute option chart from its drawer -> it stacks
-  const liq = page.locator(OPEN);
-  const body = liq.locator('.ui-drawer-body');
-  const scrolled = await body.evaluate(el => { el.scrollTop = 120; return el.scrollTop; });
-  await liq.locator('[data-drawer-launcher="pvo"] button').click();
-  await expect(page.locator(`${OPEN}[data-drawer="pvo"][data-depth="2"]`)).toBeVisible();
+  const body = page.locator(`${OPEN} .ui-drawer-body`);
+  const flow = page.locator(`${OPEN} [data-drawer-launcher="smartOi"] button`);
+  await flow.scrollIntoViewIfNeeded();
+  const scrolled = await body.evaluate(el => el.scrollTop);
+  await flow.click();
+  await expect(page.locator(`${OPEN}[data-drawer="smartOi"][data-depth="2"]`)).toBeVisible();
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toBeFocused();
 
-  // Back: the volatility card again, its scroll kept
   await page.locator(`${OPEN} [data-drawer-back]`).click();
-  await expect(page.locator(`${OPEN}[data-drawer="card:iv"][data-depth="1"]`)).toBeVisible();
+  await expect(page.locator(`${OPEN}[data-drawer="card:change"][data-depth="1"]`)).toBeVisible();
   await expect.poll(() => page.locator(`${OPEN} .ui-drawer-body`).evaluate(el => el.scrollTop)).toBe(scrolled);
 
-  // Esc from the chart steps back; Esc on the first drawer closes it and focus returns to the card title
-  await page.locator(OPEN).locator('[data-drawer-launcher="pvo"] button').click();
+  await flow.click();
   await expect(page.locator(`${OPEN}[data-depth="2"]`)).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.locator(`${OPEN}[data-drawer="card:iv"]`)).toBeVisible();
+  await expect(page.locator(`${OPEN}[data-drawer="card:change"]`)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator(OPEN)).toHaveCount(0);
   await expect(card.locator('button.ui-card-title')).toBeFocused();
   const s = await seen(page);
   expect(s.max).toBeLessThanOrEqual(1);
-  expect(s.modal).toBe(0);
+  expect(s.modal).toBe(1);
 });
 
-test('T-1666 Development: a ticket opens in the one drawer (no dimmed overlay); another ticket replaces it; Esc closes', async ({page}) => {
+test('T-1666 Development: tickets use one modal and Escape closes it', async ({page}) => {
   test.setTimeout(90_000);
   const dev = MORE_VIEWS.find(v => v.path === '/development')!;
   await watchDrawers(page);
@@ -195,10 +171,11 @@ test('T-1666 Development: a ticket opens in the one drawer (no dimmed overlay); 
   await tickets.first().click();
   await expect(page.locator(`${OPEN}[data-drawer="dev-task"]`)).toBeVisible();
   await expect(page.locator(`${OPEN} [data-testid="dev-task"]`)).toContainText('ticket');
-  await pageStaysReadable(page);
+  await expectSingleModal(page);
   const second = ((await tickets.nth(1).getAttribute('aria-label')) || '').replace(/^Ticket /, '');
-  await tickets.nth(1).focus();   // from the page (the link sits under the drawer; the keyboard reaches it): it replaces it, no Back
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.locator(OPEN)).toHaveCount(0);
+  await tickets.nth(1).click();
   await expect(page.locator(`${OPEN} [data-testid="dev-task"]`)).toContainText(`ticket ${second}`);
   await expect(page.locator(DRAWER)).toHaveCount(1);
   await expect(page.locator(`${OPEN} [data-drawer-back]`)).toHaveCount(0);
@@ -206,5 +183,5 @@ test('T-1666 Development: a ticket opens in the one drawer (no dimmed overlay); 
   await expect(page.locator(DRAWER)).toHaveCount(0);   // the shell draws no closed drawer
   const s = await seen(page);
   expect(s.max).toBeLessThanOrEqual(1);
-  expect(s.modal).toBe(0);
+  expect(s.modal).toBe(1);
 });

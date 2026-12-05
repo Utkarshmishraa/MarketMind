@@ -1,22 +1,22 @@
 name: marketmind-prod   # owner 20 Oct: stacks are prod and dev
 
 # T-1602: the ONE quote-tape folder (quote_tape.TAPE_DIR_ENV). Every service that writes or reads the tape (ideas,
-# market-data, jobs) sets MIA_QUOTE_TAPE_DIR from this anchor and mounts replay-data at /opt/mia/replay_lab/data; 23 Oct
+# market-data, jobs) sets MM_QUOTE_TAPE_DIR from this anchor and mounts replay-data at /opt/core/replay_lab/data; 23 Oct
 # the jobs container lacked the reader's variable and every nightly paper-ledger / alert-review run saw no tape.
-x-quote-tape-dir: &quote-tape-dir /opt/mia/replay_lab/data/live_sessions
+x-quote-tape-dir: &quote-tape-dir /opt/core/replay_lab/data/live_sessions
 
 # T-1640 (from T-1567, each service writes only its own store): the jobs-owned volume jobs-state, mounted read-write in
-# jobs only, at /var/lib/mia/jobs. The batches write here (and nowhere in another service's volume); ideas (paper
+# jobs only, at /var/lib/core/jobs. The batches write here (and nowhere in another service's volume); ideas (paper
 # ledger, alert review, batch card, market events) and market-data (the archive its snapshot prune checks) mount it
 # read-only and find the files by the same variables, each path written once below. jobs/store_move.py
 # copies the files from their old places once, at the first jobs start (the old files are kept).
-x-jobs-state-dir: &jobs-state-dir /var/lib/mia/jobs
-x-paper-ledger-db: &paper-ledger-db /var/lib/mia/jobs/orchestrator-paper-ledger.sqlite3
-x-batch-state-file: &batch-state-file /var/lib/mia/jobs/batch_scheduler/state.json
-x-market-events-dir: &market-events-dir /var/lib/mia/jobs/market_events
-x-archive-dir: &archive-dir /var/lib/mia/jobs/archive
+x-jobs-state-dir: &jobs-state-dir /var/lib/core/jobs
+x-paper-ledger-db: &paper-ledger-db /var/lib/core/jobs/orchestrator-paper-ledger.sqlite3
+x-batch-state-file: &batch-state-file /var/lib/core/jobs/batch_scheduler/state.json
+x-market-events-dir: &market-events-dir /var/lib/core/jobs/market_events
+x-archive-dir: &archive-dir /var/lib/core/jobs/archive
 # owner 12 Nov 2026: the options lane's session scorecards (backtest.research.scorecard writes, Backtest > Paper reads)
-x-scorecard-dir: &scorecard-dir /var/lib/mia/jobs/scorecards
+x-scorecard-dir: &scorecard-dir /var/lib/core/jobs/scorecards
 
 # Pipeline 17 Nov 2026 (16 Nov deploy fc2185c7 installed every package again in two images): every base image is pinned
 # by digest (python:3.11-slim, node:20-bookworm-slim, the same digest in every recipe here and in compose.feed.yaml;
@@ -40,20 +40,20 @@ x-python-defaults: &python-defaults
       RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
       FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535 AS api
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-      WORKDIR /opt/mia
+      WORKDIR /opt/core
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
       # T-1421: the base image's setuptools carries an old vendored wheel / jaraco.context (Scout HIGH); one current version
       RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore -r /tmp/runtime.lock.txt \
           && python -m pip install --root-user-action=ignore setuptools==84.2.1 \
           && groupadd --gid 10001 mia \
           && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
-          && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-             /opt/mia/server/data/zerodha \
-          && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-      COPY --from=source /src /opt/mia
-      RUN chown -R 10001:10001 /opt/mia/server/data
+          && mkdir -p /var/lib/core/orchestrator /var/lib/core/tracker /var/lib/core/insight-data /var/lib/core/insight-session \
+             /opt/core/server/data/zerodha \
+          && chown -R 10001:10001 /var/lib/core /opt/core/server/data
+      COPY --from=source /src /opt/core
+      RUN chown -R 10001:10001 /opt/core/server/data
       USER 10001:10001
-      ENV PYTHONPATH=/opt/mia:/opt/mia/broker
+      ENV PYTHONPATH=/opt/core:/opt/core/broker
       CMD ["python", "-c", "import time; time.sleep(3600)"]
     target: api
   user: "10001:10001"
@@ -65,13 +65,15 @@ x-python-defaults: &python-defaults
   restart: unless-stopped
   networks: [backend]
   environment: &python-environment
-    PYTHONPATH: /opt/mia:/opt/mia/broker
+    PYTHONPATH: /opt/core:/opt/core/broker
     PYTHONDONTWRITEBYTECODE: "1"
     PYTHONUNBUFFERED: "1"
     MARKETMIND_DOCKER_NETWORK: "1"
-    MIA_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
-    MIA_HTTP_LINES: notable   # T-4220: an HTTP answer says a console line only when it is a write, a 4xx / 5xx or over its budget
-    MIA_KITE_LIMITER_DIR: /var/lib/mia/kite-limiter
+    MM_LOG_FORMAT: text   # T-1138: docker logs read as plain sentences; structured events go to the central collector
+    MM_HTTP_LINES: notable   # T-4220: an HTTP answer says a console line only when it is a write, a 4xx / 5xx or over its budget
+    MM_FREEZE_START: ${MM_FREEZE_START:-${MIA_FREEZE_START:-}}
+    MM_FREEZE_END: ${MM_FREEZE_END:-${MIA_FREEZE_END:-}}
+    MM_KITE_LIMITER_DIR: /var/lib/core/kite-limiter
     # T-770: the Operations collector, not each container's own loopback.
     MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
     # Provenance: the commit the image was built from (images carry no git), stamped on every decision.
@@ -94,7 +96,7 @@ x-signal-stack-build: &signal-stack-build
       RUN rm -rf /src/web /src/docs/BOARD.md && find /src -depth -type d \( -name tests -o -name __pycache__ \) -exec rm -rf {} +
       FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
       ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-      WORKDIR /opt/mia
+      WORKDIR /opt/core
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
       COPY requirements/signal-engine.optional.txt /tmp/signal-engine.optional.txt
       # T-1418: requirements before the source, pip downloads in a BuildKit cache mount (see x-python-defaults)
@@ -104,13 +106,13 @@ x-signal-stack-build: &signal-stack-build
           && python -c "import pyarrow, polars, duckdb, numba" \
           && groupadd --gid 10001 mia \
           && useradd --no-log-init --uid 10001 --gid 10001 --create-home mia \
-          && mkdir -p /var/lib/mia/orchestrator /var/lib/mia/tracker /var/lib/mia/insight-data /var/lib/mia/insight-session \
-             /opt/mia/server/data/zerodha \
-          && chown -R 10001:10001 /var/lib/mia /opt/mia/server/data
-      COPY --from=source /src /opt/mia
-      RUN chown -R 10001:10001 /opt/mia/server/data
+          && mkdir -p /var/lib/core/orchestrator /var/lib/core/tracker /var/lib/core/insight-data /var/lib/core/insight-session \
+             /opt/core/server/data/zerodha \
+          && chown -R 10001:10001 /var/lib/core /opt/core/server/data
+      COPY --from=source /src /opt/core
+      RUN chown -R 10001:10001 /opt/core/server/data
       USER 10001:10001
-      ENV PYTHONPATH=/opt/mia:/opt/mia/broker
+      ENV PYTHONPATH=/opt/core:/opt/core/broker
       CMD ["python", "-c", "import time; time.sleep(3600)"]
 
 services:
@@ -121,12 +123,12 @@ services:
       context: ${MARKETMIND_DOCKER_CONTEXT:?Run Run-Docker.ps1 first}/core
       dockerfile_inline: |
         FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS build
-        WORKDIR /opt/mia/web
+        WORKDIR /opt/core/web
         COPY web/package.json web/package-lock.json ./
         # T-1418: npm's download cache in a BuildKit cache mount; npm ci still installs exactly package-lock.json
         RUN --mount=type=cache,target=/root/.npm npm ci
         COPY web/ ./
-        COPY config/ /opt/mia/config/
+        COPY config/ /opt/core/config/
         # T-2311: no docs/ (the web app reads no file under docs/ at build or run time: it gets the board from the server
         # API), so a board-only commit (docs/BOARD.md) keeps the web build inputs and the image unchanged
         # T-1745: the Desk's shared logic lives in web/lib/desk-logic (no second folder to copy);
@@ -139,12 +141,12 @@ services:
             ORCHESTRATOR_INTERNAL_URL=$${ORCHESTRATOR_INTERNAL_URL} TRACKER_INTERNAL_URL=$${TRACKER_INTERNAL_URL}
         # Pipeline 17 Nov 2026: next build's own cache (.next/cache: the compiled webpack modules) in a BuildKit cache mount,
         # never in the image, so a code-only change recompiles only what changed (the CI cache Next.js documents)
-        RUN --mount=type=cache,target=/opt/mia/web/.next/cache npm run build
+        RUN --mount=type=cache,target=/opt/core/web/.next/cache npm run build
         # T-1421: the running app needs only the production packages (vitest, vite + its Go esbuild binary, playwright and
         # typescript were shipped and scanned: most of the web image's critical findings)
         RUN npm prune --omit=dev
         FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS runtime
-        WORKDIR /opt/mia/web
+        WORKDIR /opt/core/web
         ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
         # T-1421: Debian security fixes on top of the base image, and no npm / corepack at run time (their bundled tar,
         # sigstore, pacote, minimatch were flagged); the app starts with node directly
@@ -154,10 +156,10 @@ services:
         # Pipeline 17 Nov 2026 (web export 23 s on a code-only deploy): the production packages are their own layer, the
         # same bytes while package-lock.json is the same (BuildKit reuses it, nothing to export); the build output and
         # source are the second. COPY --chown already gives node the files, so only the empty cache folder is made.
-        COPY --from=build --chown=node:node /opt/mia/web/node_modules /opt/mia/web/node_modules
-        COPY --from=build --chown=node:node --exclude=node_modules /opt/mia/web /opt/mia/web
-        COPY --from=build --chown=node:node /opt/mia/config /opt/mia/config
-        RUN mkdir -p /opt/mia/web/.next/cache && chown node:node /opt/mia/web/.next/cache
+        COPY --from=build --chown=node:node /opt/core/web/node_modules /opt/core/web/node_modules
+        COPY --from=build --chown=node:node --exclude=node_modules /opt/core/web /opt/core/web
+        COPY --from=build --chown=node:node /opt/core/config /opt/core/config
+        RUN mkdir -p /opt/core/web/.next/cache && chown node:node /opt/core/web/.next/cache
         USER node
         # T-3512: server.mjs serves the build like `next start` and stamps who is the owner from the connection
         # (lib/peer-trust.mjs), never from the Host header alone
@@ -181,7 +183,7 @@ services:
           create_host_path: true
       - type: volume
         source: client-cache
-        target: /opt/mia/web/.next/cache
+        target: /opt/core/web/.next/cache
         volume:
           nocopy: true
     cap_drop: [ALL]
@@ -194,7 +196,7 @@ services:
     environment:
       # T-1917: the owner's Tailscale logins, a machine-only value from the deploying shell's environment (never in git;
       # unset = every signed-in login is the owner). docs/OPERATIONS.md "Private access from another device"
-      MIA_OWNER_TAILSCALE_LOGINS: ${MIA_OWNER_TAILSCALE_LOGINS:-}
+      MM_OWNER_TAILSCALE_LOGINS: ${MM_OWNER_TAILSCALE_LOGINS:-}
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       NODE_ENV: production
       NEXT_TELEMETRY_DISABLED: "1"
@@ -208,7 +210,7 @@ services:
       COLLECTOR_INTERNAL_URL: http://collector:8005   # T-1141: the top bar's WS status (the engine holds the Kite stream)
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
       # Per host (T-760): set by Run-Docker.ps1 -KiteRedirectUrl; unset = NOT CONFIGURED.
-      MIA_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
+      MARKETMIND_KITE_REDIRECT_URL: ${MARKETMIND_KITE_REDIRECT_URL:-}
     depends_on:
       broker: {condition: service_healthy}
       ideas: {condition: service_healthy}
@@ -231,7 +233,7 @@ services:
     logging: *bounded-logging
 
   # T-2508 R1 (owner 31 Oct 2026: names say the job): broker was `server` (code core/broker, was mia/server). Its data
-  # keeps the old names: the server-state / server-candles volumes at /opt/mia/server/data (no data moves).
+  # keeps the old names: the server-state / server-candles volumes at /opt/core/server/data (no data moves).
   broker:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-broker   # T-972: says what it does
     <<: *python-defaults
@@ -246,21 +248,21 @@ services:
       # 30 threads, after a trim: 137 MB on default arenas, 62 MB with 2
       MALLOC_ARENA_MAX: "2"
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      SERVER_DATA_DIR: /opt/mia/server/data
-      SERVER_KITE_ENV_FILE: /var/lib/mia/server-kite/.env.local   # T-946: the D: bind, outside the data volume
-      MIA_BOARD_FILE: /opt/mia/board/BOARD.md   # T-2358: the Development page reads the live board (bind below)
-      MIA_DEPLOY_LOG_FILE: /opt/mia/deploy-log/deploy-log.tsv   # T-2589: the Development page's releases (bind below)
-      INSIGHT_KITE_SESSION_FILE: /var/lib/mia/insight-session/session.env
-      SERVER_LOG_DIR: /opt/mia/server/data/logs
-      DATA_DIR: /opt/mia/server/data
+      SERVER_DATA_DIR: /opt/core/server/data
+      SERVER_KITE_ENV_FILE: /var/lib/core/server-kite/.env.local   # T-946: the D: bind, outside the data volume
+      MM_BOARD_FILE: /opt/core/board/BOARD.md   # T-2358: the Development page reads the live board (bind below)
+      MM_DEPLOY_LOG_FILE: /opt/core/deploy-log/deploy-log.tsv   # T-2589: the Development page's releases (bind below)
+      INSIGHT_KITE_SESSION_FILE: /var/lib/core/insight-session/session.env
+      SERVER_LOG_DIR: /opt/core/server/data/logs
+      DATA_DIR: /opt/core/server/data
       INSIGHT_DATA_BASE_URL: http://market-data:8004
-      DB_PATH: /opt/mia/server/data/news.db
-      CHROMA_DIR: /opt/mia/server/data/chroma
-      AIAD_URL: http://ai:8766
-      AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
-      MODELS_DIR: /opt/mia/server/data/models
-      TICKERS_DIR: /opt/mia/server/data/tickers
-      MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
+      DB_PATH: /opt/core/server/data/news.db
+      CHROMA_DIR: /opt/core/server/data/chroma
+      AI_URL: http://ai:8766
+      AI_CLIENT_TOKEN_FILE: /run/ai/client-token
+      MODELS_DIR: /opt/core/server/data/models
+      TICKERS_DIR: /opt/core/server/data/tickers
+      MM_BACKTEST_DATA_DIR: /opt/core/replay_lab/data
       AI_BASE_URL: http://ideas:8001
       ORCHESTRATOR_URL: http://ideas:8001
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001
@@ -281,20 +283,20 @@ services:
       # T-795: the ai client token (read-only), for the server's AI features.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
-        target: /run/aiad
+        target: /run/ai
         read_only: true
         bind:
           create_host_path: true
       - type: volume
         source: kite-limiter
-        target: /var/lib/mia/kite-limiter
+        target: /var/lib/core/kite-limiter
         volume:
           nocopy: true
       # T-2358 (owner 30 Oct: the Development page lagged every build): the checkout's docs folder, read-only, so a
       # tasks.py write shows on the page without a deploy. A folder, not the file: tasks.py replaces BOARD.md by rename.
       - type: bind
         source: ${MARKETMIND_BOARD_DIR:?Run Run-Docker.ps1 first}
-        target: /opt/mia/board
+        target: /opt/core/board
         read_only: true
         bind:
           create_host_path: false
@@ -303,7 +305,7 @@ services:
       # deploy-log.tsv. It holds deploy records, smoke results and test logs only (no secret; checked 1 Nov 2026).
       - type: bind
         source: ${MARKETMIND_DEPLOY_LOG_DIR:?Run Run-Docker.ps1 first}
-        target: /opt/mia/deploy-log
+        target: /opt/core/deploy-log
         read_only: true
         bind:
           create_host_path: false
@@ -311,41 +313,44 @@ services:
       # Kite env file (.env.local, written by an atomic rename that a single-file bind mount cannot take): SERVER_KITE_ENV_FILE.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-state
-        target: /var/lib/mia/server-kite
+        target: /var/lib/core/server-kite
         bind:
           create_host_path: true
       - type: volume
         source: server-state
-        target: /opt/mia/server/data
+        target: /opt/core/server/data
         volume:
           nocopy: true
-      # T-1200: the server's one data root is /opt/mia/server/data (server-state). The candle folder (server-candles,
+      # T-1200: the server's one data root is /opt/core/server/data (server-state). The candle folder (server-candles,
       # migrated from the old name) keeps its own host folder and sub-structure: its zerodha, config and tickers
       # folders are mounted at the same names inside the data root.
       - type: volume
         source: server-candles
-        target: /opt/mia/server/data/zerodha
+        target: /opt/core/server/data/zerodha
         volume:
           nocopy: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/config
-        target: /opt/mia/server/data/config
+        target: /opt/core/server/data/config
         bind:
           create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/server-candles/tickers
-        target: /opt/mia/server/data/tickers
+        target: /opt/core/server/data/tickers
         bind:
           create_host_path: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
-        target: /var/lib/mia/insight-session
-        bind:
-          create_host_path: true
+      # T-4337: the Kite callback writes this short-lived session atomically. A Windows bind
+      # presents it root-owned to uid 10001, so use a dedicated broker-owned volume; readers below
+      # keep the same path but mount it read-only.
+      - type: volume
+        source: kite-session-state
+        target: /var/lib/core/insight-session
+        volume:
+          nocopy: true
       # T-1567: read-only (the server only checks the session recorder's log age; jobs owns replay_lab/data)
       - type: volume
         source: replay-data
-        target: /opt/mia/replay_lab/data
+        target: /opt/core/replay_lab/data
         read_only: true
         volume:
           nocopy: true
@@ -367,7 +372,7 @@ services:
     logging: *bounded-logging
 
   # T-2508 R1: ideas was `decisions` (code core/ideas, was mia/orchestrator). The orchestrator-state volume keeps its
-  # name and its mount points (/var/lib/mia/orchestrator, /opt/mia/orchestrator/data); the web routes keep /api/ideas.
+  # name and its mount points (/var/lib/core/orchestrator, /opt/core/orchestrator/data); the web routes keep /api/ideas.
   ideas:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ideas   # T-972: says what it does
     <<: *python-defaults
@@ -383,7 +388,7 @@ services:
       # T-1176: the live service has read engine bars first since 21 Oct; keep that behaviour (history-only would add
       # Kite history calls). Set 'measure' for one session to compare, the code default is kite_history.
       ORCHESTRATOR_UNDERLYING_BARS: engine
-      ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3
+      ORCHESTRATOR_DB_PATH: /var/lib/core/orchestrator/orchestrator.sqlite3
       # T-2514: the machine role (shared/machine_role.py): on a dev PC "no Kite login" is readiness information, by design
       MARKETMIND_ROLE: ${MARKETMIND_ROLE:-}
       AI_BASE_URL: http://broker:8000
@@ -391,21 +396,22 @@ services:
       TRADE_TRACKER_URL: http://trades:8002
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       TRACKER_URL: http://trades:8002
-      MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: quotes the liquidity gate used, for the REPLAY
+      MM_BACKTEST_DATA_DIR: /opt/core/replay_lab/data
+      MM_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: quotes the liquidity gate used, for the REPLAY
       # T-1640: what the jobs batches write, read here from the read-only jobs-state mount
-      MIA_PAPER_LEDGER_DB: *paper-ledger-db
+      MM_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
-      MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
-      MOOD_HISTORY_DB: /var/lib/mia/jobs/mood/mood_history.sqlite3   # T-3747: the mood's rebuilt record (jobs-state, written by the after-close job mood_history), read-only
-      JUMP_RISK_DB: /var/lib/mia/jobs/jump_risk/jump_risk.sqlite3   # T-3801: Research > Jump risk (jobs-state, written by the after-close job jump_risk), read-only
-      MM_FUNDAMENTALS_DB: /var/lib/mia/jobs/fundamentals/fundamentals.sqlite3   # T-3801: Research > Companies (jobs-state, written by fundamentals_refresh / fundamentals_news), read-only
-      MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3374: Data collection counts archived days as stored, read-only
+      MM_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
+      MOOD_HISTORY_DB: /var/lib/core/jobs/mood/mood_history.sqlite3   # T-3747: the mood's rebuilt record (jobs-state, written by the after-close job mood_history), read-only
+      JUMP_RISK_DB: /var/lib/core/jobs/jump_risk/jump_risk.sqlite3   # T-3801: Research > Jump risk (jobs-state, written by the after-close job jump_risk), read-only
+      MM_FUNDAMENTALS_DB: /var/lib/core/jobs/fundamentals/fundamentals.sqlite3   # T-3801: Research > Companies (jobs-state, written by fundamentals_refresh / fundamentals_news), read-only
+      MM_ARCHIVE_OUTBOX: /var/lib/core/archive-outbox   # T-3374: Data collection counts archived days as stored, read-only
       SIGNAL_ENGINE_URL: http://collector:8005
-      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
-      AIAD_URL: http://ai:8766
-      AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
+      SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env
+      AI_URL: http://ai:8766
+      AIAD_URL: http://ai:8766   # legacy client name during the platform transition
+      AI_CLIENT_TOKEN_FILE: /run/ai/client-token
       # T-1540 (tests/ops/test_compose_env_contract.py): every *_URL this code reads is set here, never left to a
       # loopback default. The web app's origin for a direct visit, the ops-board web probe, the ban-list push (the
       # Retry NSE fetch path; same address as jobs).
@@ -414,29 +420,29 @@ services:
       MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/ideas/ban-list
       # T-1211: scripts/go_no_go.py (Windows, scheduled 08:30) writes go-no-go-*.md to
       # local-data/docker/orchestrator-state/morning-check; the Desk pre-market checklist reads it from here.
-      MARKETMIND_VERIFY_DIR: /var/lib/mia/orchestrator/morning-check
+      MARKETMIND_VERIFY_DIR: /var/lib/core/orchestrator/morning-check
       # T-1276: the host watchdog (deploy/docker/watchdog.py) writes local-data/docker/watchdog/status.json every run;
       # the Watchdog card (orchestrator system_status) reads it here, read-only. The AI card words follow this host's AI mode.
-      MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      MARKETMIND_STATE_DIR: /var/lib/core/watchdog
       # T-3477: the watchdog's whole-day copy of every container's docker log (deploy/docker/log_copy.py), read-only,
       # for System > Logs > Whole day (ideas.operations_logs day_read)
-      MARKETMIND_DAY_LOGS_DIR: /var/lib/mia/day-logs
-      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/mia/restart-requests   # T-1519: the one file ideas writes for the watchdog
+      MARKETMIND_DAY_LOGS_DIR: /var/lib/core/day-logs
+      MARKETMIND_RESTART_REQUESTS_DIR: /var/lib/core/restart-requests   # T-1519: the one file ideas writes for the watchdog
       MARKETMIND_AI_MODE: ${MARKETMIND_AI_MODE:-on-demand}
       MARKETMIND_WEB_PORT: ${MARKETMIND_WEB_PORT:-4000}   # T-1603: the published web port, for the Desk redirect (api.py web_desk_url)
       PERF_CAPTURE_ENABLED: ${PERF_CAPTURE_ENABLED:-0}   # T-1661: deploy/ops.conf's dev perf capture switch (/api/ideas/operations/slow)
       # T-1392 Test a day: the run requests ideas writes (its own volume) and the run folders jobs writes (jobs-state,
       # read-only here); the change freeze from deploy/ops.conf FREEZE_START / FREEZE_END (Run-Docker.ps1; unset = the
       # whole trading day is held)
-      MIA_TEST_DAY_REQUESTS_DIR: &test-day-requests /var/lib/mia/orchestrator/test-day/requests
-      MIA_TEST_DAY_RUNS_DIR: &test-day-runs /var/lib/mia/jobs/test-day
+      MM_TEST_DAY_REQUESTS_DIR: &test-day-requests /var/lib/core/orchestrator/test-day/requests
+      MM_TEST_DAY_RUNS_DIR: &test-day-runs /var/lib/core/jobs/test-day
       # T-3103 Test a setup: requests and saved setups ideas writes (its own volume), the run folders jobs writes
-      MIA_SETUP_TEST_DIR: &setup-test-home /var/lib/mia/orchestrator/setup-test
-      MIA_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/mia/jobs/setup-test
-      MIA_FREEZE_START: ${MIA_FREEZE_START:-}
-      MIA_FREEZE_END: ${MIA_FREEZE_END:-}
-      MIA_REBUILD_IN_SESSION_ON: ${MIA_REBUILD_IN_SESSION_ON:-}
-      MM_RESEARCH_REGISTRY: /opt/mia/research-registry   # MVP 028: System > Strategies reads the research registry (bind below)
+      MM_SETUP_TEST_DIR: &setup-test-home /var/lib/core/orchestrator/setup-test
+      MM_SETUP_TEST_RUNS_DIR: &setup-test-runs /var/lib/core/jobs/setup-test
+      MM_FREEZE_START: ${MM_FREEZE_START:-}
+      MM_FREEZE_END: ${MM_FREEZE_END:-}
+      MM_REBUILD_IN_SESSION_ON: ${MM_REBUILD_IN_SESSION_ON:-}
+      MM_RESEARCH_REGISTRY: /opt/core/research-registry   # MVP 028: System > Strategies reads the research registry (bind below)
     networks: [backend, kite-egress]
     volumes:
       # MVP 028 (owner 11 Nov 2026): the host's research registry (local-data/research/registry: write-once JSON entries
@@ -444,7 +450,7 @@ services:
       # and dataset references only (no secret; checked 12 Nov 2026).
       - type: bind
         source: ${MARKETMIND_RESEARCH_REGISTRY_DIR:?Run Run-Docker.ps1 first}
-        target: /opt/mia/research-registry
+        target: /opt/core/research-registry
         read_only: true
         bind:
           create_host_path: false
@@ -464,52 +470,52 @@ services:
           create_host_path: true
       - type: volume
         source: kite-limiter
-        target: /var/lib/mia/kite-limiter
+        target: /var/lib/core/kite-limiter
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
-        target: /var/lib/mia/insight-session
+      - type: volume
+        source: kite-session-state
+        target: /var/lib/core/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: volume
         source: orchestrator-state
-        target: /var/lib/mia/orchestrator
+        target: /var/lib/core/orchestrator
         volume:
           nocopy: true
       # T-762: the same folder at the code's default orchestrator/data path (market events, index constituents),
       # which was read-only in the image, so the jobs service's writes and the ideas service's reads meet.
       - type: volume
         source: orchestrator-state
-        target: /opt/mia/orchestrator/data
+        target: /opt/core/orchestrator/data
         volume:
           nocopy: true
       # T-946: the morning check is written on the HOST (scripts/go_no_go.py, 08:30 task) into the D: folder, so it stays
       # a bind, laid over the volume at MARKETMIND_VERIFY_DIR, read-only (the Desk pre-market checklist only reads it).
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/orchestrator-state/morning-check
-        target: /var/lib/mia/orchestrator/morning-check
+        target: /var/lib/core/orchestrator/morning-check
         read_only: true
         bind:
           create_host_path: true
       # T-795: the ai client token, written once by Run-Docker.ps1 -Action aiad-token, mounted read-only.
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
-        target: /run/aiad
+        target: /run/ai
         read_only: true
         bind:
           create_host_path: true
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
-        target: /var/lib/mia/watchdog
+        target: /var/lib/core/watchdog
         read_only: true
         bind:
           create_host_path: true
       # T-3477: the whole-day logs the host watchdog copies (redacted when written); ideas only reads them
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/logs
-        target: /var/lib/mia/day-logs
+        target: /var/lib/core/day-logs
         read_only: true
         bind:
           create_host_path: true
@@ -518,12 +524,12 @@ services:
       # gets the Docker socket; the outcome comes back through the read-only watchdog folder above (restarts.json).
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/restart-requests
-        target: /var/lib/mia/restart-requests
+        target: /var/lib/core/restart-requests
         bind:
           create_host_path: true
       - type: volume
         source: replay-data
-        target: /opt/mia/replay_lab/data
+        target: /opt/core/replay_lab/data
         volume:
           nocopy: true
       # T-1640: the jobs-owned store (paper ledger, batch state, market events), read-only: ideas never writes it
@@ -537,7 +543,7 @@ services:
       # off the live volume is stored, never a "Capture gap" (ideas.data_collection.archived_sessions)
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
-        target: /var/lib/mia/archive-outbox
+        target: /var/lib/core/archive-outbox
         read_only: true
         bind:
           create_host_path: true
@@ -580,27 +586,27 @@ services:
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
       SERVER_API_BASE_URL: http://broker:8000
       APPROVAL_INBOX_URL: http://ideas:8001/api/ideas/inbox/events
-      TRACKER_DB_PATH: /var/lib/mia/tracker/tracker.sqlite3
+      TRACKER_DB_PATH: /var/lib/core/tracker/tracker.sqlite3
       ORCHESTRATOR_URL: http://ideas:8001
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001
       SIGNAL_ENGINE_URL: http://collector:8005
-      AIAD_URL: http://ai:8766   # owner 7 Nov: the pullback read (trades/pullback_read.py)
-      AIAD_CLIENT_TOKEN_FILE: /run/aiad/client-token
+      AI_URL: http://ai:8766   # owner 7 Nov: the pullback read (trades/pullback_read.py)
+      AI_CLIENT_TOKEN_FILE: /run/ai/client-token
       INSIGHT_DATA_BASE_URL: http://market-data:8004   # T-2764: the GIFT NIFTY estimate read (expected value at the open)
       # T-3475: the host watchdog's state (read-only): the tick stream makes no request while the collector rests
-      MARKETMIND_STATE_DIR: /var/lib/mia/watchdog
+      MARKETMIND_STATE_DIR: /var/lib/core/watchdog
     volumes:
       # T-3475: the watchdog folder, read-only (shared.collector_state reads state.json and the awake marker only)
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
-        target: /var/lib/mia/watchdog
+        target: /var/lib/core/watchdog
         read_only: true
         bind:
           create_host_path: true
       # owner 7 Nov: the ai client token (read-only), for the pullback read only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
-        target: /run/aiad
+        target: /run/ai
         read_only: true
         bind:
           create_host_path: true
@@ -613,7 +619,7 @@ services:
           create_host_path: true
       - type: volume
         source: tracker-state
-        target: /var/lib/mia/tracker
+        target: /var/lib/core/tracker
         volume:
           nocopy: true
     depends_on:
@@ -649,12 +655,12 @@ services:
       # 30 threads, after a trim: 137 MB on default arenas, 62 MB with 2
       MALLOC_ARENA_MAX: "2"
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
-      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
-      MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
-      MIA_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
-      MIA_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
-      MIA_ARCHIVE_OUTBOX: /var/lib/mia/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
+      INSIGHT_DATA_CACHE: /var/lib/core/insight-data
+      SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env
+      MM_MINUTE_HISTORY_DIR: /opt/core/replay_lab/data/minute_history
+      MM_QUOTE_TAPE_DIR: *quote-tape-dir   # T-827: live option quotes for the off-hours replay
+      MM_ARCHIVE_DIR: *archive-dir         # T-1640: the nightly archive, read-only here (jobs-state)
+      MM_ARCHIVE_OUTBOX: /var/lib/core/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
       SIGNAL_ENGINE_URL: http://collector:8005   # T-1314: option quotes from the engine's live ticks first, REST fallback
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001   # T-3418: the owner's Kite reader switches (GET /api/ideas/ui-prefs/switches)
       INSIGHT_HISTORY_STREAM_TAIL: "true"   # T-3457 (owner 16 Nov 2026 "Switch on"): today's missing bars from the live stream
@@ -662,8 +668,6 @@ services:
       # snapshot prune runs outside the change freeze (shared.session.change_freeze). Without the window ends the
       # container holds the WHOLE trading day, so the prune ran only at 23:59 and not at all on a day the service was
       # restarted late. From deploy/ops.conf FREEZE_START / FREEZE_END (Run-Docker.ps1), as ideas and jobs get them
-      MIA_FREEZE_START: ${MIA_FREEZE_START:-}
-      MIA_FREEZE_END: ${MIA_FREEZE_END:-}
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -674,23 +678,23 @@ services:
           create_host_path: true
       - type: volume
         source: kite-limiter
-        target: /var/lib/mia/kite-limiter
+        target: /var/lib/core/kite-limiter
         volume:
           nocopy: true
       - type: volume
         source: insight-data-state
-        target: /var/lib/mia/insight-data
+        target: /var/lib/core/insight-data
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
-        target: /var/lib/mia/insight-session
+      - type: volume
+        source: kite-session-state
+        target: /var/lib/core/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       - type: volume
         source: replay-data
-        target: /opt/mia/replay_lab/data
+        target: /opt/core/replay_lab/data
         volume:
           nocopy: true
       # T-1640: the nightly archive (written by the jobs batch insight_archive), read-only: the snapshot prune checks
@@ -705,7 +709,7 @@ services:
       # D: and the external-drive receipt Mirror-Archive.ps1 writes there (shared.contracts.archive_copy), read-only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
-        target: /var/lib/mia/archive-outbox
+        target: /var/lib/core/archive-outbox
         read_only: true
         bind:
           create_host_path: true
@@ -739,15 +743,15 @@ services:
     environment:
       <<: *python-environment
       MARKETMIND_SERVICE_TOKEN_FILE: /run/marketmind/service-token   # T-1190: writes need it; ai does not get it
-      ORCHESTRATOR_DB_PATH: /var/lib/mia/orchestrator/orchestrator.sqlite3   # read only (T-1640: read-only mount)
+      ORCHESTRATOR_DB_PATH: /var/lib/core/orchestrator/orchestrator.sqlite3   # read only (T-1640: read-only mount)
       # T-1640: everything the batches write is in the jobs-owned volume (jobs-state)
-      MIA_JOBS_STATE_DIR: *jobs-state-dir
-      MIA_PAPER_LEDGER_DB: *paper-ledger-db
+      MM_JOBS_STATE_DIR: *jobs-state-dir
+      MM_PAPER_LEDGER_DB: *paper-ledger-db
       BATCH_SCHEDULER_STATE: *batch-state-file
       MARKET_EVENTS_DIR: *market-events-dir
-      MIA_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: the nightly session scorecard (backtest.research.scorecard)
-      MIA_ARCHIVE_DIR: *archive-dir
-      MIA_BUDGET_REPORT_DIR: /var/lib/mia/jobs/budget_reports
+      MM_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: the nightly session scorecard (backtest.research.scorecard)
+      MM_ARCHIVE_DIR: *archive-dir
+      MM_BUDGET_REPORT_DIR: /var/lib/core/jobs/budget_reports
       SCHEDULER_ORCHESTRATOR_URL: http://ideas:8001
       SCHEDULER_HEARTBEAT: /tmp/scheduler-heartbeat
       MARKET_EVENTS_BAN_PUSH_URL: http://ideas:8001/api/ideas/ban-list
@@ -755,34 +759,35 @@ services:
       SERVER_INTERNAL_URL: http://broker:8000
       ORCHESTRATOR_URL: http://ideas:8001
       INSIGHT_DATA_BASE_URL: http://market-data:8004
-      INSIGHT_DATA_CACHE: /var/lib/mia/insight-data
-      MIA_BACKTEST_DATA_DIR: /opt/mia/replay_lab/data
-      MM_FO_BHAVCOPY_INBOX: /var/lib/mia/bhavcopy-inbox/fo   # T-3604: the night's fo_eod_load reads the NSE F&O bhavcopy files here
+      INSIGHT_DATA_CACHE: /var/lib/core/insight-data
+      MM_BACKTEST_DATA_DIR: /opt/core/replay_lab/data
+      MM_FO_BHAVCOPY_INBOX: /var/lib/core/bhavcopy-inbox/fo   # T-3604: the night's fo_eod_load reads the NSE F&O bhavcopy files here
       # T-831: the nightly paper ledger, its REPLAY and the alert review read the recorded quote tape (without this every
       # fill was FALLBACK and every tape check UNAVAILABLE)
-      MIA_QUOTE_TAPE_DIR: *quote-tape-dir
-      MIA_MINUTE_HISTORY_DIR: /opt/mia/replay_lab/data/minute_history
-      MIA_SIGNAL_DATA_DIR: /opt/mia/replay_lab/data/market_minds
+      MM_QUOTE_TAPE_DIR: *quote-tape-dir
+      MM_MINUTE_HISTORY_DIR: /opt/core/replay_lab/data/minute_history
+      MM_SIGNAL_DATA_DIR: /opt/core/replay_lab/data/market_minds
       SIGNAL_ENGINE_URL: http://collector:8005
-      SERVER_KITE_ENV_FILE: /var/lib/mia/insight-session/session.env
+      SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
       TRADE_TRACKER_URL: http://trades:8002
-      # T-1540: the batches import the ideas store, which hands idea events to ai validation. AIAD_CLIENT_TOKEN_FILE is
+      # T-1540: the batches import the ideas store, which hands idea events to ai validation. AI_CLIENT_TOKEN_FILE is
       # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
-      AIAD_URL: http://ai:8766
+      AI_URL: http://ai:8766
+      AIAD_URL: http://ai:8766   # legacy client name during the platform transition
       # T-1206: the loop's knowledge-intake request (jobs.ai_intake) alone reads the client token, by its own
       # variable (so the validation above stays off)
-      SCHEDULER_AIAD_TOKEN_FILE: /run/aiad/client-token
+      SCHEDULER_AI_TOKEN_FILE: /run/ai/client-token
       # T-1392 Test a day: the requests (ideas' volume, read-only here) and the run folders this service writes
-      MIA_TEST_DAY_REQUESTS_DIR: *test-day-requests
-      MIA_TEST_DAY_RUNS_DIR: *test-day-runs
+      MM_TEST_DAY_REQUESTS_DIR: *test-day-requests
+      MM_TEST_DAY_RUNS_DIR: *test-day-runs
       # T-3103 Test a setup: the requests (ideas' volume, read-only here) and the run folders this service writes
-      MIA_SETUP_TEST_DIR: *setup-test-home
-      MIA_SETUP_TEST_RUNS_DIR: *setup-test-runs
-      MIA_FREEZE_START: ${MIA_FREEZE_START:-}
-      MIA_FREEZE_END: ${MIA_FREEZE_END:-}
-      MIA_REBUILD_IN_SESSION_ON: ${MIA_REBUILD_IN_SESSION_ON:-}
+      MM_SETUP_TEST_DIR: *setup-test-home
+      MM_SETUP_TEST_RUNS_DIR: *setup-test-runs
+      MM_FREEZE_START: ${MM_FREEZE_START:-}
+      MM_FREEZE_END: ${MM_FREEZE_END:-}
+      MM_REBUILD_IN_SESSION_ON: ${MM_REBUILD_IN_SESSION_ON:-}
     volumes:
       # T-1190: the machine's service token (generated once by Run-Docker.ps1), read-only
       - type: bind
@@ -794,44 +799,44 @@ services:
       # T-1206: the ai client token (read-only), for the knowledge-intake request only
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
-        target: /run/aiad
+        target: /run/ai
         read_only: true
         bind:
           create_host_path: true
       - type: volume
         source: kite-limiter
-        target: /var/lib/mia/kite-limiter
+        target: /var/lib/core/kite-limiter
         volume:
           nocopy: true
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/insight-session
-        target: /var/lib/mia/insight-session
+      - type: volume
+        source: kite-session-state
+        target: /var/lib/core/insight-session
         read_only: true
-        bind:
-          create_host_path: true
+        volume:
+          nocopy: true
       # T-1640: the ideas store, READ-ONLY (the batches read its databases; ideas keeps them open, so their WAL
       # files exist for a read-only reader). Mounted at both paths the code uses (ORCHESTRATOR_DB_PATH and the
       # orchestrator/data default of the research tools). The store's old jobs files are the copy source of store_move.
       - type: volume
         source: orchestrator-state
-        target: /var/lib/mia/orchestrator
+        target: /var/lib/core/orchestrator
         read_only: true
         volume:
           nocopy: true
       - type: volume
         source: orchestrator-state
-        target: /opt/mia/orchestrator/data
+        target: /opt/core/orchestrator/data
         read_only: true
         volume:
           nocopy: true
       - type: volume
         source: insight-data-state
-        target: /var/lib/mia/insight-data
+        target: /var/lib/core/insight-data
         volume:
           nocopy: true
       - type: volume
         source: replay-data
-        target: /opt/mia/replay_lab/data
+        target: /opt/core/replay_lab/data
         volume:
           nocopy: true
       # T-1640: the jobs-owned store, the only state volume jobs writes besides its replay-data
@@ -843,7 +848,7 @@ services:
       # T-1066: the nightly Kite archive copies the trader's positions and orders: READ-ONLY (it can never change them)
       - type: volume
         source: tracker-state
-        target: /var/lib/mia/tracker-ro
+        target: /var/lib/core/tracker-ro
         read_only: true
         volume:
           nocopy: true
@@ -852,14 +857,14 @@ services:
       # fo_bhavcopy_fetch adds the session's NSE file (exclusive create: a file there is never replaced); no other service mounts it
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/../bhavcopy-inbox/fo
-        target: /var/lib/mia/bhavcopy-inbox/fo
+        target: /var/lib/core/bhavcopy-inbox/fo
         read_only: false
         bind:
           create_host_path: true
       # T-1066: finished archive days wait here until Mirror-Archive.ps1 has copied and verified them on the external drive
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/archive-outbox
-        target: /var/lib/mia/archive-outbox
+        target: /var/lib/core/archive-outbox
         bind:
           create_host_path: true
     networks: [backend, kite-egress]
@@ -902,7 +907,7 @@ services:
 
   # T-795 (owner 15 Oct): ai, the local AI service, for the Desk assistant and decision explanations. Private: no
   # published port; core reaches it as http://ai:8766 with a client token, and only its bearer-token service routes
-  # accept the Host name 'ai' (AIAD_SERVICE_HOST; browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
+  # accept the Host name 'ai' (AI_SERVICE_HOST; browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
   ai:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai   # T-972: says what it does
     # T-1172 (owner 21 Oct, tier 3: on demand): not started by a plain `up`; `scripts/mm.ps1 ai on|off|status`.
@@ -918,35 +923,35 @@ services:
       dockerfile_inline: |
         FROM python:3.11-slim@sha256:07d4824036af339fa1b6ef769cc99d9c10a141769538b52b3b597c84f7a7b535
         ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-        WORKDIR /opt/aiad
+        WORKDIR /opt/ai
         # T-1418 / T-1772: the locked, hash-checked dependencies first (a cached layer; pip downloads in a BuildKit cache
         # mount), then the source and the package itself without re-resolving them: one commit always builds one set
-        COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt
+        COPY requirements/runtime.lock.txt /tmp/ai-runtime.lock.txt
         RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --require-hashes \
-            --only-binary=:all: -r /tmp/aiad-runtime.lock.txt
+            --only-binary=:all: -r /tmp/ai-runtime.lock.txt
         # 30 Oct (deploy of 1b0a1e16 refused): pip's isolated build fetched the newest setuptools from PyPI on every
         # build (unpinned, unhashed; a read timeout stopped the release). The build backend is locked and hash-checked
         # too (requirements/build.lock.txt), and the package is built against it without an isolated download
-        COPY requirements/build.lock.txt /tmp/aiad-build.lock.txt
+        COPY requirements/build.lock.txt /tmp/ai-build.lock.txt
         RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --require-hashes \
-            --only-binary=:all: -r /tmp/aiad-build.lock.txt
-        COPY . /opt/aiad
-        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/aiad \
+            --only-binary=:all: -r /tmp/ai-build.lock.txt
+        COPY . /opt/ai
+        RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --root-user-action=ignore --no-deps --no-build-isolation /opt/ai \
             && groupadd --gid 10001 aiad && useradd --no-log-init --uid 10001 --gid 10001 --create-home aiad \
-            && mkdir -p /var/lib/aiad && chown 10001:10001 /var/lib/aiad
+            && mkdir -p /var/lib/ai && chown 10001:10001 /var/lib/ai
         # T-3415: the ai service's logs reach the central store through shared.observability (aiad.central_logs)
-        COPY --from=core shared/__init__.py /opt/aiad-shared/shared/__init__.py
-        COPY --from=core shared/observability /opt/aiad-shared/shared/observability
-        COPY --from=core config/logging.yaml /opt/aiad-shared/config/logging.yaml
+        COPY --from=core shared/__init__.py /opt/ai-shared/shared/__init__.py
+        COPY --from=core shared/observability /opt/ai-shared/shared/observability
+        COPY --from=core config/logging.yaml /opt/ai-shared/config/logging.yaml
         # T-3611 step 4: the official NIFTY 50 list (NSE industry column) gives the news exposure table company -> sector
-        COPY --from=core config/nifty50_constituents.json /opt/aiad-shared/config/nifty50_constituents.json
+        COPY --from=core config/nifty50_constituents.json /opt/ai-shared/config/nifty50_constituents.json
         # T-4119: the session owner (standard library only) and its schedule + holiday list, for the News page's Drishti
         # view (an item after the close counts on the next session); ai still runs without them (the view says so)
-        COPY --from=core shared/session.py /opt/aiad-shared/shared/session.py
-        COPY --from=core config/session_schedule.yaml /opt/aiad-shared/config/session_schedule.yaml
-        COPY --from=core config/market_calendar.json /opt/aiad-shared/config/market_calendar.json
-        RUN rm -rf /opt/aiad-shared/shared/observability/tests
-        ENV PYTHONPATH=/opt/aiad-shared
+        COPY --from=core shared/session.py /opt/ai-shared/shared/session.py
+        COPY --from=core config/session_schedule.yaml /opt/ai-shared/config/session_schedule.yaml
+        COPY --from=core config/market_calendar.json /opt/ai-shared/config/market_calendar.json
+        RUN rm -rf /opt/ai-shared/shared/observability/tests
+        ENV PYTHONPATH=/opt/ai-shared
         USER 10001:10001
         CMD ["ai-router", "serve", "--port", "8766"]
     user: "10001:10001"
@@ -972,33 +977,33 @@ services:
     environment:
       HOME: /tmp
       PYTHONDONTWRITEBYTECODE: "1"
-      AIAD_DATA_DIR: /var/lib/aiad
+      AI_DATA_DIR: /var/lib/ai
       # T-4161 / T-4174 (19 Nov 2026): SQLite sorts that do not fit in memory spill to temporary files; the root
       # filesystem is read-only and /tmp is a 64 MB memory disk, so a long news window failed with "database or disk is
       # full". The temporary files go to the ai data volume instead (the news read also no longer sorts, T-4161).
-      SQLITE_TMPDIR: /var/lib/aiad
-      AIAD_BIND_HOST: 0.0.0.0
-      AIAD_SERVICE_HOST: ai
-      AIAD_MIA_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
+      SQLITE_TMPDIR: /var/lib/ai
+      AI_BIND_HOST: 0.0.0.0
+      AI_SERVICE_HOST: ai
+      AI_CORE_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
       # T-3415: the central log store (ideas' events intake) and the telemetry token, which opens that intake only and
       # only for the AI service's own rows (ai holds no service token)
       MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
       MARKETMIND_TELEMETRY_TOKEN_FILE: /run/marketmind-telemetry/telemetry-token
-      MIA_LOG_FORMAT: text
-      AIAD_MARKET_DATA_URL: http://market-data:8004   # T-2775: the news tagger's stock names from the Kite instrument list
-      AIAD_OLLAMA_URL: http://host.docker.internal:11434
-      AIAD_OLLAMA_DOCKER_HOST: "1"
-      AIAD_OLLAMA_HOST: windows_host
-      AIAD_ANALYSIS_PROVIDERS: local
-      AIAD_MODEL_EVAL_DIR: /var/lib/aiad-eval   # T-3650: the round results the AI page shows (read-only bind below)
-      AIAD_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
-      AIAD_CHANNEL_WATCH: "1"   # T-4238 (owner 19 Nov: "chrome extension can be built to read that specific channel"): the DOM-only extension posts only inside 09:20-15:25 with the app's own token; nothing arrives until the owner pairs it
-      AIAD_NEWS_DRISHTI: "1"   # owner 21 Nov 2026: Drishti news credit plan approved (about 85 credits: 20-session history, a daily after-close run, results/calls of held and idea names); fails closed until the key file is mounted (AIAD_DRISHTI_ENV_FILE) and never spends past the 700 reserve
-      AIAD_NEWS_DRISHTI_EVERY_DAYS: "1"   # one news run a day (3 credits for the 56 traded names)
+      MM_LOG_FORMAT: text
+      AI_MARKET_DATA_URL: http://market-data:8004   # T-2775: the news tagger's stock names from the Kite instrument list
+      AI_OLLAMA_URL: http://host.docker.internal:11434
+      AI_OLLAMA_DOCKER_HOST: "1"
+      AI_OLLAMA_HOST: windows_host
+      AI_ANALYSIS_PROVIDERS: local
+      AI_MODEL_EVAL_DIR: /var/lib/ai-eval   # T-3650: the round results the AI page shows (read-only bind below)
+      AI_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
+      AI_CHANNEL_WATCH: "1"   # T-4238 (owner 19 Nov: "chrome extension can be built to read that specific channel"): the DOM-only extension posts only inside 09:20-15:25 with the app's own token; nothing arrives until the owner pairs it
+      AI_NEWS_DRISHTI: "1"   # owner 21 Nov 2026: Drishti news credit plan approved (about 85 credits: 20-session history, a daily after-close run, results/calls of held and idea names); fails closed until the key file is mounted (AI_DRISHTI_ENV_FILE) and never spends past the 700 reserve
+      AI_NEWS_DRISHTI_EVERY_DAYS: "1"   # one news run a day (3 credits for the 56 traded names)
     volumes:
       - type: volume
         source: aiad-state
-        target: /var/lib/aiad
+        target: /var/lib/ai
         volume:
           nocopy: true
       # T-3415: the telemetry token only (its own folder; never the secrets folder with the service token), read-only
@@ -1012,7 +1017,7 @@ services:
       # the AI page's training-round cards. Scores and settings only (no secret, no model weights; checked 15 Nov 2026).
       - type: bind
         source: ${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}
-        target: /var/lib/aiad-eval
+        target: /var/lib/ai-eval
         read_only: true
         bind:
           create_host_path: false
@@ -1073,6 +1078,9 @@ volumes:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-server-candles
   kite-limiter:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-limiter
+  # T-4337: a single, short-lived Kite token. It is never copied into D:/E: backups.
+  kite-session-state:
+    name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-kite-session-state
   aiad-state:
     name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-aiad-state
   client-cache:

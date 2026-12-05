@@ -1,11 +1,8 @@
-"""Owner, 11 Nov 2026: "identify the areas which are slowing our development process and taking a lot of time. One such
-candidate is Playwright tests. Identify all and switch them off for 3 weeks."
+"""Owner, 5 Dec 2026: defer Playwright browser tests for one month to unblock a release.
 
 One dated switch, deploy/ops.conf PLAYWRIGHT_OFF_UNTIL (IST, inclusive), one reader (scripts/heavy-run.sh
-heavy_playwright_off). Through that date no Playwright run starts: the change-impact gate's browser set and its next build
-(one line says so), the full suite's client e2e (nightly, precheck client), the client e2e runner, the targeted runner and
-the on-demand smoke. The day after, everything runs again with no code change; the specs stay. Each test fails on the old
-behaviour (Playwright ran whatever the date)."""
+heavy_playwright_off). Through that date no Playwright run starts; all specs stay and the browser set resumes the next
+day without a code change. Each test fails on the old behaviour (Playwright ran whatever the date)."""
 from __future__ import annotations
 
 import os
@@ -36,20 +33,20 @@ def _off(tmp_path: Path, now: str, conf_text: str | None = None) -> subprocess.C
 
 def test_the_switch_is_the_owners_date_with_the_owners_words():
     # a new date is a new owner decision: this names the only allowed value
-    assert _conf("PLAYWRIGHT_OFF_UNTIL") in ("", "2026-12-02")
+    assert _conf("PLAYWRIGHT_OFF_UNTIL") in ("", "2027-01-05")
     if _conf("PLAYWRIGHT_OFF_UNTIL"):
-        assert "owner, 11 Nov 2026" in _conf("PLAYWRIGHT_OFF_WHY")
+        assert "owner, 5 Dec 2026" in _conf("PLAYWRIGHT_OFF_WHY")
 
 
 def test_off_through_the_date_inclusive_and_on_again_the_next_day_by_itself(tmp_path):
-    conf = 'PLAYWRIGHT_OFF_UNTIL=2026-12-02\nPLAYWRIGHT_OFF_WHY="owner, 11 Nov 2026: off for 3 weeks"\n'
-    first = _off(tmp_path, "2026-11-11T21:00:00+05:30", conf)
+    conf = 'PLAYWRIGHT_OFF_UNTIL=2027-01-05\nPLAYWRIGHT_OFF_WHY="owner, 5 Dec 2026: defer for one month"\n'
+    first = _off(tmp_path, "2026-12-05T21:00:00+05:30", conf)
     assert first.returncode == 0
     assert first.stdout.count("\n") == 1, "one line"
-    assert "off until 2026-12-02" in first.stdout and "owner" in first.stdout
-    assert _off(tmp_path, "2026-12-02T23:59:00+05:30", conf).returncode == 0          # the last day (IST)
-    assert _off(tmp_path, "2026-12-02T19:00:00+00:00", conf).returncode == 1          # 00:30 IST on 3 Dec
-    back = _off(tmp_path, "2026-12-03T08:00:00+05:30", conf)
+    assert "off until 2027-01-05" in first.stdout and "owner" in first.stdout
+    assert _off(tmp_path, "2027-01-05T23:59:00+05:30", conf).returncode == 0          # the last day (IST)
+    assert _off(tmp_path, "2027-01-05T19:00:00+00:00", conf).returncode == 1          # 00:30 IST on 6 Jan
+    back = _off(tmp_path, "2027-01-06T08:00:00+05:30", conf)
     assert back.returncode == 1 and back.stdout == ""
 
 
@@ -69,7 +66,7 @@ def test_the_test_clock_counts_only_under_tests(tmp_path):
 
 
 def test_the_full_suite_queues_no_client_e2e_while_off_and_queues_it_again_after(tmp_path):
-    until = _conf("PLAYWRIGHT_OFF_UNTIL") or "2026-12-02"
+    until = _conf("PLAYWRIGHT_OFF_UNTIL") or "2027-01-05"
     off = job_table(tmp_path / "off", env_extra={"MM_NOW": f"{until}T12:00:00+05:30"})
     assert "cliente2e" not in off.jobs
     assert "clientbuild" in off.jobs and "vitest" in off.jobs, "only Playwright is off, the build and Vitest stay"
@@ -102,16 +99,18 @@ def test_the_change_impact_gate_drops_the_browser_set_and_its_build_and_says_so(
     script = (f'W="{tmp_path}"; S="{ROOT}"\n'
               "get() { awk -F'\\t' -v k=\"$1\" '$1 == k {print $2}' \"$W/plan.txt\"; }\n"
               + block + '\necho "PW=[$(get PLAYWRIGHT)]"; echo "FIRST=$(get SKIPPED | head -1)"; echo "VIT=$(get VITEST)"')
-    env = {**os.environ, "MM_TEST_CLOCK": "1", "MM_NOW": f"{_conf('PLAYWRIGHT_OFF_UNTIL') or '2026-12-02'}T09:00:00+05:30"}
+    env = {**os.environ, "MM_TEST_CLOCK": "1", "MM_NOW": f"{_conf('PLAYWRIGHT_OFF_UNTIL') or '2027-01-05'}T09:00:00+05:30"}
     if not _conf("PLAYWRIGHT_OFF_UNTIL"):
-        (tmp_path / "ops.conf").write_text("PLAYWRIGHT_OFF_UNTIL=2026-12-02\n", encoding="utf-8")
+        (tmp_path / "ops.conf").write_text("PLAYWRIGHT_OFF_UNTIL=2027-01-05\n", encoding="utf-8")
         env["MM_OPS_CONF"] = str(tmp_path / "ops.conf")
     out = subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     lines = out.stdout.splitlines()
     assert lines[0].startswith("[OFF] Playwright browser set: off until")
     assert "PW=[]" in lines and "VIT=ALL" in lines
-    assert any(ln.startswith("FIRST=the Playwright browser set and its next build (off until") for ln in lines)
+    until = _conf("PLAYWRIGHT_OFF_UNTIL") or "2027-01-05"
+    why = _conf("PLAYWRIGHT_OFF_WHY") or "the owner's decision"
+    assert f"FIRST=the Playwright browser set and its next build (off until {until} inclusive; {why})" in lines
 
 
 # The browser set kept by the 17 Nov 2026 duplicate cleanup (9 specs that a Vitest file or a page-wide sweep already

@@ -4,7 +4,7 @@
   "label": "RESEARCH ONLY. MODELLED option premium. Index only (NIFTY 50, NIFTY BANK). Nothing changes a live rule, card or setting; no Kite call; the backtest cache is read-only",
   "module": "backtest.tools.gap_day_study (reuses backtest.tools.strategy_matrix_study: data, walk_rows, Pricer, costs, metrics, summarize; backtest.tools.owner_pattern_study: the development bar, the holdout bar, the paired comparison; backtest.tools.variant_search_study: the tiers and the ranked table; shared.contracts.nifty_day.with_day: the with-the-NIFTY-day rule; no new engine)",
   "data": {
-    "bars": "the T-2954 data: cached Kite 5-minute index bars of NIFTY 50 and NIFTY BANK (real) from the nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (MIA_BACKTEST_DATA_DIR, read-only); sessions with < 60 five-minute bars skipped (t2642 data.min_session_bars)",
+    "bars": "the T-2954 data: cached Kite 5-minute index bars of NIFTY 50 and NIFTY BANK (real) from the nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (MM_BACKTEST_DATA_DIR, read-only); sessions with < 60 five-minute bars skipped (t2642 data.min_session_bars)",
     "option_leg": "MODELLED Black-Scholes premium (VIX_PATH IV level of the session, dated lot, dated strike grid), 1 lot, never a real option price",
     "costs": "as T-2954: 0.9 % of premium per side slippage + the dated statutory charges of config/costs.yaml on every leg (strategy_matrix_study.Pricer.cost)",
     "not_held": ["index volume", "historical option quotes / IV / skew (a gap day's real IV jump is not modelled beyond the session's VIX level)", "5 Nov 2026 itself (the cache ends 2026-11-03)"]

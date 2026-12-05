@@ -1,7 +1,7 @@
 # Logging and retention settings (T-251, R-077 "keep all logs for post-market analysis").
 # Read by shared.observability.settings (services). Two levels only (section: key: scalar | [a, b]).
 # Any value can be overridden by the environment variable MIA_<SECTION>_<KEY> (upper case), e.g.
-# MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE=1 puts every request back into the Operations collector.
+# MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE=1 puts every request back into the Operations collector.
 
 logging:
   # Application log records at or above this level are written as one JSON line on stderr (-> journald):
@@ -48,9 +48,9 @@ telemetry_writer:
 archive:
   # <root>/<yyyy>/<mm>/ holds the verified daily Operations and decision-evidence files. Kept indefinitely.
   # T-1630: inside the decisions-owned orchestrator-state volume (writable in Docker; the container file system is
-  # read-only, so the old /var/lib/mia/archive could not be written and the hourly prune deleted nothing). The one
-  # source: compose sets no MIA_ARCHIVE_ROOT; tests/ops/test_t1630_ops_archive_mount.py checks the mount.
-  root: /var/lib/mia/orchestrator/archive
+  # read-only, so the old /var/lib/core/archive could not be written and the hourly prune deleted nothing). The one
+  # source: compose sets no MM_ARCHIVE_ROOT; tests/ops/test_t1630_ops_archive_mount.py checks the mount.
+  root: /var/lib/core/orchestrator/archive
 
 operations:
   # T-2521: how long after a restart signal (the ideas process start, or a deploy's maintenance / last-deploy mark in

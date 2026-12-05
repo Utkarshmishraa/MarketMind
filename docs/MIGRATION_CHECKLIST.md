@@ -3,13 +3,13 @@
 ## 1. Context now stored in the repository
 | Topic | File |
 |---|---|
-| Permanent rules, navigation, workflow | `CLAUDE.md` |
+| Permanent rules, navigation, workflow | `owner.md` |
 | Product purpose, history, why | `README.md`, `docs/DECISIONS.md` |
 | Services, boundaries, data flows, AI routing, topology, remote access | `docs/ARCHITECTURE.md` |
 | What works, what is open, doc-vs-code discrepancies | `docs/CURRENT_STATE.md` |
 | Decisions, rejected approaches, assumptions to revalidate | `docs/DECISIONS.md` |
 | Open work, deferred items | `docs/CURRENT_STATE.md` (§4, §7) and the task database (`python scripts/tasks.py list`) |
-| Agent roles, verification, release flow | `CLAUDE.md` (commands: `docs/COMMANDS.md`) |
+| Agent roles, verification, release flow | `owner.md` (commands: `docs/COMMANDS.md`) |
 | Tickets and requirements (R-xxx, T-xxx) | `docs/BOARD.md` |
 | Operator guide, ports, data paths | `docs/OPERATIONS.md`, `README.md` |
 | Process, freeze, go/no-go | `docs/PROCESS.md` |
@@ -37,7 +37,7 @@ Facts moved from Claude's local auto-memory into these docs:
 | Private UI screenshots | `evidence/private/` (gitignored) | optional copy |
 | Uncommitted partial edit | `core/web/app/ideas/page.jsx` | finish or discard before moving |
 | Codex config | `C:\Users\utkar\.codex\` (contains `auth.json`) | never copy into the repo; log in again on the new machine |
-| Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/mia/*/data`, `/var/lib/mia`, `/opt/mia/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
+| Dev WSL runtime data (DBs, caches, replay data, history) | `/opt/core/*/data`, `/var/lib/core`, `/opt/core/replay_lab/data` inside WSL | rebuildable; to keep it use **Export MarketMind Session** / **Import MarketMind Session** (`C:\ProgramData\MarketMind\Sessions`) |
 
 ## 3. Configuration to set up on the new machine
 
@@ -65,7 +65,7 @@ after a restart, a Windows / WSL / Docker update or a move; no secrets):
   (`core/scripts/bootstrap-wsl.sh`). Pull the Ollama models the machine can hold.
 - **WSL networking (gate only):** `.wslconfig` mirrored mode is used on the live machine. Choose deliberately on a dev
   machine. Tailscale Serve exposes the private app entry point; the retired LAN gateway is not installed.
-- **Claude Code:** sign in. Project instructions load from `CLAUDE.md`.
+- **AI coding agent:** project guidance is in `owner.md` and `AGENTS.md`.
 - **Codex:** sign in separately if it is used.
 - **Second Windows user** on the same PC, if any: run
   `git config --global --add safe.directory <checkout path>` as that user.
@@ -96,10 +96,10 @@ Leave the dev machine's Kite unconfigured, or with an expired token.
    ```
    Paths in docs use `D:\Projects\MarketMind`. Adjust if the new checkout lives elsewhere: scripts derive their
    own paths.
-4. Read `CLAUDE.md`, then `docs/CURRENT_STATE.md` (§1 is the current checklist), then your tickets in the task database.
+4. Read `owner.md`, then `docs/CURRENT_STATE.md` (§1 is the current checklist), then your tickets in the task database.
 
 ## Release-gate prerequisites in WSL (found on the reformatted PC, 15 Oct 2026)
 `core/scripts/bootstrap-wsl.sh` installs them (T-2440): `jq` (without it the watchdog helpers count every holiday as a
-trading day), the ai test venv at `/opt/marketmind/aiad/.venv` (the gate's `AIAD_PY` default) on a released Python
+trading day), the ai test venv at `/opt/marketmind/aiad/.venv` (the gate's `AI_PY` default) on a released Python
 3.11 (Ubuntu 22.04's own `python3.11` is 3.11.0rc1, T-2297; the script takes the deadsnakes PPA's), and the core venv.
 Run the gate with a full PATH that includes `/usr/sbin` (`scripts/run-gate.sh` sets it).

@@ -1,6 +1,6 @@
 """T-2311 (T-2308 review): the web image no longer rebuilds for a board-only commit.
 
-Root cause: the web build stage did `COPY docs/ /opt/mia/docs/` before `npm run build`, and docs/ in the mia build
+Root cause: the web build stage did `COPY docs/ /opt/core/docs/` before `npm run build`, and docs/ in the mia build
 context carries docs/BOARD.md, which nearly every commit changes (the board is committed with each ticket step). Every
 commit therefore missed the build cache at that layer, rebuilt Next and restarted the web container. The web app reads
 no file under docs/ (the Development page reads the board through the server API), so the stage copies no docs.
@@ -70,7 +70,7 @@ def test_a_board_only_change_keeps_the_web_build_inputs(tmp_path):
 
 def test_the_old_recipe_did_rebuild_on_a_board_change(tmp_path):
     ctx = _context(tmp_path)
-    old = WEB_RECIPE.replace("COPY config/ /opt/mia/config/\n", "COPY config/ /opt/mia/config/\nCOPY docs/ /opt/mia/docs/\n")
+    old = WEB_RECIPE.replace("COPY config/ /opt/core/config/\n", "COPY config/ /opt/core/config/\nCOPY docs/ /opt/core/docs/\n")
     before = build_input_hash(ctx, old)
     (ctx / "docs" / "BOARD.md").write_text("| T-1 | DONE |\n", encoding="utf-8")
     assert build_input_hash(ctx, old) != before
@@ -89,4 +89,4 @@ def test_the_web_app_reads_no_docs_file():
             if not line.lstrip().startswith(("//", "*", "/*")) and path_use.search(line):
                 bad.append(f"{rel.as_posix()}: {line.strip()[:120]}")
     assert bad == []
-    assert "/opt/mia/docs" not in WEB_RECIPE
+    assert "/opt/core/docs" not in WEB_RECIPE

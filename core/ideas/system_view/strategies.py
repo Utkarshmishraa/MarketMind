@@ -927,13 +927,18 @@ def collect(store, now: datetime, *, registry_base: Path | None = None) -> dict:
         return _collect_rest(store, now, registry_base, schedule, phase, asked, ops_board)
 
 
+def _backtest_root() -> Path | None:
+    value = os.getenv("MM_BACKTEST_DATA_DIR", "").strip() or os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    return Path(value) if value else None
+
+
 def _collect_rest(store, now: datetime, registry_base: Path | None, schedule, phase: str, asked, ops_board) -> dict:
     import shared.session
     from ideas import data_collection
     today = now.astimezone(shared.session.IST).date().isoformat()
     session = _attempt(lambda: lane_session(store, today))
     rows = session if isinstance(session, Failed) else ([] if session is None else _attempt(lambda: lane_rows(store, session)))
-    root = Path(os.environ["MIA_BACKTEST_DATA_DIR"]) if os.getenv("MIA_BACKTEST_DATA_DIR") else None
+    root = _backtest_root()
     newest_closed = _attempt(lambda: data_collection.phase_of(now, schedule)[1])
     # the stocks' bars of the last closed session (in session the day's bars are still being built: not counted)
     bars = None if phase == "session" or isinstance(newest_closed, Failed) or newest_closed is None else _attempt(

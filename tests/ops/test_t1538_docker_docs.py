@@ -13,10 +13,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 # Guides a person follows to run or check the app (history, reviews, designs, audits and the board are records).
-# T-2529: the owner guide, Docker, session-day, personal-trades and Codex onboarding docs were folded into README.md,
-# docs/OPERATIONS.md, docs/ARCHITECTURE.md and docs/CODEX_PROMPT.md, which this list checks instead.
-LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
-             "docs/OPERATIONS.md", "docs/CODEX_PROMPT.md", "docs/BATCHES_AND_CALENDAR.md",
+# T-2529: the owner guide, Docker, session-day and personal-trades docs were folded into README.md, owner.md,
+# docs/OPERATIONS.md and docs/ARCHITECTURE.md, which this list checks instead.
+LIVE_DOCS = ["README.md", "AGENTS.md", "owner.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
+             "docs/OPERATIONS.md", "docs/BATCHES_AND_CALENDAR.md",
              "docs/MIGRATION_CHECKLIST.md", "docs/architecture/routes-and-environments.md",
              "core/AGENTS.md", "ai/AGENTS.md", ".claude/skills/mm-deploy/SKILL.md", ".claude/skills/mm-live-check/SKILL.md"]
 UNPUBLISHED = r"(?:800\d|8766)\b"

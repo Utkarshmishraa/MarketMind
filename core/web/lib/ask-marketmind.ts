@@ -1,6 +1,6 @@
 // T-2450 Ask MarketMind (owner decisions 30 Oct D1-D5): the panel model behind the floating Ask button on every page.
 // Pure (no DOM, no fetch): the panel shows, for each question, the FACTS CARD first (MarketMind's own facts, no AI:
-// GET /api/ideas/ask/evidence), then the AI answer's sentences appended one by one, each already checked by AIAD
+// GET /api/ideas/ask/evidence), then the AI answer's sentences appended one by one, each already checked by ai
 // (wording guard + figure check) before it reached the browser, with the sources and the provider label. A missing fact
 // reads "not available" with its reason; nothing is invented. The conversation id is kept in memory only (the history
 // itself is in AIAD's database on the PC, never in browser storage). The AI never approves, sizes or places a trade.

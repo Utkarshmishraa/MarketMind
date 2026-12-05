@@ -24,7 +24,7 @@ def test_serve_waits_for_a_busy_port_then_binds(tmp_path, monkeypatch):
     blocker = socket.socket()
     blocker.bind(("127.0.0.1", port))
     blocker.listen()
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path))
     ran = {}
 
     def release(_seconds):                    # the previous run lets go of the port during the wait
@@ -45,7 +45,7 @@ def test_serve_gives_up_with_a_clear_message_when_the_port_stays_taken(tmp_path,
     blocker = socket.socket()
     blocker.bind(("127.0.0.1", port))
     blocker.listen()
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path))
     clock = iter(range(0, 1000, 10))
     monkeypatch.setattr(time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(time, "sleep", lambda _s: None)

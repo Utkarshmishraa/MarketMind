@@ -10,10 +10,10 @@ Reads, read-only (every source attached as ``file:...?mode=ro``; nothing is writ
 * its paper-ledger side file (``--ledger-db``, default ideas.paper_ledger.ledger_path: ``<db stem>-paper-ledger``
   next to it, or the jobs-owned volume for the live store, T-1640): the LIVE paper-ledger rows and runs, the
   alert-review tags and runs;
-* the tracker store (``--tracker-db``, default ``$MIA_TRACKER_DB_ARCHIVE``, the read-only tracker mount the Kite
+* the tracker store (``--tracker-db``, default ``$MM_TRACKER_DB_ARCHIVE``, the read-only tracker mount the Kite
   archive also reads; unset = a TRACKER_STORE_UNAVAILABLE gap): the owner's positions alive that session, broker
   orders + order events and position events, copied as ``tracker_<table>``;
-* the recorded market data under ``--data-dir`` (default ``$MIA_BACKTEST_DATA_DIR``): bar files per kind, the quote
+* the recorded market data under ``--data-dir`` (default ``$MM_BACKTEST_DATA_DIR``): bar files per kind, the quote
   tape, the recorder log; only counted, never copied.
 
 Writes ``<out>/live_day.sqlite3`` (default ``<data-dir>/live_sessions/<d>/``) and ``<out>/manifest.json``: rows per
@@ -111,8 +111,8 @@ def ledger_path(orchestrator_db: Path) -> Path:
 
 
 def default_tracker_db() -> Path | None:
-    """``$MIA_TRACKER_DB_ARCHIVE`` (the variable backtest.tools.kite_archive reads for the same read-only mount)."""
-    return _env_path("MIA_TRACKER_DB_ARCHIVE")
+    """``$MM_TRACKER_DB_ARCHIVE`` (the variable backtest.tools.kite_archive reads for the same read-only mount)."""
+    return _env_path("MM_TRACKER_DB_ARCHIVE")
 
 
 def ro_uri(path: Path) -> str:
@@ -411,17 +411,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--session", required=True, type=date.fromisoformat, help="IST session date YYYY-MM-DD")
     parser.add_argument("--orchestrator-db", type=Path, default=None, help="default: $ORCHESTRATOR_DB_PATH")
     parser.add_argument("--ledger-db", type=Path, default=None, help="default: the paper-ledger side file next to it")
-    parser.add_argument("--tracker-db", type=Path, default=None, help="default: $MIA_TRACKER_DB_ARCHIVE")
-    parser.add_argument("--data-dir", type=Path, default=None, help="default: $MIA_BACKTEST_DATA_DIR")
+    parser.add_argument("--tracker-db", type=Path, default=None, help="default: $MM_TRACKER_DB_ARCHIVE")
+    parser.add_argument("--data-dir", type=Path, default=None, help="default: $MM_BACKTEST_DATA_DIR")
     parser.add_argument("--out", type=Path, default=None, help="default: <data-dir>/live_sessions/<session>")
     args = parser.parse_args(argv)
     orchestrator_db = args.orchestrator_db or _env_path("ORCHESTRATOR_DB_PATH")
     if orchestrator_db is None:
         parser.error("pass --orchestrator-db or set ORCHESTRATOR_DB_PATH")
-    data_dir = args.data_dir or _env_path("MIA_BACKTEST_DATA_DIR")
+    data_dir = args.data_dir or _env_path("MM_BACKTEST_DATA_DIR")
     out = args.out or (data_dir / "live_sessions" / args.session.isoformat() if data_dir else None)
     if out is None:
-        parser.error("pass --out or --data-dir (or set MIA_BACKTEST_DATA_DIR)")
+        parser.error("pass --out or --data-dir (or set MM_BACKTEST_DATA_DIR)")
     manifest = snapshot_day(args.session, out, orchestrator_db, args.ledger_db,
                             args.tracker_db or default_tracker_db(), data_dir)
     print(json.dumps({"session": manifest["session"], "status": manifest["status"], "out": str(out),

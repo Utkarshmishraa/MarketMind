@@ -32,7 +32,7 @@ sessions where both exist (``calibration``). Costs: one NIFTY futures round trip
 engine.lot_reader, used as the futures lot by its session date) in index points; the bid/ask spread is NOT measured for
 futures and is shown only as a stated scenario (``SPREAD_SCENARIO_POINTS``).
 
-    python -m backtest.tools.groww_orb_replication --out <dir> [--record]   (MIA_BACKTEST_DATA_DIR = the data root)
+    python -m backtest.tools.groww_orb_replication --out <dir> [--record]   (MM_BACKTEST_DATA_DIR = the data root)
 """
 from __future__ import annotations
 

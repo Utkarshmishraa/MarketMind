@@ -23,7 +23,7 @@ RAW = ("generation unavailable: no installed local model with the required capab
 
 def _aiad_answers(monkeypatch, data_quality: dict) -> None:
     monkeypatch.setenv("MARKETMIND_AI_MODE", "always")   # the live host: the ai container runs, Ollama does not
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-token")
     body = {"status": "done", "result": {"status": "unavailable", "warnings": [RAW], "data_quality": data_quality}}
 
     async def answered(coro, _deadline):

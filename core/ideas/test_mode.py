@@ -19,7 +19,7 @@ _REASON_TEXT = {
     "MARKET_SESSION_LIVE": "TEST data is off while the market session is live (pre-open to the F&O close, or an "
                            "unverified session). It switches on again after the close.",
     "DISABLED_IN_SETTINGS": "TEST mode is disabled in backtest/settings.yaml on this machine.",
-    "FORCED_OFF_BY_ENVIRONMENT": "TEST mode is forced off on this machine (MIA_TEST_MODE=0).",
+    "FORCED_OFF_BY_ENVIRONMENT": "TEST mode is forced off on this machine (MM_TEST_MODE=0).",
 }
 
 
@@ -35,7 +35,7 @@ def status(now: datetime | None = None, path: Path = SETTINGS_PATH, session_engi
     settings = load_settings(path)
     config = settings.get("test_mode") or {}
     configured = bool(config.get("enabled"))
-    forced_off = os.getenv("MIA_TEST_MODE", "").strip().lower() in {"0", "false", "no", "off"}
+    forced_off = os.getenv("MM_TEST_MODE", "").strip().lower() in {"0", "false", "no", "off"}
     now = now or datetime.now(timezone.utc)
     session = (session_engine or MarketSessionEngine()).current_session(now).value
     market_live = session in _LIVE_SESSIONS

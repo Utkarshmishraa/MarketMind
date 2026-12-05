@@ -22,8 +22,8 @@ MONDAY_10AM = datetime(2026, 11, 9, 10, 0, tzinfo=IST)
 
 @pytest.fixture
 def svc(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("AI_KEEP_ALIVE", raising=False)
     db = tmp_path / "svc.sqlite3"
     c = connect(db)
     migrate(c)

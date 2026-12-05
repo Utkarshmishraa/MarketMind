@@ -21,7 +21,7 @@ def _recording(tmp_path, monkeypatch):
     part = root / "market_minds/bars_1m/symbol=X/date=2026-10-06/part.parquet"
     part.parent.mkdir(parents=True)
     part.write_bytes(b"")
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(root))
     return root
 
 

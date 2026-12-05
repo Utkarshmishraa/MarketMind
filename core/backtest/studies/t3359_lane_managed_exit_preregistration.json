@@ -34,7 +34,7 @@
     ],
     "fail": "anything else once the sample is sufficient; a fail ends this exit shape, no retune on these sessions"
   },
-  "forward": "every session from 2026-11-13 as the nightly lane scorecard records its alerts (MIA_SCORECARD_DIR/<session>.json), judged on the replay data volume's bars: python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards DIR; never pooled with development",
+  "forward": "every session from 2026-11-13 as the nightly lane scorecard records its alerts (MM_SCORECARD_DIR/<session>.json), judged on the replay data volume's bars: python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards DIR; never pooled with development",
   "on_pass": "a proposal to the owner to give lane alerts this exit plan (alert text and the trade monitor's exit advice); the owner decides",
   "what_a_result_cannot_say": [
     "The trail is on the option premium, not on the underlying's swing or Supertrend (the review's other wording): a pass says nothing about an underlying trail",

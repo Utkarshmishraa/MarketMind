@@ -36,7 +36,7 @@ def test_watchdog_verify_and_readiness_no_longer_probe_the_retired_port():
 def test_current_operator_docs_describe_only_the_kite_insight_service():
     paths = (
         "docs/ARCHITECTURE.md",   # T-2529: also holds the folded service-responsibility and contract docs
-        "docs/CODEX_PROMPT.md",
+        "owner.md",
         "docs/OPERATIONS.md",     # T-2529: also holds the folded session-day runbook
         "README.md",              # T-2529: also holds the folded owner guide and project context
         "core/CLAUDE.md",

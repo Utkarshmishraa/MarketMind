@@ -345,7 +345,7 @@ function Get-MmJobsLine {
     # way to docker.exe). Here the command is plain words (no shell, no quotes; -w sets the folder), the read never
     # throws, and the caller gets the last line and the exit code and says what it could not read.
     # Returns @{ Line = last non-empty output line or ''; Exit = docker's exit code }.
-    param([Parameter(Mandatory)] [string]$Container, [Parameter(Mandatory)] [string[]]$Words, [string]$WorkDir = '/opt/mia')
+    param([Parameter(Mandatory)] [string]$Container, [Parameter(Mandatory)] [string[]]$Words, [string]$WorkDir = '/opt/core')
     $ErrorActionPreference = 'Continue'   # local to this function (as Get-MmContainerLabel)
     $out = @(& docker exec -w $WorkDir $Container @Words 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
     $code = $LASTEXITCODE

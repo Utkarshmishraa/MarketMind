@@ -6,8 +6,8 @@ and refuses trade instructions. Every function degrades to an empty result when 
 deterministic core features never depend on AI.
 
 Configuration (environment):
-  AIAD_CLIENT_TOKEN  bearer token of the ai service client `mia` (absent = AI features off)
-  AIAD_URL           default http://127.0.0.1:8766
+  AI_CLIENT_TOKEN  bearer token of the ai service client `mia` (absent = AI features off)
+  AI_URL           default http://127.0.0.1:8766
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def _token() -> str:
 
 
 def _cfg() -> tuple[str, str]:
-    return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
+    return (os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
 
 
 def configured() -> bool:

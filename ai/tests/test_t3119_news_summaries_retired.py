@@ -31,7 +31,7 @@ def _story(n: int) -> dict:
 
 @pytest.fixture
 def news(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
     conn = store.connect()
     stories = [_story(1)]
     keys = store.upsert(conn, [(s, [s["dedup_key"]]) for s in stories], NOW)
@@ -55,7 +55,7 @@ def test_a_store_that_had_the_summaries_table_loses_it(tmp_path, monkeypatch):
     raw.execute("CREATE TABLE news_ai_summaries (dedup_key TEXT PRIMARY KEY, text TEXT NOT NULL)")
     raw.commit()
     raw.close()
-    monkeypatch.setenv("AIAD_NEWS_DB", str(path))
+    monkeypatch.setenv("AI_NEWS_DB", str(path))
     conn = store.connect()
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()

@@ -16,7 +16,7 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "news" / "server_univer
 
 @pytest.fixture
 def universe(monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(FIXTURE))
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(FIXTURE))
     return sources.keyword_ticker_map()
 
 

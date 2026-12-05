@@ -1,6 +1,6 @@
 """T-1749: a commit that changes only the web app, a tests folder or the board leaves the Python images byte-identical.
 
-Root cause (batch 2 group 8, 24 Oct): every Python recipe in deploy/docker/compose.yaml did `COPY . /opt/mia`, so the
+Root cause (batch 2 group 8, 24 Oct): every Python recipe in deploy/docker/compose.yaml did `COPY . /opt/core`, so the
 web app (its build-info.json carries the commit through export-subst), every tests folder and docs/BOARD.md (changed by
 nearly every commit) went into all API images and collector/jobs; each deploy then recreated every service. Now the
 source comes from a `source` stage that drops them, and only the server (the board's one reader,
@@ -26,13 +26,13 @@ def _python_builds() -> dict[str, dict]:
 def test_no_python_image_copies_the_whole_tree():
     for name, build in _python_builds().items():
         df = build["dockerfile_inline"]
-        assert "COPY . /opt/mia" not in df, name                    # old recipe: the whole core/ tree
-        assert "COPY --from=source /src /opt/mia" in df, name
+        assert "COPY . /opt/core" not in df, name                    # old recipe: the whole core/ tree
+        assert "COPY --from=source /src /opt/core" in df, name
         assert PRUNE.search(df), name
 
 
 def test_no_image_carries_the_board():
-    # T-2358: the server reads the live board from the read-only docs bind (MIA_BOARD_FILE); no image holds a copy,
+    # T-2358: the server reads the live board from the read-only docs bind (MM_BOARD_FILE); no image holds a copy,
     # so a board-only commit changes no image and the page never shows the board as of the last build
     builds = _python_builds()
     for name in ("broker", "ideas", "trades", "market-data"):

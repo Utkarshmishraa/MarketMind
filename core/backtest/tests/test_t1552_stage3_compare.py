@@ -146,7 +146,7 @@ def test_t3028_a_day_past_the_tick_hot_window_is_rebuilt_from_the_d_archive(tmp_
     write_contract(day, rows, rows[5:])
     live = tape_minutes(day.data, SESSION, CE)
     outbox = tmp_path / "outbox"
-    monkeypatch.setenv("MIA_ARCHIVE_OUTBOX", str(outbox))
+    monkeypatch.setenv("MM_ARCHIVE_OUTBOX", str(outbox))
     folder = outbox / f"date={SESSION.isoformat()}"
     folder.mkdir(parents=True)
     kite_archive._partitions(day.data / "market_minds" / "ticks", SESSION.isoformat()).to_parquet(

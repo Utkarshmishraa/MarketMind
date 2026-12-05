@@ -32,13 +32,13 @@ const VIEWERS = {
   'a loopback Host that carries a Tailscale login': { host: 'localhost:3000', login: 'friend@example.com' },
 };
 
-afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
 
 describe('T-3548 a viewer and a tester are refused', () => {
   for (const [action, { path, writeProxy }] of Object.entries(ACTIONS)) {
     for (const [who, request] of Object.entries(VIEWERS)) {
       it(`${action}: ${who} gets 403, at the address and at the write proxy`, async () => {
-        process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+        process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
         for (const p of [path, writeProxy]) {
           const response = await middleware(post(p, request));
           expect(response.status, p).toBe(403);
@@ -48,7 +48,7 @@ describe('T-3548 a viewer and a tester are refused', () => {
     }
 
     it(`${action}: a tester (another tailnet login) gets 403`, async () => {
-      process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+      process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
       for (const p of [path, writeProxy]) {
         const response = await middleware(post(p, { host: TS, login: 'friend@example.com' }));
         expect(response.status, p).toBe(403);
@@ -61,7 +61,7 @@ describe('T-3548 a viewer and a tester are refused', () => {
 describe('T-3548 the owner passes', () => {
   for (const [action, { path, writeProxy }] of Object.entries(ACTIONS)) {
     it(`${action}: this PC (stamp "local", loopback Host) and the owner's Tailscale login reach the write proxy`, async () => {
-      process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+      process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
       for (const request of [{ host: 'localhost:3000' }, { host: '127.0.0.1:4000' }, { host: TS, login: OWNER }]) {
         const response = await middleware(post(path, request));
         expect(response.status).toBe(200);

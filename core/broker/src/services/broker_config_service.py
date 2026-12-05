@@ -26,13 +26,13 @@ _DEFAULT_MCP = {
 
 
 # R-004: hosts that may receive broker credentials. Extend ONLY via the operator env var
-# MIA_MCP_ALLOWED_HOSTS (comma separated "host" or "host:port"); never from an API caller.
+# MM_MCP_ALLOWED_HOSTS (comma separated "host" or "host:port"); never from an API caller.
 _ALLOWED_MCP_HOSTS = frozenset({"mcp.kite.trade"})
 _MCP_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def _allowed_hosts() -> set[str]:
-    extra = os.environ.get("MIA_MCP_ALLOWED_HOSTS", "")
+    extra = os.environ.get("MM_MCP_ALLOWED_HOSTS", "")
     return set(_ALLOWED_MCP_HOSTS) | {h.strip().lower() for h in extra.split(",") if h.strip()}
 
 
@@ -63,7 +63,7 @@ def mcp_url_problem(url: str) -> str | None:
             return None
     elif f"{host}:{port}" in allowed:
         return None
-    return "mcpServer host is not on the operator allowlist (MIA_MCP_ALLOWED_HOSTS)"
+    return "mcpServer host is not on the operator allowlist (MM_MCP_ALLOWED_HOSTS)"
 
 
 def validate_mcp_server(value: str) -> str:

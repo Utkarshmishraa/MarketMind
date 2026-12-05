@@ -13,7 +13,7 @@
 
 Run INSIDE the trades container against its own volume (never against a copy of live data on the dev PC):
 
-    python -m trades.repair_t2980 --db /var/lib/mia/tracker/tracker.sqlite3 --out /var/lib/mia/tracker/repairs
+    python -m trades.repair_t2980 --db /var/lib/core/tracker/tracker.sqlite3 --out /var/lib/core/tracker/repairs
     python -m trades.repair_t2980 --db <same> --out <same> --apply --plan <the plan file the dry run wrote>
 
 The dry run reads the database read-only and writes one plan (owner-only file) with a before/after per record and a

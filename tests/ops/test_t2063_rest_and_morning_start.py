@@ -101,7 +101,7 @@ def test_the_watchdog_step_starts_the_rest_once_and_reads_the_summary_from_the_j
     out = rc.rest_step(state, new, {**CONF, "CHAIN_REST_ENABLED": "1"}, now, dry_run=False, maintenance=False,
                        freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
     assert out["action"] == "rest" and new["rest"]["rested_session"] == "2026-10-16"
-    assert calls == [("exec", "marketmind-prod-jobs", "cat", "/var/lib/mia/jobs/batch_scheduler/chain/latest.json")]
+    assert calls == [("exec", "marketmind-prod-jobs", "cat", "/var/lib/core/jobs/batch_scheduler/chain/latest.json")]
     assert launched[0][-2:] == ["rest", "2026-10-16"] and launched[0][-3].endswith("mm.ps1")
     again = rc.rest_step(new, {}, {}, now + 60, dry_run=False, maintenance=False, freeze_held=False,
                          schedule=SCHEDULE, docker=docker, launch=launched.append, state_dir=tmp_path)
@@ -348,9 +348,9 @@ def test_the_end_of_day_mark_is_the_collectors_own_compaction_marker_on_the_shar
     service = (ROOT / "core" / "collector" / "service.py").read_text(encoding="utf-8")
     assert "mark_compacted(self.cfg.data_root, day)" in service.split("async def end_session", 1)[1][:600]
     feed = (ROOT / "deploy" / "docker" / "compose.feed.yaml").read_text(encoding="utf-8")
-    data_dir = re.search(r"MIA_SIGNAL_DATA_DIR:\s*(\S+)", feed).group(1)   # the collector writes where jobs reads
+    data_dir = re.search(r"MM_SIGNAL_DATA_DIR:\s*(\S+)", feed).group(1)   # the collector writes where jobs reads
     assert rc.compacted_marker_path("2026-10-16") == f"{data_dir}/spool/2026-10-16/.compacted"
-    assert rc.state_path() == "/var/lib/mia/jobs/batch_scheduler/state.json"
+    assert rc.state_path() == "/var/lib/core/jobs/batch_scheduler/state.json"
 
 
 @pytest.mark.parametrize("jobs_state,compacted,why", [
@@ -425,9 +425,9 @@ def test_the_watchdog_step_rests_the_collector_after_its_jobs_not_before(tmp_pat
     assert out["action"] == "rest-collector" and new["rest"]["collector_rested_session"] == "2026-10-16"
     assert len(launched) == 1 and launched[0][-2:] == ["rest-collector", "2026-10-16"]
     assert launched[0][-3].endswith("mm.ps1")
-    assert calls[-2:] == [("exec", "marketmind-prod-jobs", "cat", "/var/lib/mia/jobs/batch_scheduler/state.json"),
+    assert calls[-2:] == [("exec", "marketmind-prod-jobs", "cat", "/var/lib/core/jobs/batch_scheduler/state.json"),
                           ("exec", "marketmind-prod-jobs", "test", "-f",
-                           "/opt/mia/replay_lab/data/market_minds/spool/2026-10-16/.compacted")]
+                           "/opt/core/replay_lab/data/market_minds/spool/2026-10-16/.compacted")]
     before = len(calls)
     again = rc.collector_rest_step(new, {}, {}, at(FRI, 16, 26).timestamp(), dry_run=False, maintenance=False,
                                    freeze_held=False, schedule=SCHEDULE, docker=docker, launch=launched.append,

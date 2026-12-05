@@ -32,7 +32,7 @@ OTHER = ("Agencies extend comment period", "https://www.federalreserve.gov/newse
 
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
     c = store.connect()
     yield c
     c.close()

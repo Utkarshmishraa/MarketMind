@@ -1,4 +1,4 @@
-"""T-788: the client e2e server gets its machine role from a fixture, never from the host (/etc/mia/mia.conf)."""
+"""T-788: the client e2e server gets its machine role from a fixture, never from the host (/etc/marketmind/marketmind.conf)."""
 import re
 from pathlib import Path
 

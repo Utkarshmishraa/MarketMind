@@ -1,4 +1,4 @@
-// MIA UI primitives (T-1212, owner 22 Oct 2026: "reusable component design ... dumb components which get data and
+// core UI primitives (T-1212, owner 22 Oct 2026: "reusable component design ... dumb components which get data and
 // display"). Every page builds from these, so each page has the same layout and look.
 //
 // Component rules

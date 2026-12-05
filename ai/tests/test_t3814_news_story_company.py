@@ -107,7 +107,7 @@ def test_other_names_come_from_the_instrument_list_and_reach_the_tagger(tmp_path
     assert "mahindra logistics" in others and "sml mahindra" in others
     assert "kotak mahindra bank" not in others and "mahindra & mahindra" not in others   # traded names never block
     target = tmp_path / "news_universe.json"
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(target))
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(target))
     now = datetime(2026, 11, 17, 2, 0, tzinfo=UTC)
     # a file written before other_names existed is rebuilt at once, not a day later
     target.write_text(json.dumps({"schema": universe.SCHEMA, "built_at": now.isoformat(), "keyword_ticker_map": [],

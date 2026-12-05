@@ -1,5 +1,5 @@
 // T-2458 Ask MarketMind v2, streamed: the panel reads POST /api/ideas/ask/stream and shows each sentence the moment
-// AIAD has checked it, in order, with what it rests on; the provider label and any withheld line come with the done
+// ai has checked it, in order, with what it rests on; the provider label and any withheld line come with the done
 // event; a one-piece answer (the AI could not stream) is handed to the old sentence-by-sentence display; a stream that
 // stops early keeps its sentences and says so in plain words. Old code: the panel waited for the whole answer (one
 // JSON POST) and had no stream reader. SIMULATED events; no network.

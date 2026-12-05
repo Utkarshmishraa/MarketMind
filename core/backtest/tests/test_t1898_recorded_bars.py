@@ -47,7 +47,7 @@ def test_each_session_names_its_bar_source(tmp_path):
 
 
 def test_session_sources_labels_our_recording_and_maps_the_underlying(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(_root(tmp_path)))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(_root(tmp_path)))
     body = rec.session_sources(["NIFTY", ""], date(2026, 10, 23))
     assert body["status"] == "OK"
     assert body["symbols"] == {"NIFTY": {"source": "RECORDED_LIVE", "words": "recorded live, not exchange history"}}
@@ -55,7 +55,7 @@ def test_session_sources_labels_our_recording_and_maps_the_underlying(tmp_path, 
 
 
 def test_no_data_folder_is_unavailable_not_missing(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "absent"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "absent"))
     body = rec.session_sources(["NIFTY"], date(2026, 10, 23))
     assert body["status"] == "UNAVAILABLE" and body["symbols"] == {}
 

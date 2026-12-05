@@ -200,10 +200,10 @@ def _listening_ports(tables: tuple[Path, ...] = _PROC_TCP) -> set[int] | None:
 
 def detect_ollama_host(environment: Environment, port: int = OLLAMA_PORT,
                        listening: Callable[[], set[int] | None] = _listening_ports) -> str:
-    """Whether the Ollama daemon uses this OS's RAM. AIAD_OLLAMA_HOST=local|windows_host overrides; otherwise,
+    """Whether the Ollama daemon uses this OS's RAM. AI_OLLAMA_HOST=local|windows_host overrides; otherwise,
     under WSL, a loopback endpoint with no WSL listener on its port is served from Windows (mirrored
     networking). Outside WSL the loopback endpoint is this OS."""
-    override = os.environ.get("AIAD_OLLAMA_HOST", "").strip().lower()
+    override = os.environ.get("AI_OLLAMA_HOST", "").strip().lower()
     if override in {"local", "windows_host"}:
         return override
     if environment != "wsl":

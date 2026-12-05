@@ -46,10 +46,11 @@ def test_t3313_a_second_account_reaches_the_broker_only(tmp_path):
     body = yaml.safe_load(gen.render(ids))
     assert ids == ["second"] and set(body["services"]) == {"broker"}
     env = body["services"]["broker"]["environment"]
-    assert env == {"SERVER_KITE_ENV_FILE_SECOND": "/var/lib/mia/server-kite/.env.second.local"}
+    assert env == {"SERVER_KITE_ENV_FILE_SECOND": "/opt/core/server/data/.env.second.local"}
     compose = yaml.safe_load((ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8"))
     broker_mounts = {v["target"]: v for v in compose["services"]["broker"]["volumes"] if isinstance(v, dict)}
-    assert not broker_mounts["/var/lib/mia/server-kite"].get("read_only")   # the folder the broker already writes
+    state = broker_mounts["/opt/core/server/data"]
+    assert state["type"] == "volume" and state["source"] == "server-state" and not state.get("read_only")
 
 
 def test_t3313_run_docker_adds_the_override_to_the_app_project_only():

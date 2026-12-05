@@ -43,7 +43,7 @@ def _tr(h: float, l_: float, pc: float) -> float:
 
 _KERNELS: Optional[dict] = None
 _KERNELS_TRIED = False
-_BACKEND = os.environ.get("MIA_SIGNAL_INDICATOR_BACKEND", "auto").strip().lower() or "auto"
+_BACKEND = os.environ.get("MM_SIGNAL_INDICATOR_BACKEND", "auto").strip().lower() or "auto"
 if _BACKEND not in ("auto", "python", "numba"):
     _BACKEND = "auto"
 

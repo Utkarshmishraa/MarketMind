@@ -10,7 +10,7 @@ One repository has two top folders, running together on a Windows PC in Docker D
 | **core** (`core/`) | Market data, ideas, trade records, scheduled jobs, recorded tests and the web app | <http://127.0.0.1:4000> |
 | **ai** (`ai/`) | Local models, news and knowledge; its screens are inside the web app | inside the app |
 
-Start with [CLAUDE.md](CLAUDE.md) for roles and rules, then [docs/COMMANDS.md](docs/COMMANDS.md) for verified commands
+Start with [owner.md](owner.md) for roles and rules, then [docs/COMMANDS.md](docs/COMMANDS.md) for verified commands
 and known problems, and [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md) for current work.
 
 > **Something broken and nobody around to help?** Follow [docs/OPERATIONS.md](docs/OPERATIONS.md) — every command,

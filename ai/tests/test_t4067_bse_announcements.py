@@ -430,7 +430,13 @@ def test_one_story_read_by_key_follows_the_same_rule(run_env):
         conn.close()
 
 
-def test_the_ai_routes_default_to_the_public_read(api_client):
+def test_the_ai_routes_default_to_the_public_read(api_client, monkeypatch):
+    page = store.page
+
+    def page_at_fixture_time(conn, **kwargs):
+        return page(conn, now=T0, **kwargs)
+
+    monkeypatch.setattr(store, "page", page_at_fixture_time)
     client, headers, key = api_client
     public = client.get("/v1/news", params={"region": "IN"}, headers=headers).json()
     owner = client.get("/v1/news", params={"region": "IN", "owner": "true"}, headers=headers).json()
@@ -495,7 +501,7 @@ def test_the_shared_rag_store_and_the_company_research_intake_never_get_a_bse_on
     result = run(**{"nse-announcements": _nse(atul), "bse-announcements": _bse(BOARD)})
     assert result["stored"] == 2 and result["indexed"] == 2   # both handled ...
     import sqlite3
-    kconn = sqlite3.connect(os.environ["AIAD_KNOWLEDGE_DB"])
+    kconn = sqlite3.connect(os.environ["AI_KNOWLEDGE_DB"])
     try:
         rag = [r[0] for r in kconn.execute("SELECT title FROM rag_documents WHERE source_type = 'news'")]
     finally:

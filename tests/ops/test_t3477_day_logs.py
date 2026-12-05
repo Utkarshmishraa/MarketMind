@@ -164,5 +164,5 @@ def test_the_watchdog_runs_the_copy_and_deploys_copy_before_they_recreate():
 def test_the_ideas_service_reads_the_copy_read_only():
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
     block = compose[compose.index("source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/logs"):][:200]
-    assert "target: /var/lib/mia/day-logs" in block and "read_only: true" in block
-    assert "MARKETMIND_DAY_LOGS_DIR: /var/lib/mia/day-logs" in compose
+    assert "target: /var/lib/core/day-logs" in block and "read_only: true" in block
+    assert "MARKETMIND_DAY_LOGS_DIR: /var/lib/core/day-logs" in compose

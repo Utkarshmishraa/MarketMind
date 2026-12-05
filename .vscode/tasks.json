@@ -2,6 +2,15 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "MM: release gate (committed HEAD)",
+      "type": "process",
+      "command": "${env:SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\mm.ps1", "gate", "HEAD"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "PSModulePath": "${env:SystemRoot}\\System32\\WindowsPowerShell\\v1.0\\Modules" } },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
       "label": "MM: local copy UP (replay data, http://localhost:3000)",
       "type": "process",
       "command": "powershell.exe",

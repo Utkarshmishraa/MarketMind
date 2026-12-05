@@ -87,8 +87,8 @@ def _stored(key: str, title: str, summary: str, symbols: list[str], source_id: s
 
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.delenv("AIAD_NEWS_UNIVERSE_FILE", raising=False)
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.delenv("AI_NEWS_UNIVERSE_FILE", raising=False)
     c = store.connect()
     yield c
     c.close()

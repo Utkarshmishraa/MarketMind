@@ -1,5 +1,5 @@
 """T-413: one Kite rate budget across services. Every unit has PrivateTmp=true, so a budget kept in the temp directory
-was per service; the units now point MIA_KITE_LIMITER_DIR at /run/mia/kite-limiter. Expected values come from the
+was per service; the units now point MM_KITE_LIMITER_DIR at /run/core/kite-limiter. Expected values come from the
 documented Kite limits (https://kite.trade/docs/connect/v3/exceptions/, read 8 Oct 2026: quote 1 req/s, historical
 candle 3 req/s, all other endpoints 10 req/s) and fixed clocks, not from the production code."""
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _run(target, family, count, *extra, processes=2):
 
 @pytest.fixture
 def clean_env(monkeypatch):
-    for name in ("MIA_KITE_LIMITER_DIR", "KITE_LIMITER_DIR", "KITE_LIMIT_QUOTE_PER_SECOND",
+    for name in ("MM_KITE_LIMITER_DIR", "KITE_LIMITER_DIR", "KITE_LIMIT_QUOTE_PER_SECOND",
                  "KITE_LIMIT_HISTORICAL_PER_SECOND", "KITE_LIMIT_OTHER_PER_SECOND"):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
@@ -64,7 +64,7 @@ def clean_env(monkeypatch):
 
 @pytest.mark.parametrize("family,limit", [("quote", 1.0), ("historical", 3.0), ("other", 10.0)])
 def test_two_processes_sharing_the_dir_get_one_combined_budget(tmp_path, clean_env, family, limit):
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     slots = sorted(t for r in _run(_claim, family, PER_PROCESS) for t in r)
     assert len(slots) == 2 * PER_PROCESS
     gaps = [b - a for a, b in zip(slots, slots[1:])]
@@ -74,7 +74,7 @@ def test_two_processes_sharing_the_dir_get_one_combined_budget(tmp_path, clean_e
 
 
 def test_two_processes_really_wait_for_the_shared_quote_budget(tmp_path, clean_env):
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     clean_env.setenv("KITE_LIMIT_QUOTE_PER_SECOND", "20")      # 50 ms spacing
     shared_clock = multiprocessing.get_context("fork").Value("d", CLOCK)
     results = _run(_claim_waiting, "quote", 3, shared_clock)
@@ -91,19 +91,19 @@ def test_two_processes_really_wait_for_the_shared_quote_budget(tmp_path, clean_e
 
 def test_separate_dirs_are_separate_budgets_which_was_the_bug(tmp_path, clean_env):
     # The live failure mode: each service saw its own /tmp, so both got "go now" for the same instant.
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
     first = kite_limiter.reserve("quote", lambda: CLOCK)
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "insight-private-tmp"))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "insight-private-tmp"))
     second = kite_limiter.reserve("quote", lambda: CLOCK)
     assert (first, second) == (0.0, 0.0)
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "server-private-tmp"))
     assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1 / 0.67)   # same dir: spaced (0.67/s target, T-3440)
 
 
 def test_env_var_is_honoured_and_wins_over_the_old_name(tmp_path, clean_env):
     clean_env.setenv("KITE_LIMITER_DIR", str(tmp_path / "old"))
     assert kite_limiter.state_dir() == tmp_path / "old"
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "new"))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "new"))
     assert kite_limiter.state_dir() == tmp_path / "new"
     kite_limiter.reserve("historical", lambda: CLOCK)
     assert (tmp_path / "new" / "historical.next").exists()
@@ -128,7 +128,7 @@ def test_unset_uses_the_shared_run_dir_when_it_exists(tmp_path, clean_env):
 def test_unusable_configured_dir_falls_back_to_the_temp_dir(tmp_path, clean_env):
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x")                                      # mkdir under a regular file fails (OSError)
-    clean_env.setenv("MIA_KITE_LIMITER_DIR", str(blocker / "kite-limiter"))
+    clean_env.setenv("MM_KITE_LIMITER_DIR", str(blocker / "kite-limiter"))
     clean_env.setattr(kite_limiter.tempfile, "gettempdir", lambda: str(tmp_path / "tmp"))
     assert kite_limiter.reserve("quote", lambda: CLOCK) == 0.0
     assert kite_limiter.reserve("quote", lambda: CLOCK) == pytest.approx(1 / 0.67)   # 0.67/s target, T-3440

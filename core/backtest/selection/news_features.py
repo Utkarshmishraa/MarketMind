@@ -29,7 +29,7 @@ UNAVAILABLE = "UNAVAILABLE"
 NO_COVERAGE = "NO_COVERAGE"
 NOT_COVERED = "NOT_COVERED"
 OK = "OK"
-STORE_ENV = "AIAD_NEWS_DB"      # the same override the AI news store itself reads (aiad.news.store.db_path)
+STORE_ENV = "AI_NEWS_DB"      # the same override the AI news store itself reads (aiad.news.store.db_path)
 
 
 def _parse(value) -> datetime | None:

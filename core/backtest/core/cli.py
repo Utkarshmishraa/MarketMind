@@ -75,7 +75,7 @@ def backfill_progress(plan_result: dict, budget_minutes: float) -> dict:
 def _root(config: dict) -> Path:
     root = data_root(config)
     if root is None or not root.is_dir():
-        print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
+        print("no replay data root found (config/backtest.yaml data.roots or MM_BACKTEST_DATA_DIR)", file=sys.stderr)
         raise SystemExit(2)
     return root
 
@@ -335,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--gate", action="store_true", help="also write the T-225 gate cell cache (gate.sqlite3)")
     r.add_argument("--as-of", help="decision date for the gate cells (default: every completed horizon)")
     r.add_argument("--workers", type=int, default=None,
-                   help="worker processes (default MIA_BACKTEST_WORKERS, else parallel.workers, else min(4, CPUs-1);"
+                   help="worker processes (default MM_BACKTEST_WORKERS, else parallel.workers, else min(4, CPUs-1);"
                         " at most half the CPUs inside market hours)")
     r.add_argument("--full", action="store_true",
                    help="recompute every session (ignore the incremental store, then rewrite it)")

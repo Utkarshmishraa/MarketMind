@@ -51,7 +51,7 @@ describe('ban list payload', () => {
   });
 
   it('defaults to the next trading day from the served exchange days (weekends, holidays, special sessions; IST)', () => {
-    const { schedule } = configContext();   // the Orchestrator's config/context answer over MIA's real files
+    const { schedule } = configContext();   // the Orchestrator's config/context answer over core's real files
     expect(defaultBanDate(new Date('2026-10-06T03:00:00Z'), schedule)).toBe('2026-10-06');   // Tue 08:30 IST
     expect(defaultBanDate(new Date('2026-10-05T12:00:00Z'), schedule)).toBe('2026-10-06');   // Mon 17:30 IST
     expect(defaultBanDate(new Date('2026-10-09T12:00:00Z'), schedule)).toBe('2026-10-12');   // Fri evening -> Mon

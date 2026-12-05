@@ -1,5 +1,5 @@
 """T-4121 (v2 migration audit, 19 Nov 2026): every exchange session time a process decides on reads the one session
-owner, ``core/shared/session.py`` (config/session_schedule.yaml), never a literal of its own (CLAUDE.md "Every process is
+owner, ``core/shared/session.py`` (config/session_schedule.yaml), never a literal of its own (owner.md "Every process is
 time-aware"). From 7 Dec 2026 (SEBI CAS review, era NSE-CAS-2026-12) stocks trade to 15:30, F&O to 15:45 and the
 closing auction moves to 15:30-15:45, so a copied 15:15 / 15:30 / 15:40 silently goes wrong on that day.
 

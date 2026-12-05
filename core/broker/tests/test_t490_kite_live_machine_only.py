@@ -35,7 +35,7 @@ def app_client(monkeypatch, tmp_path):
     for name in ("ZERODHA_API_KEY", "ZERODHA_API_SECRET", "ZERODHA_ACCESS_TOKEN", "KITE_API_KEY", "KITE_API_SECRET",
                  "KITE_ACCESS_TOKEN", "MARKETMIND_ROLE"):
         monkeypatch.delenv(name, raising=False)
-    # Hermetic role: no /etc/mia/mia.conf and no live-machines list from the machine running the tests.
+    # Hermetic role: no /etc/marketmind/marketmind.conf and no live-machines list from the machine running the tests.
     monkeypatch.setattr(mr, "MIA_CONF", tmp_path / "no-mia.conf")
     monkeypatch.setattr(mr, "LIVE_MACHINES", tmp_path / "no-live-machines.txt")
     calls = []
@@ -94,7 +94,7 @@ def test_role_order_matches_mm_policy(tmp_path):
     listed = tmp_path / "live-machines.txt"
     listed.write_text("# comment\nLIVE-PC\n", encoding="utf-8")
     assert mr.machine_role(env={"MARKETMIND_ROLE": "LIVE"}, mia_conf=conf, live_machines=listed, hostname="x")[0] == "live"
-    conf.write_text("OTHER=1\nMIA_ROLE=dev\n", encoding="utf-8")
+    conf.write_text("OTHER=1\nMARKETMIND_ROLE=dev\n", encoding="utf-8")
     assert mr.machine_role(env={}, mia_conf=conf, live_machines=listed, hostname="live-pc")[0] == "dev"   # conf beats host
     assert mr.machine_role(env={"MARKETMIND_ROLE": "live"}, mia_conf=conf, live_machines=listed)[0] == "live"   # env first
     conf.unlink()

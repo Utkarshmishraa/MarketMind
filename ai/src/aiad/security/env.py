@@ -16,7 +16,7 @@ ALLOWED_ENV = frozenset(
 )
 
 
-EXTRA_PREFIX = "AIAD_"
+EXTRA_PREFIXES = ("AIAD_", "AI_")
 _SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE", re.IGNORECASE)
 
 
@@ -27,10 +27,10 @@ def build_child_env(
     src = os.environ if source is None else source
     env = {k: v for k, v in src.items() if k.upper() in ALLOWED_ENV}
     if extra:
-        # `extra` may only add AIAD_* settings. Anything else (PATH, LD_PRELOAD, NODE_OPTIONS,
+        # `extra` may only add AIAD_* or AI_* settings. Anything else (PATH, LD_PRELOAD, NODE_OPTIONS,
         # PYTHONPATH, credentials...) could alter or hijack the child and bypasses the allowlist.
-        bad = [k for k in extra if not k.upper().startswith(EXTRA_PREFIX) or _SECRET_NAME.search(k)]
+        bad = [k for k in extra if not k.upper().startswith(EXTRA_PREFIXES) or _SECRET_NAME.search(k)]
         if bad:
-            raise ValueError(f"child environment additions must be non-secret AIAD_* names: {bad}")
+            raise ValueError(f"child environment additions must be non-secret AI_* or AIAD_* names: {bad}")
         env.update(extra)
     return env

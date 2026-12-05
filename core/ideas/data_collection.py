@@ -6,11 +6,11 @@ newest), which of the last 20 trading sessions are missing, and one plain verdic
 Not collecting / Stale); plus today's ticks accepted and rejected with the top reasons in words.
 
 Where the facts come from (read-only; nothing here writes, fetches or calls Kite):
-  * our own recordings, listed from the shared data volume (MIA_BACKTEST_DATA_DIR): the engine's Parquet store
+  * our own recordings, listed from the shared data volume (MM_BACKTEST_DATA_DIR): the engine's Parquet store
     ``market_minds/ticks|bars_1m/symbol=X/date=D`` (collector/store.py) plus the day spool not yet compacted
-    (``market_minds/spool/D``), and the option-quote tape ``<MIA_QUOTE_TAPE_DIR>/D`` (quote_tape.py). Directory names
+    (``market_minds/spool/D``), and the option-quote tape ``<MM_QUOTE_TAPE_DIR>/D`` (quote_tape.py). Directory names
     only: the sessions held are exact;
-  * T-3374: the Kite archive days on D: (``MIA_ARCHIVE_OUTBOX/date=D/manifest.json``, backtest.tools.kite_archive): a
+  * T-3374: the Kite archive days on D: (``MM_ARCHIVE_OUTBOX/date=D/manifest.json``, backtest.tools.kite_archive): a
     session the tick keep rule (T-3028) moved off the live volume is stored there, so it is never a gap;
   * the Kite history layers from the backtest data-coverage record (backtest/core/coverage.py, written by the
     nightly gate run, read through ideas.backtest_freshness.coverage_record): each layer's newest 21 sessions
@@ -157,7 +157,7 @@ def read_live(root: Path | None, tape_root: Path | None, outbox: Path | None = N
                       "archived": archived["ticks"]},
             "bars_1m": {"held": bars, "error": None if bars is not None else missing, "archived": archived["bars_1m"]},
             "quote_tape": {"held": tape, "error": None if tape is not None else
-                           ("the quote tape is off (MIA_QUOTE_TAPE_DIR not set)" if tape_root is None else missing),
+                           ("the quote tape is off (MM_QUOTE_TAPE_DIR not set)" if tape_root is None else missing),
                            "archived": archived["quote_tape"]}}
 
 
@@ -627,8 +627,8 @@ def collect(now: datetime) -> dict:
     import quote_tape
     from ideas import backtest_freshness
     root, record, record_error = backtest_freshness.coverage_record()
-    if root is None and os.getenv("MIA_BACKTEST_DATA_DIR"):
-        root = Path(os.environ["MIA_BACKTEST_DATA_DIR"])
+    if root is None and os.getenv("MM_BACKTEST_DATA_DIR"):
+        root = Path(os.environ["MM_BACKTEST_DATA_DIR"])
     from ideas import ops_board
     from shared import collector_state
     schedule = shared.session.load()

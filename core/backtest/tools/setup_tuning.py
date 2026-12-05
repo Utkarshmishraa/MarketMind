@@ -1164,7 +1164,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
     if args.data:
-        os.environ["MIA_BACKTEST_DATA_DIR"] = str(args.data / "replay-data" / "data")
+        os.environ["MM_BACKTEST_DATA_DIR"] = str(args.data / "replay-data" / "data")
     if args.rows:
         run_rows(args.work, args.shard)
     elif args.tune:

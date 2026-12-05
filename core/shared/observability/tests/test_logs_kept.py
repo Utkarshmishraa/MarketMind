@@ -22,13 +22,32 @@ SECRET = 'access_token=sEcReT-zz9-abc'
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
     monkeypatch.setenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:9/never')
+    monkeypatch.delenv('MM_LOG_CONFIG', raising=False)
     monkeypatch.delenv('MIA_LOG_CONFIG', raising=False)
-    monkeypatch.delenv('MIA_RETENTION_INCIDENT_FILES_DAYS', raising=False)
+    monkeypatch.delenv('MM_RETENTION_INCIDENT_FILES_DAYS', raising=False)
     settings.reload()
     handlers = list(logging.getLogger().handlers)
     yield
     logging.getLogger().handlers[:] = handlers
     settings.reload()
+
+
+def test_current_log_settings_win_and_legacy_names_remain_fallbacks(tmp_path, monkeypatch):
+    current_config = tmp_path / 'current.yaml'
+    current_config.write_text('logging:\n  journal_level: DEBUG\n', encoding='utf-8')
+    legacy_config = tmp_path / 'legacy.yaml'
+    legacy_config.write_text('logging:\n  journal_level: ERROR\n', encoding='utf-8')
+    monkeypatch.setenv('MM_LOG_CONFIG', str(current_config))
+    monkeypatch.setenv('MIA_LOG_CONFIG', str(legacy_config))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(tmp_path / 'current-archive'))
+    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(tmp_path / 'legacy-archive'))
+    monkeypatch.setenv('MIA_RETENTION_OPERATIONS_EVENTS_DAYS', '30')
+
+    cfg = settings.load()
+
+    assert cfg['logging']['journal_level'] == 'DEBUG'
+    assert cfg['archive']['root'] == str(tmp_path / 'current-archive')
+    assert cfg['retention']['operations_events_days'] == 30
 
 
 # (1) message + traceback stored: JSON to journald, Operations as index ─────────

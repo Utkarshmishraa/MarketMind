@@ -51,9 +51,9 @@ def _research_candidates(ledger: Path | None, session: str) -> int | None:
 def snapshot(session: str, scorecard_dir: Path | None = None, ledger: Path | None = None) -> dict:
     """The night's outputs for ``session``; a missing piece is None (said in the line, never guessed)."""
     from backtest.research import challenger, priority
-    folder_text = scorecard_dir or os.getenv("MIA_SCORECARD_DIR")
+    folder_text = scorecard_dir or os.getenv("MM_SCORECARD_DIR")
     folder = Path(folder_text) if folder_text else None
-    ledger_env = os.getenv("MIA_PAPER_LEDGER_DB")
+    ledger_env = os.getenv("MM_PAPER_LEDGER_DB")
     ledger = Path(ledger) if ledger else (Path(ledger_env) if ledger_env else None)
     out: dict = {"session": session}
     plist = _json(folder / priority.FILE_NAME) if folder else None

@@ -95,7 +95,7 @@ const IDEA_READS = [
 ];
 
 describe('the front door keeps the owner trades private', () => {
-  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; vi.unstubAllGlobals(); });
+  afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; vi.unstubAllGlobals(); });
 
   it('refuses every personal read for a viewer, with the plain reason; a tester reads them with the owner mark', async () => {
     process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
@@ -127,7 +127,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('leaves the owner (listed login and this PC) unchanged', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [{ login: OWNER }, { host: '127.0.0.1:4000' }]) {
       for (const path of [...REFUSED, ...IDEA_READS]) {
         const response = await middleware(request(path, who));
@@ -139,7 +139,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('T-2498: refuses any spelling of a private read (percent-encoded, repeated or trailing slashes)', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     const ENCODED = [
       '/api/ideas/%70ersonal/summary',
       '/api/ideas/personal%2Fsummary',

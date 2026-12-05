@@ -65,8 +65,8 @@ def freeze_anchors(monkeypatch):
     # T-3482: the change-freeze window comes from ops.conf only when the checkout has scripts/ + deploy/; a core-only
     # copy (or a container without MIA_FREEZE_*) holds the whole trading day (fail safe), so the pacer tests pin the
     # anchors the deploy passes instead of depending on which files the test checkout holds
-    monkeypatch.setenv("MIA_FREEZE_START", FREEZE_ANCHORS[0])
-    monkeypatch.setenv("MIA_FREEZE_END", FREEZE_ANCHORS[1])
+    monkeypatch.setenv("MM_FREEZE_START", FREEZE_ANCHORS[0])
+    monkeypatch.setenv("MM_FREEZE_END", FREEZE_ANCHORS[1])
 
 
 def test_pacer_refuses_inside_blackout(freeze_anchors):
@@ -142,8 +142,8 @@ def _catalogue(root: Path, names=("AAA", "BBB")):
 def test_fetch_stops_at_the_blackout_and_resumes(tmp_path, monkeypatch):
     # T-3225 follow-up: a fetch also refuses in the change freeze (08:15 on); this test's window is the blackout's
     # own start, so the freeze is set after it (test_t3225_minute_span_fetch.py tests the freeze)
-    monkeypatch.setenv("MIA_FREEZE_START", "09:00")
-    monkeypatch.setenv("MIA_FREEZE_END", "15:45")
+    monkeypatch.setenv("MM_FREEZE_START", "09:00")
+    monkeypatch.setenv("MM_FREEZE_END", "15:45")
     _catalogue(tmp_path)
     # Legacy one-file-per-symbol storage (the gzip_yearly path has its own test in test_backtest_gate_cache.py).
     config = {**CONFIG, "data": {**CONFIG["data"], "storage": "json"},
@@ -405,7 +405,7 @@ def test_inbox_items_carry_the_backtest(tmp_path, monkeypatch):
     root = tmp_path / "data"
     rows = [dict(trade(f"2026-11-{d:02d}", 10 * d, symbol="X"), family="F", side="PE") for d in range(1, 9)]
     stats.write(stats.build(rows, CONFIG, holdout_fraction=0.25), root / "backtest" / "stats.json")
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(root))
     lookup.write_view()                               # T-3004: the jobs loop writes the view the ideas service reads
     settings = make_settings(tmp_path / "orchestrator.sqlite3", insight=False)
     store = IdeaStore(settings.database_path, "LIVE")

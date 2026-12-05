@@ -17,7 +17,7 @@ pytestmark = pytest.mark.timing   # T-1709: asserts wall-clock time; the release
 
 def test_a_slow_name_lookup_is_cut_at_the_deadline_and_not_repeated(monkeypatch, stored):
     """Old code: every read waited the full lookup (here 3 s), however short the configured timeout."""
-    monkeypatch.setenv("NEWS_AIAD_TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("NEWS_AI_TIMEOUT_SECONDS", "0.5")
     calls = []
 
     def slow_dns(method, path, *, timeout=10.0, **kw):

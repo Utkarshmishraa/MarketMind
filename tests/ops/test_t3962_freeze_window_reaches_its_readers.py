@@ -1,6 +1,6 @@
 """T-3962 (19 Nov 2026: System > Storage: "Option chain snapshots 8 sessions, kept 5 + today; the last clean-up was 40 h
 ago"): market-data's daily snapshot prune runs only outside the change freeze, and the container was never given the
-freeze window (MIA_FREEZE_START / MIA_FREEZE_END, deploy/ops.conf, passed by Run-Docker.ps1). shared.session reads that
+freeze window (MM_FREEZE_START / MM_FREEZE_END, deploy/ops.conf, passed by Run-Docker.ps1). shared.session reads that
 as "unknown window: the whole trading day is held", so the prune ran only at 23:59 (the fail-safe end) and was missed on
 a day the service stopped before it.
 
@@ -15,7 +15,7 @@ from stack_compose import stack_services
 from test_compose_env_contract import ROOT, entry_modules, reachable_files, service_env
 
 READS_THE_HOLD = re.compile(r"\b(?:change_freeze|rebuild_in_session_today)\(")
-WINDOW = {"MIA_FREEZE_START", "MIA_FREEZE_END"}
+WINDOW = {"MM_FREEZE_START", "MM_FREEZE_END"}
 OWN_FILES = {"core/shared/session.py"}   # the rule itself
 
 
@@ -37,7 +37,7 @@ def test_every_container_that_asks_the_hold_rule_is_given_the_freeze_window():
         if files and not WINDOW <= service_env(service):
             bad.append((name, sorted(WINDOW - service_env(service)), files[:3]))
     assert not bad, ("a service asks shared.session's hold rule but its compose environment lacks the freeze window, so the "
-                     f"whole trading day counts as held: add MIA_FREEZE_START / MIA_FREEZE_END: {bad}")
+                     f"whole trading day counts as held: add MM_FREEZE_START / MM_FREEZE_END: {bad}")
 
 
 def test_the_scan_sees_the_readers_that_motivated_it():

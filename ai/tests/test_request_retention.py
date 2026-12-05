@@ -1,4 +1,4 @@
-"""R-070: request detail kept for AIAD_REQUEST_DETAIL_DAYS, then compacted (not deleted). SIMULATED rows."""
+"""R-070: request detail kept for AI_REQUEST_DETAIL_DAYS, then compacted (not deleted). SIMULATED rows."""
 import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -26,7 +26,7 @@ def _row(conn, days_old):
 
 
 def test_rows_past_the_detail_window_are_compacted_not_deleted(monkeypatch):
-    monkeypatch.setenv("AIAD_REQUEST_DETAIL_DAYS", "90")
+    monkeypatch.setenv("AI_REQUEST_DETAIL_DAYS", "90")
     conn = _db()
     for days in (10, 89, 91, 400):
         _row(conn, days)
@@ -42,7 +42,7 @@ def test_rows_past_the_detail_window_are_compacted_not_deleted(monkeypatch):
 
 
 def test_detail_days_default_and_bad_values(monkeypatch):
-    monkeypatch.delenv("AIAD_REQUEST_DETAIL_DAYS", raising=False)
+    monkeypatch.delenv("AI_REQUEST_DETAIL_DAYS", raising=False)
     assert request_log.detail_days() == 30
-    monkeypatch.setenv("AIAD_REQUEST_DETAIL_DAYS", "abc")
+    monkeypatch.setenv("AI_REQUEST_DETAIL_DAYS", "abc")
     assert request_log.detail_days() == 30

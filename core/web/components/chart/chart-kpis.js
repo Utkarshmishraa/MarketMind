@@ -95,7 +95,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
   const qty = finite(Number(t?.quantity)) || 0;
   const sign = t?.side === 'SELL' ? -1 : 1;
   // T-2050 (26 Oct: this tile said ~107.3 while the Desk said 150.60 and Trades 120): the stop IN FORCE from the Tracker
-  // (level_sources.in_force / risk_now: your plan > your GTT > MIA rule); a tighter MIA trail is named in the help only.
+  // (level_sources.in_force / risk_now: your plan > your GTT > core rule); a tighter core trail is named in the help only.
   const force = t ? stopForce.stopInForce(t) : null;
   // T-2376 (T-1529 retire): the stop is the Tracker's stop in force only; no fallback to raw levels (a second rule)
   const stop = force && force.known ? finite(force.stop) : null;

@@ -25,12 +25,12 @@ def test_ai_gets_the_telemetry_token_and_the_transport_never_the_service_token()
     assert not any(src.endswith("/secrets") for src in binds.values())   # the service token's folder stays out
     recipe = re.sub(r"\\\n\s*", "", ai["build"]["dockerfile_inline"])
     assert ai["build"]["additional_contexts"]["core"].endswith("/core")
-    for line in ("COPY --from=core shared/__init__.py /opt/aiad-shared/shared/__init__.py",
-                 "COPY --from=core shared/observability /opt/aiad-shared/shared/observability",
-                 "COPY --from=core config/logging.yaml /opt/aiad-shared/config/logging.yaml",
-                 "ENV PYTHONPATH=/opt/aiad-shared"):
+    for line in ("COPY --from=core shared/__init__.py /opt/ai-shared/shared/__init__.py",
+                 "COPY --from=core shared/observability /opt/ai-shared/shared/observability",
+                 "COPY --from=core config/logging.yaml /opt/ai-shared/config/logging.yaml",
+                 "ENV PYTHONPATH=/opt/ai-shared"):
         assert line in recipe
-    assert "/opt/aiad-shared/shared/observability/tests" in recipe   # removed from the image
+    assert "/opt/ai-shared/shared/observability/tests" in recipe   # removed from the image
 
 
 def test_ideas_reads_the_telemetry_token():

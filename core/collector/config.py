@@ -19,9 +19,12 @@ import yaml
 import shared.session
 import shared.data_dirs   # T-2519: the one list of the data folders
 
-CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
-DATA_DIR_ENV = "MIA_SIGNAL_DATA_DIR"
-DISABLE_ENV = "MIA_SIGNAL_ENGINE"
+CONFIG_ENV = "MM_SIGNAL_ENGINE_CONFIG"
+DATA_DIR_ENV = "MM_SIGNAL_DATA_DIR"
+DISABLE_ENV = "MM_SIGNAL_ENGINE"
+LEGACY_CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
+LEGACY_DATA_DIR_ENV = "MIA_SIGNAL_DATA_DIR"
+LEGACY_DISABLE_ENV = "MIA_SIGNAL_ENGINE"
 CORE_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = CORE_ROOT / "config" / "signal_engine.yaml"
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -316,14 +319,16 @@ class Config(Node):
     def __init__(self, data: dict[str, Any], source: Path):
         super().__init__(data)
         object.__setattr__(self, "source", source)
-        configured = os.environ.get(DATA_DIR_ENV) or data["data"].root
+        configured = (os.environ.get(DATA_DIR_ENV) or os.environ.get(LEGACY_DATA_DIR_ENV)
+                      or data["data"].root)
         root = Path(configured) if configured else shared.data_dirs.BACKTEST_DATA_DIR / "market_minds"
         object.__setattr__(self, "data_root", root)
         object.__setattr__(self, "hash", config_hash(self))
 
     @property
     def enabled_effective(self) -> bool:
-        off = os.environ.get(DISABLE_ENV, "").strip().lower() in ("off", "0", "false", "no")
+        switch = os.environ.get(DISABLE_ENV) or os.environ.get(LEGACY_DISABLE_ENV, "")
+        off = switch.strip().lower() in ("off", "0", "false", "no")
         return bool(self.enabled) and not off
 
 
@@ -364,7 +369,9 @@ def parse_config(raw: Any, source: Path = DEFAULT_CONFIG) -> Config:
 
 def load_config(path: "str | Path | None" = None) -> Config:
     """Load and validate the engine config. Raises ConfigError (never returns a partial config)."""
-    src = Path(path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG)
+    configured_path = (path or os.environ.get(CONFIG_ENV) or os.environ.get(LEGACY_CONFIG_ENV)
+                       or DEFAULT_CONFIG)
+    src = Path(configured_path)
     try:
         raw = yaml.safe_load(src.read_text(encoding="utf-8"))
     except FileNotFoundError:

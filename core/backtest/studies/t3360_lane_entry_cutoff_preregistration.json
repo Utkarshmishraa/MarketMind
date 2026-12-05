@@ -26,7 +26,7 @@
     ],
     "fail": "anything else once the sample is sufficient. A fail ends this cut-off: no other minute value on these forward sessions"
   },
-  "forward": "every session from 2026-11-13 as the nightly lane scorecard records it (MIA_SCORECARD_DIR/<session>.json), read by python -m backtest.tools.lane_entry_cutoff_study --scorecards DIR; never pooled with development",
+  "forward": "every session from 2026-11-13 as the nightly lane scorecard records it (MM_SCORECARD_DIR/<session>.json), read by python -m backtest.tools.lane_entry_cutoff_study --scorecards DIR; never pooled with development",
   "on_pass": "a proposal to the owner to end the lane's new-entry window at the cut-off (config/ideas.yaml option_lane fire window) or to label afternoon alerts; the owner decides. D-013: a backtest or replay result never blocks an alert by itself",
   "what_a_result_cannot_say": [
     "Nothing about one setup: the groups pool every source; a setup that wins in the afternoon can sit inside a losing group",

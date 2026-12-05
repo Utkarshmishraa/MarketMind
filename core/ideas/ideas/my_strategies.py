@@ -42,7 +42,7 @@ from shared.contracts import indicators as ind
 from shared.contracts.kite_names import index_root
 
 _log = logging.getLogger(__name__)
-CONFIG_ENV = "MIA_MY_STRATEGIES_CONFIG"
+CONFIG_ENV = "MM_MY_STRATEGIES_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "config" / "my_strategies.yaml"
 FAMILY_PREFIX = "MY_"
 SOURCE = "MY_STRATEGY"

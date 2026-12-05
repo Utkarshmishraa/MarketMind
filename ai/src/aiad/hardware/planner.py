@@ -7,14 +7,14 @@ Reserves (T-221, 5 Oct 2026). A fixed 6 GiB RAM reserve exceeded the whole WSL V
 machine), so every cold text model was refused. The RAM kept free for the OS and other services is now
 proportional to the measured total, with a floor and a cap:
 
-    RAM reserve = min(6 GiB, max(1 GiB, AIAD_RESERVE_RAM_PERCENT (default 25) % of total RAM))
+    RAM reserve = min(6 GiB, max(1 GiB, AI_RESERVE_RAM_PERCENT (default 25) % of total RAM))
 
-or exactly AIAD_RESERVE_RAM_GIB when that is set. AIAD_RESERVE_VRAM_GIB (default 1) and AIAD_MAX_CPU_PERCENT
+or exactly AI_RESERVE_RAM_GIB when that is set. AI_RESERVE_VRAM_GIB (default 1) and AI_MAX_CPU_PERCENT
 (default 85) set the other reserves. Invalid or negative values fall back to the defaults.
 
 Where the runtime runs (HardwareSnapshot.ollama_host): under WSL with Ollama served from Windows, the RAM
 measured here is the WSL VM's, while a partial offload lands in Windows host RAM. The WSL reserve protects
-WSL's own services, so it is *not* applied to a host-side offload; AIAD_RESERVE_HOST_RAM_GIB (default 0)
+WSL's own services, so it is *not* applied to a host-side offload; AI_RESERVE_HOST_RAM_GIB (default 0)
 applies instead, and WSL free RAM stands in as a conservative proxy for host free RAM (the host has more).
 When the location is unknown the WSL reserve applies (fail safe).
 
@@ -138,11 +138,11 @@ class Reserves(BaseModel):
     @classmethod
     def for_snapshot(cls, snap: HardwareSnapshot) -> Reserves:
         """This machine's reserves: configured, else proportional to total RAM (see the module docstring)."""
-        fixed = _env_number("AIAD_RESERVE_RAM_GIB")
+        fixed = _env_number("AI_RESERVE_RAM_GIB")
         if fixed is not None:
-            ram, source = int(fixed * GIB), "AIAD_RESERVE_RAM_GIB"
+            ram, source = int(fixed * GIB), "AI_RESERVE_RAM_GIB"
         else:
-            pct = _env_number("AIAD_RESERVE_RAM_PERCENT")
+            pct = _env_number("AI_RESERVE_RAM_PERCENT")
             share = (pct if pct is not None and pct <= 100 else DEFAULT_RAM_RESERVE_PERCENT) / 100
             total = snap.ram.total
             if total is None:
@@ -150,9 +150,9 @@ class Reserves(BaseModel):
             else:
                 ram = min(MAX_RAM_RESERVE, max(MIN_RAM_RESERVE, int(total * share)))
                 source = f"{share * 100:g}% of total RAM (1-6 GiB)"
-        vram = _env_number("AIAD_RESERVE_VRAM_GIB")
-        cpu = _env_number("AIAD_MAX_CPU_PERCENT")
-        host = _env_number("AIAD_RESERVE_HOST_RAM_GIB")
+        vram = _env_number("AI_RESERVE_VRAM_GIB")
+        cpu = _env_number("AI_MAX_CPU_PERCENT")
+        host = _env_number("AI_RESERVE_HOST_RAM_GIB")
         return cls(ram_bytes=ram, vram_bytes=int(vram * GIB) if vram is not None else GIB,
                    max_cpu_percent=cpu if cpu is not None and 0 < cpu <= 100 else 85.0,
                    host_ram_bytes=int(host * GIB) if host is not None else 0, source=source)

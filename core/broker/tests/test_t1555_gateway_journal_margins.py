@@ -1,4 +1,4 @@
-"""T-1555: with MIA_KITE_GATEWAY_READS on, the fill capture (profile, trades, orders) and the margins read go through
+"""T-1555: with MM_KITE_GATEWAY_READS on, the fill capture (profile, trades, orders) and the margins read go through
 the market-data gateway instead of calling Kite from the Server; a session the gateway says expired reads as rejected.
 Off (the default) they read as before. SIMULATED answers only; nothing is ordered."""
 from __future__ import annotations

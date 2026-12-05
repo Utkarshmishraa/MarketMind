@@ -76,7 +76,7 @@ def _tree(tmp_path: Path, tests: dict[str, str], manifest: str) -> Path:
 
 
 def _guards(tree: Path, tmp_path: Path, *extra: str) -> subprocess.CompletedProcess:
-    env = {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "2",
+    env = {**os.environ, "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "2",
            "TMPDIR": str(tmp_path)}
     env.pop("MM_ARCH_DIFF", None)   # MM_ARCH_DIFF is the gate's own branch record (T-3267); a fixture tree has no arch_docs_check.py, so it is not passed on
     return subprocess.run([BASH, str(GUARDS), *extra], env=env, capture_output=True, text=True, timeout=120)
@@ -109,7 +109,7 @@ def test_guards_sh_runs_an_archive_from_ram_and_removes_it(tmp_path):
     shm.mkdir()
     env_out = subprocess.run([BASH, str(GUARDS), "--tar", str(archive), "c0ffee00"],
                              env={**{k: v for k, v in os.environ.items() if k != "MM_ARCH_DIFF"},
-                                  "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"),
+                                  "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"),
                                   "GUARDS_SHM": str(shm)}, capture_output=True, text=True, timeout=120)
     assert env_out.returncode == 0 and "GUARDS PASSED c0ffee00" in env_out.stdout, env_out.stdout + env_out.stderr
     assert list(shm.iterdir()) == []
@@ -121,7 +121,7 @@ def test_release_gate_step_0_stops_the_gate_on_a_failing_guard(tmp_path):
     start = GATE.index("# ---------------------------------------------------------------- step 0")
     end = GATE.index("# Test files that assert on wall-clock time")
     script = "\n".join([f'WORK="{tree}"; LOGS="{tmp_path}"; TMPS="{tmp_path}"; GATE_CACHE="{tmp_path}/c"',
-                        f'MIA_PY="{sys.executable}"; sha=fake0000', GATE[start:end], 'echo "SUITES WOULD START"'])
+                        f'CORE_PY="{sys.executable}"; sha=fake0000', GATE[start:end], 'echo "SUITES WOULD START"'])
     out = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=120)
     assert out.returncode == 1, out.stdout + out.stderr
     assert "RELEASE GATE FAILED for fake0000: guards" in out.stdout and "SUITES WOULD START" not in out.stdout

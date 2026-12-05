@@ -8,12 +8,12 @@
 #   * the lock is passed as a constraint (-c), so a conflict makes this install fail instead of moving a locked pin;
 #   * the stamp .venv/.optional-hash is written only after a successful install AND import check, so every update
 #     retries a failed install (and skips a satisfied one without touching the network).
-# Usage: install-signal-engine-optional.sh APP_DIR [MIA_USER] [LOG]
+# Usage: install-signal-engine-optional.sh APP_DIR [APP_USER] [LOG]
 # Test hooks: SE_NO_RUNUSER=1 (run as the current user), SE_PIP=/path/to/pip, SE_PYTHON=/path/to/python, SE_PIP_TIMEOUT.
 set -uo pipefail
 
-APP_DIR="${1:-/opt/mia}"
-MIA_USER="${2:-mia}"
+APP_DIR="${1:-/opt/core}"
+APP_USER="${2:-mia}"
 LOG="${3:-/dev/null}"
 OPT="$APP_DIR/requirements/signal-engine.optional.txt"
 LOCK="$APP_DIR/requirements/runtime.lock.txt"
@@ -28,7 +28,7 @@ STAMP="$(dirname "$(dirname "$PIP")")/.optional-hash"
 say() { printf '       %s\n' "$*"; printf '%s\n' "$*" >>"$LOG" 2>/dev/null || true; }
 warn() { printf '\033[33m[WARN]\033[0m %s\n' "$*"; printf '[WARN] %s\n' "$*" >>"$LOG" 2>/dev/null || true; }
 run() {
-  if [ -n "${SE_NO_RUNUSER:-}" ]; then "$@"; else runuser -u "$MIA_USER" -- env HOME="/var/lib/$MIA_USER" "$@"; fi
+  if [ -n "${SE_NO_RUNUSER:-}" ]; then "$@"; else runuser -u "$APP_USER" -- env HOME="/var/lib/$APP_USER" "$@"; fi
 }
 
 if [ ! -f "$OPT" ] || [ ! -f "$LOCK" ]; then say "Signal engine optional packages: requirement files not present, skipped."; exit 0; fi
@@ -50,6 +50,6 @@ if run timeout "${SE_PIP_TIMEOUT:-900}" "$PIP" install --quiet --disable-pip-ver
     warn "Signal engine packages installed but do not import; the engine will report DISABLED until fixed (see $LOG)."
   fi
 else
-  warn "Signal engine optional packages could not be installed (offline or conflict, see $LOG). The platform is unaffected; the engine reports DISABLED MISSING_PACKAGE. Retry: sudo mia update <ref> or sudo -u $MIA_USER $PIP install -c $LOCK -r $OPT"
+  warn "Signal engine optional packages could not be installed (offline or conflict, see $LOG). The platform is unaffected; the engine reports DISABLED MISSING_PACKAGE. Retry: sudo mia update <ref> or sudo -u $APP_USER $PIP install -c $LOCK -r $OPT"
 fi
 exit 0

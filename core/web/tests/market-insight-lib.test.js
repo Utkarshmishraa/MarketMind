@@ -141,7 +141,7 @@ describe('formatting and labels', () => {
     expect(dataState({ data: OI, error: 'HTTP 502', session: OPEN, now: NOW }).label).toMatch(/refresh failed/);
     expect(dataState({ data: { status: 'INSUFFICIENT_DATA', reason: 'needs >= 2 snapshots' } }).detail).toBe('needs >= 2 snapshots');
     expect(dataState({ data: { status: 'NOT_APPLICABLE', reason: 'no bot' } }).kind).toBe('NOT_APPLICABLE');
-    expect(dataState({ error: 'MIA Insight data service (:8004) unavailable' }).kind).toBe('UNAVAILABLE');
+    expect(dataState({ error: 'core Insight data service (:8004) unavailable' }).kind).toBe('UNAVAILABLE');
     expect(dataState({ loading: true }).kind).toBe('LOADING');
   });
 });

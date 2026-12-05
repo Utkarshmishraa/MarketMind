@@ -89,9 +89,9 @@ for (const size of SIZES) {
     await mockSlowDashboard(page);
     await page.setViewportSize({width: size.w, height: size.h});
     await page.goto('/home');
-    await expect(page.locator('[data-card="desk"] [role="status"]').first()).toBeVisible({timeout: 40_000});
+    await expect(page.locator('[data-card="index-today"] [role="status"]').first()).toBeVisible({timeout: 40_000});
     const pendingCards = await page.locator('[data-card]').evaluateAll(els => els.map(e => e.getAttribute('data-card')));
-    expect(pendingCards.slice(0, 2)).toEqual(['desk', 'n50']);
+    expect(pendingCards.slice(0, 2)).toEqual(size.w <= 599 ? ['index-today', 'heat'] : ['index-today', 'moves']);
     const pendingParts = await parts(page);
     await expect(page.locator('[data-card="desk"] [data-testid="desk-waiting"]:not(:has([role="status"]))')).toBeVisible({timeout: 15_000});
     await expect(page.locator('[data-card="heat"]')).toBeVisible({timeout: 15_000});
@@ -118,7 +118,7 @@ for (const size of SIZES) {
       await expect(page.getByTestId('live-chart-context-loading')).toBeVisible({timeout: 40_000});
       await expect(page.getByTestId('live-chart-context-loading')).toContainText('Levels');
     }
-    await expect(page.getByTestId('live-chart-frame').getByRole('heading', {level: 2, name: /NIFTY 13th w OCT 25200 CE/})).toBeVisible({timeout: 40_000});
+    await expect(page.getByTestId('live-chart-legend')).toContainText('closed', {timeout: 40_000});
     const pendingParts = await parts(page);
     await expect(page.getByTestId('live-chart-context-loading')).toHaveCount(0, {timeout: 15_000});
     await expect(page.getByTestId('live-chart-session-facts').locator('dl')).toHaveCount(1, {timeout: 15_000});

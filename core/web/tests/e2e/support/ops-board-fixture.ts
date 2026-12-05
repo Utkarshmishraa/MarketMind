@@ -1,7 +1,7 @@
 // SIMULATED fixture of GET /api/ideas/operations/board (schema mm.operations_board.v1, core/orchestrator/ops_board.py), shared
 // by the vitest (tests/t1217-ai-board-model.test.ts) and the Playwright specs (t1217-ai-board, t1223-news-under-ai).
 // Every number is made up. The market-data card is DEGRADING (the server's verdict, with its reason); the AI section
-// comes in two forms: AI on (AIAD answered) and AI off (the T-1172 on-demand profile, UNAVAILABLE).
+// comes in two forms: AI on (ai answered) and AI off (the T-1172 on-demand profile, UNAVAILABLE).
 export const BOARD_AT = '2026-10-22T05:30:00Z';   // 11:00 IST, Thursday 22 Oct 2026
 
 const hourly = (base: number) => Array.from({length: 24}, (_, h) => (h < 3 ? null : base + ((h * 7) % 11)));

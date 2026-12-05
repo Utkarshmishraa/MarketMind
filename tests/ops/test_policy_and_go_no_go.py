@@ -33,7 +33,7 @@ def test_machine_role(tmp_path):
     assert REAL_ROLE(hostname="laptop-live", env={}, **kw) == "live"
     assert REAL_ROLE(hostname="other", env={}, **kw) == "dev"
     assert REAL_ROLE(hostname="other", env={"MARKETMIND_ROLE": "live"}, **kw) == "live"
-    (tmp_path / "mia.conf").write_text("MIA_ROLE=dev\n")
+    (tmp_path / "mia.conf").write_text("MARKETMIND_ROLE=dev\n")
     kw["mia_conf"] = tmp_path / "mia.conf"
     assert REAL_ROLE(hostname="laptop-live", env={}, **kw) == "dev"
 
@@ -156,7 +156,7 @@ def test_no_wsl_service_port_is_probed_any_more():
     src = (SCRIPTS / "go_no_go.py").read_text(encoding="utf-8")
     for port in ("8000", "8001", "8002", "3000", "8004", "3100", "11434"):
         assert f"127.0.0.1:{port}" not in src, port
-    assert "/opt/mia" not in src and "disk_guard" not in src
+    assert "/opt/core" not in src and "disk_guard" not in src
 
 
 def test_desk_premarket_plan_reads_the_file_this_check_writes(tmp_path):

@@ -54,7 +54,7 @@ def test_config_id_covers_yaml_json_and_behaviour_env_but_never_secrets(tmp_path
     cfg.mkdir()
     (cfg / "risk.yaml").write_text("a: 1\n", encoding="utf-8")
     (cfg / "market_calendar.json").write_text("{}", encoding="utf-8")
-    env = {"IDEAS_WORKER_ENABLED": "1", "KITE_ACCESS_TOKEN": "secret", "AIAD_CLIENT_TOKEN": "s",
+    env = {"IDEAS_WORKER_ENABLED": "1", "KITE_ACCESS_TOKEN": "secret", "AI_CLIENT_TOKEN": "s",
            "ORCHESTRATOR_DB_PATH": "/x", "ORCHESTRATOR_UNDERLYING_BARS": "engine", "HOME": "/root"}
     expected = hashlib.sha256()
     for name, text in (("market_calendar.json", "{}"), ("risk.yaml", "a: 1\n")):

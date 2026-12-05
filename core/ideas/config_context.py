@@ -212,7 +212,7 @@ def _indices(instruments: dict | None) -> list[dict] | None:
 
 def build_context(config_dir: Path | None = None, today: date | None = None, loaded_at: str | None = None) -> dict:
     """The payload (see the module doc). ``config_dir`` None = the services' own files (the schedule honours
-    MIA_SESSION_SCHEDULE_FILE and market_context.yaml MARKET_CONTEXT_CONFIG, as everywhere else)."""
+    MM_SESSION_SCHEDULE_FILE and market_context.yaml MARKET_CONTEXT_CONFIG, as everywhere else)."""
     day = today or datetime.now(IST).date()
     folder = Path(config_dir) if config_dir else CONFIG_DIR
     schedule_path = Path(config_dir) / "session_schedule.yaml" if config_dir else shared.session.default_path()

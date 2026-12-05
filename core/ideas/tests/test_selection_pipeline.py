@@ -217,7 +217,7 @@ def _news_store(path, stories, runs=(), prunes=()):
 
 
 def _store_config(config, db, monkeypatch):
-    monkeypatch.delenv("AIAD_NEWS_DB", raising=False)
+    monkeypatch.delenv("AI_NEWS_DB", raising=False)
     config["news"]["databases"] = [str(db)]
     return config
 
@@ -277,7 +277,7 @@ def test_the_news_store_override_is_the_ai_store_env(tmp_path, config, monkeypat
     db = tmp_path / "elsewhere.sqlite3"
     _news_store(db, [("a1", _at(1, 10), ["AAA"])])
     config["news"]["databases"] = [str(tmp_path / "absent.sqlite3")]
-    monkeypatch.setenv("AIAD_NEWS_DB", str(db))
+    monkeypatch.setenv("AI_NEWS_DB", str(db))
     assert NewsFeatures.from_store(config).features("AAA", datetime(2026, 10, 1, 10, 0, tzinfo=IST))["news_status"] == OK
 
 

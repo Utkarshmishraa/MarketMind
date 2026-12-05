@@ -205,9 +205,9 @@ def test_test_mode_switch(tmp_path: Path, monkeypatch):
     settings.write_text("test_mode:\n  enabled: true\n", encoding="utf-8")
     assert test_mode.status(path=settings, session_engine=Closed())["active"] is True
     assert test_mode.status(path=settings, session_engine=Live())["reason"] == "MARKET_SESSION_LIVE"
-    monkeypatch.setenv("MIA_TEST_MODE", "0")
+    monkeypatch.setenv("MM_TEST_MODE", "0")
     assert test_mode.status(path=settings, session_engine=Closed())["reason"] == "FORCED_OFF_BY_ENVIRONMENT"
-    monkeypatch.delenv("MIA_TEST_MODE")
+    monkeypatch.delenv("MM_TEST_MODE")
     settings.write_text("test_mode:\n  enabled: false\n", encoding="utf-8")
     assert test_mode.status(path=settings, session_engine=Closed())["active"] is False
 

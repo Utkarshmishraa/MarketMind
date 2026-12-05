@@ -65,7 +65,7 @@ export async function openNew(page: Page, fx: DeskFixture, {query = '', override
   });
   await page.route(u => u.origin !== fixtureOrigin && u.pathname.startsWith(`${PROXY}/`), toFixture);
   await page.clock.setFixedTime(fixedTime ?? new Date(T0));
-  await page.goto(`/orchestrator${query}`);
+  await page.goto(`/ideas${query}`);
 }
 /** After each Desk test, no read or write went to a retired address. */
 export function noFramedDeskPaths(fx: DeskFixture) {

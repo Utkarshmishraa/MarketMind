@@ -172,14 +172,21 @@ class _Book:
         return {"strategies": []}
 
 
+class _Clock:
+    def now(self):
+        return NOW
+
+
 def _down(request: httpx.Request) -> httpx.Response:
     return httpx.Response(503, json={"detail": "SESSION_INVALID"})
 
 
-def test_margin_unavailable_stays_unavailable_and_the_route_serves_the_read():
+def test_margin_unavailable_stays_unavailable_and_the_route_serves_the_read(monkeypatch):
+    # This test is about a failed margin read, not expiry settlement.  Its minimal tracker has no calendar config.
+    monkeypatch.setattr(pr, "contract_expired", lambda _pos, _now, _cfg: None)
     transport = httpx.MockTransport(_down)
     margins = BasketMargins(transport=transport, spawn=lambda fn: fn())
-    engine = pr.PortfolioRisk(_Tracker(BOOK[:2] + BOOK[3:]), _Book(), transport=transport, margins=margins)
+    engine = pr.PortfolioRisk(_Tracker(BOOK[:2] + BOOK[3:]), _Book(), clock=_Clock(), transport=transport, margins=margins)
     first = engine.read(NOW)["margin"]["primary"]
     assert first["state"] == "reading" and first.get("margin") is None   # being read: no figure
     again = engine.read(NOW)

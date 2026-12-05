@@ -292,7 +292,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--regime-source", choices=("intraday", "daily"), default="intraday")
     parser.add_argument("--since", help="first session (YYYY-MM-DD), e.g. the T-1008 fresh holdout")
     parser.add_argument("--until", help="last session (YYYY-MM-DD)")
-    parser.add_argument("--root", type=Path, help="replay data root (default: config/backtest.yaml / MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--root", type=Path, help="replay data root (default: config/backtest.yaml / MM_BACKTEST_DATA_DIR)")
     parser.add_argument("--out", type=Path, help="folder for regime_report.json + regime_report.md (default: reports dir)")
     parser.add_argument("--format", choices=("md", "json"), default="md", help="what is printed to stdout")
     args = parser.parse_args(argv)
@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config()
     root = args.root or data_root(config)
     if root is None or not Path(root).is_dir():
-        print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
+        print("no replay data root found (config/backtest.yaml data.roots or MM_BACKTEST_DATA_DIR)", file=sys.stderr)
         return 2
     data = config.get("data") or {}
     trades_path = Path(root) / data.get("trades_file", "backtest/trades.jsonl")

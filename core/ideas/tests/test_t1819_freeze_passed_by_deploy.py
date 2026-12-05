@@ -1,5 +1,5 @@
 """T-1819: the containers hold no deploy/ops.conf; the change-freeze rows read the window the deploy passes them
-(MIA_FREEZE_START / MIA_FREEZE_END) and resolve it to today's clock times, instead of 'missing from file'."""
+(MM_FREEZE_START / MM_FREEZE_END) and resolve it to today's clock times, instead of 'missing from file'."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -28,7 +28,7 @@ def _rows(tmp_path: Path, environ: dict) -> dict:
 
 
 def test_freeze_rows_read_the_window_the_deploy_passes(tmp_path):
-    by = _rows(tmp_path, {"MIA_FREEZE_START": "CM_CAS.open-60m", "MIA_FREEZE_END": "FO.close+5m"})
+    by = _rows(tmp_path, {"MM_FREEZE_START": "CM_CAS.open-60m", "MM_FREEZE_END": "FO.close+5m"})
     assert by["ops.freeze_start"]["value"] == "CM_CAS.open-60m"
     assert by["ops.freeze_start"]["origin"] == "passed by the deploy"
     assert by["ops.freeze_end"]["value"] == "FO.close+5m"

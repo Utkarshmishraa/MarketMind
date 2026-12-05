@@ -169,8 +169,8 @@ ANCHORS = ("CM_CAS.open-60m", "FO.close+5m")   # deploy/ops.conf FREEZE_START / 
 def test_refused_in_the_change_freeze_with_no_read_and_stopped_when_it_is_reached(data, monkeypatch):
     # T-3482: the window comes from ops.conf only when the checkout has scripts/ + deploy/; a core-only copy (or a
     # container without MIA_FREEZE_*) holds the whole day (fail safe), so the test pins the anchors the deploy passes
-    monkeypatch.setenv("MIA_FREEZE_START", ANCHORS[0])
-    monkeypatch.setenv("MIA_FREEZE_END", ANCHORS[1])
+    monkeypatch.setenv("MM_FREEZE_START", ANCHORS[0])
+    monkeypatch.setenv("MM_FREEZE_END", ANCHORS[1])
     fake = FakeMarketData(nse={"AAVAS": 1, "ABLBL": 2}, candles={1: full_stock(), 2: full_stock()})
     summary = run(data, fake, clock=lambda: IN_FREEZE)
     assert summary["stopped"].startswith("refused: change freeze") and summary["read"] == 0

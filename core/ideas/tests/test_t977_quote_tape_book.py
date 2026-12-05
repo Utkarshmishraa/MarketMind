@@ -28,7 +28,7 @@ def client(tmp_path, monkeypatch):
     for hms, bid, ask, vol in (("12:05:26", 1.99, 2.05, 21750), ("12:06:30", 1.99, 2.05, 21750),
                                ("12:08:04", 2.05, 2.10, 26100), ("15:29:50", 2.20, 2.26, 56550)):
         assert tape.record(body(hms, bid, ask, vol), at(hms))
-    monkeypatch.setenv("MIA_QUOTE_TAPE_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_QUOTE_TAPE_DIR", str(tmp_path))
     app = FastAPI()
     app.include_router(quote_tape_router.build_router())
     return TestClient(app)

@@ -74,10 +74,10 @@ def _kind(key: str) -> str:
 
 
 def sector_map_path() -> Path | None:
-    """The official NIFTY 50 list: AIAD_SECTOR_MAP_FILE, the repository's core/config, or the copy in the ai image."""
-    env = os.environ.get("AIAD_SECTOR_MAP_FILE")
+    """The official NIFTY 50 list: AI_SECTOR_MAP_FILE, the repository's core/config, or the copy in the ai image."""
+    env = os.environ.get("AI_SECTOR_MAP_FILE")
     for p in ([Path(env)] if env else [Path(__file__).resolve().parents[4] / "core" / "config" / SECTOR_MAP_NAME,
-                                        Path("/opt/aiad-shared/config") / SECTOR_MAP_NAME]):
+                                        Path("/opt/ai-shared/config") / SECTOR_MAP_NAME]):
         if p.is_file():
             return p
     return None

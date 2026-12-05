@@ -217,7 +217,7 @@ def test_day_snapshot_cli_needs_a_store_and_writes_under_live_sessions(fixture_d
     with pytest.raises(SystemExit):
         day_snapshot.main(["--session", D, "--out", str(fixture_day["out"])])
     monkeypatch.setenv("ORCHESTRATOR_DB_PATH", str(fixture_day["orch"]))
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(fixture_day["data"]))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(fixture_day["data"]))
     assert day_snapshot.main(["--session", D, "--tracker-db", str(fixture_day["tracker"])]) == 0
     assert (fixture_day["data"] / "live_sessions" / D / "live_day.sqlite3").is_file()
     assert json.loads(capsys.readouterr().out)["session"] == D

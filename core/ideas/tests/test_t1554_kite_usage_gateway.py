@@ -1,4 +1,4 @@
-"""T-1554: with MIA_KITE_GATEWAY_READS on, the System Kite-use card reads the shared limiter's usage from market-data's
+"""T-1554: with MM_KITE_GATEWAY_READS on, the System Kite-use card reads the shared limiter's usage from market-data's
 /health (the gateway owns the limiter) instead of loading kite_limiter in the Orchestrator; off (the default) it reads
 the limiter as before. SIMULATED answers only."""
 from __future__ import annotations

@@ -7,7 +7,7 @@ design, never a fix).
 
 Role order, the same as `scripts/mm_policy.py machine_role` and the web server's `components/system/server-config.js`:
   1. `MARKETMIND_ROLE` (live | dev) in the environment (the Docker runners set it on the host, T-917);
-  2. `MIA_ROLE=` in /etc/mia/mia.conf (only that line is read; nothing secret);
+  2. `MARKETMIND_ROLE=` in /etc/marketmind/marketmind.conf (only that line is read; nothing secret);
   3. this host name listed in local-data/live-machines.txt (WSL's host name is the Windows computer name; T-3505:
      kept on the machine, outside the public repository).
 Nothing found is None ("not set"). Kite login is allowed only for "live": unknown fails closed.
@@ -20,10 +20,10 @@ import socket
 from pathlib import Path
 
 ROLES = ("live", "dev")
-MIA_CONF = Path("/etc/mia/mia.conf")
+MIA_CONF = Path("/etc/marketmind/marketmind.conf")
 # core/shared/machine_role.py -> repository root (absent inside the Docker images: then the environment decides).
 LIVE_MACHINES = Path(__file__).resolve().parents[2] / "local-data" / "live-machines.txt"
-_CONF_ROLE = re.compile(r"^\s*MIA_ROLE=(\w+)", re.M)
+_CONF_ROLE = re.compile(r"^\s*MARKETMIND_ROLE=(\w+)", re.M)
 
 
 def machine_role(env=None, mia_conf: Path | None = None, live_machines: Path | None = None,
@@ -38,7 +38,7 @@ def machine_role(env=None, mia_conf: Path | None = None, live_machines: Path | N
     try:
         match = _CONF_ROLE.search(mia_conf.read_text(encoding="utf-8"))
         if match and match.group(1).lower() in ROLES:
-            return match.group(1).lower(), f"MIA_ROLE in {mia_conf}"
+            return match.group(1).lower(), f"MARKETMIND_ROLE in {mia_conf}"
     except (OSError, UnicodeDecodeError):
         pass
     try:

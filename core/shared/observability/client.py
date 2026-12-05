@@ -228,8 +228,8 @@ class JsonLineHandler(logging.StreamHandler):
         super().__init__(stream)
         self.service = service
         self.setLevel(_level(get_setting('logging', 'journal_level'), logging.INFO))
-        # T-1138: MIA_LOG_FORMAT=text (set in Docker) prints one plain-English line per record; json stays the default
-        self.text = os.environ.get('MIA_LOG_FORMAT', 'json').strip().lower() == 'text'
+        # T-1138: MM_LOG_FORMAT=text (set in Docker) prints one plain-English line per record; json stays the default
+        self.text = (os.environ.get('MM_LOG_FORMAT') or os.environ.get('MIA_LOG_FORMAT', 'json')).strip().lower() == 'text'
 
     def format(self, record):
         line = {'ts': datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec='milliseconds'),

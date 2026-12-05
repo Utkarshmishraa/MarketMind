@@ -5,7 +5,7 @@ import versionSource from '@/lib/version-source.cjs';
 
 // T-1208: what the status strip needs from THIS web server itself: which machine this is (live / dev / not set, from its
 // environment, not core/config) and its read-only flag. Every core/config value is the Orchestrator's config/context read.
-// Read-only GET; nothing secret is read or returned (mia.conf is scanned for MIA_ROLE only).
+// Read-only GET; nothing secret is read or returned (mia.conf is scanned for MARKETMIND_ROLE only).
 export const dynamic = 'force-dynamic';
 
 // T-1810: the version this server runs (its container's MARKETMIND_BUILD_SHA), read once per process at run time; the

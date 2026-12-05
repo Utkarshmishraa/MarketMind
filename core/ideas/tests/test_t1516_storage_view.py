@@ -397,7 +397,7 @@ def fixture_body() -> dict:
         store("news", name="News (AI service)", volumes=["aiad-state"], state="missing",
               reason="volume aiad-state is not mounted or does not exist",
               retention={"text": "stories not seen for 30 days are removed after each news run (code default)",
-                         "setting": "AIAD_NEWS_RETENTION_DAYS (container setting, code default 30)", "value": 30, "forever": False}),
+                         "setting": "AI_NEWS_RETENTION_DAYS (container setting, code default 30)", "value": 30, "forever": False}),
         store("spool", name="Tick spool", bytes=1300 * 2 ** 20, files=98, first_day="2026-10-17", span_days=7, days_with_data=6,
               dates_from="the dates in the file names",
               recent_bytes_by_day={"2026-10-20": 140 * 2 ** 20, "2026-10-21": 150 * 2 ** 20},
