@@ -156,8 +156,8 @@ def collector_deploy_at(now: datetime, conf: dict[str, str], root: Path = ROOT, 
 
 
 def machine_role(root: Path = ROOT, conf: dict[str, str] | None = None, hostname: str | None = None,
-                 env: dict | None = None, mia_conf: Path = Path("/etc/mia/mia.conf")) -> str:
-    """live | dev. Order: MARKETMIND_ROLE env, MIA_ROLE in /etc/mia/mia.conf (ADR-12), hostname listed in
+                 env: dict | None = None, mia_conf: Path = Path("/etc/marketmind/marketmind.conf")) -> str:
+    """live | dev. Order: MARKETMIND_ROLE env, MARKETMIND_ROLE in /etc/marketmind/marketmind.conf (ADR-12), hostname listed in
     local-data/live-machines.txt (WSL's hostname is the Windows computer name). Anything else is dev."""
     env = os.environ if env is None else env
     conf = conf or load_conf(root=root)
@@ -166,7 +166,7 @@ def machine_role(root: Path = ROOT, conf: dict[str, str] | None = None, hostname
         return explicit
     try:
         for line in mia_conf.read_text(encoding="utf-8").splitlines():
-            m = re.match(r'^\s*MIA_ROLE=(\w+)', line)
+            m = re.match(r'^\s*MARKETMIND_ROLE=(\w+)', line)
             if m and m.group(1).lower() in ("live", "dev"):
                 return m.group(1).lower()
     except OSError:

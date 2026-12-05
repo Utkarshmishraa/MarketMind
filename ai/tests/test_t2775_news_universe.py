@@ -64,7 +64,7 @@ def test_the_static_fallback_has_no_stale_entries():
 
 def test_refresh_writes_the_file_the_tagger_reads_once_a_day(tmp_path, monkeypatch):
     target = tmp_path / "news_universe.json"
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(target))
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(target))
     calls = []
 
     def fetch(exchange):
@@ -82,7 +82,7 @@ def test_refresh_writes_the_file_the_tagger_reads_once_a_day(tmp_path, monkeypat
 
 def test_a_failed_refresh_keeps_the_last_good_list(tmp_path, monkeypatch):
     target = tmp_path / "news_universe.json"
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(target))
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(target))
     universe.refresh(NOW, fetch=lambda ex: NFO if ex == "NFO" else NSE)
     before = target.read_text(encoding="utf-8")
 
@@ -95,14 +95,14 @@ def test_a_failed_refresh_keeps_the_last_good_list(tmp_path, monkeypatch):
 
 
 def test_without_the_market_data_address_the_refresh_is_skipped(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(tmp_path / "u.json"))
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(tmp_path / "u.json"))
     assert universe.refresh(NOW)["status"] == "SKIPPED" and not (tmp_path / "u.json").exists()
-    monkeypatch.setenv("AIAD_MARKET_DATA_URL", "https://example.com")           # an internet host is refused
+    monkeypatch.setenv("AI_MARKET_DATA_URL", "https://example.com")           # an internet host is refused
     assert universe.refresh(NOW)["status"] == "ERROR"
 
 
 def test_the_news_run_refreshes_the_names_first(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
     seen = []
     monkeypatch.setattr(universe, "refresh", lambda now: seen.append(now) or {"status": "SKIPPED"})
     out = job.run_once(fetch=lambda source, timeout: b"<rss><channel></channel></rss>", now=NOW)

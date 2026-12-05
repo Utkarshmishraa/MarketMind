@@ -15,7 +15,7 @@
 # Contract test: tests/ops/test_t3533_ai_host_firewall.py
 
 $MmAiFirewallChain = 'MM-AI-HOST'
-$MmAiFirewallPort = 11434   # Ollama on the Windows host (compose.yaml AIAD_OLLAMA_URL)
+$MmAiFirewallPort = 11434   # Ollama on the Windows host (compose.yaml AI_OLLAMA_URL)
 $MmAiFirewallNetworks = @('ollama-egress', 'ai-egress')   # the ai container's routed networks (backend is internal)
 # alpine 3 (busybox nsenter, getent), pinned by digest; the iptables used is the VM's own (v1.8 nf_tables)
 $MmAiFirewallImage = 'alpine@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a'

@@ -33,7 +33,7 @@ if ($dev.kite_login) { throw 'T-1595: the dev environment must have kite_login f
 $image = "marketmind/ideas:$($dev.image_tag)"
 $volume = "$($dev.name)-replay-data"
 $runner = "$($dev.name)-replay-day"
-$data = '/opt/mia/replay_lab/data'
+$data = '/opt/core/replay_lab/data'
 $runRel = "test-a-day/$Date"
 $runDir = "$data/$runRel"
 
@@ -58,7 +58,7 @@ InVolume "rm -rf '$runDir'; mkdir -p $data/test-a-day; chown 10001:10001 $data/t
 
 Say "replaying $Date ($Start-$End IST, speed $(if ($Speed -gt 0) { $Speed } else { 'flat out' })) with $image; input $backup (read-only)"
 $src = $backup.Replace('\', '/')
-& docker run -d --name $runner --network none --user 10001:10001 -w /opt/mia -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 `
+& docker run -d --name $runner --network none --user 10001:10001 -w /opt/core -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 `
     --memory 2g -v "${volume}:${data}" -v "${src}:/src:ro" $image `
     python -m backtest.sandbox.run_day --date $Date --source /src --out $runDir --start $Start --end $End --speed $Speed | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'T-1595: could not start the replay container' }
@@ -87,7 +87,7 @@ $code = [int](& docker inspect -f '{{.State.ExitCode}}' $runner)
 if ($code -ne 0) { throw "T-1595: run_day exited $code (log: $runDir/engine.log in $volume)" }
 
 Say 'run finished; writing the report (replay vs the live record of that day, read-only)'
-& docker run --rm --network none --user 10001:10001 -w /opt/mia -e PYTHONDONTWRITEBYTECODE=1 -v "${volume}:${data}" -v "${src}:/src:ro" $image `
+& docker run --rm --network none --user 10001:10001 -w /opt/core -e PYTHONDONTWRITEBYTECODE=1 -v "${volume}:${data}" -v "${src}:/src:ro" $image `
     python -m backtest.sandbox.report --run $runDir
 if ($LASTEXITCODE -ne 0) { throw 'T-1595: the report failed' }
 Say "report: $runDir/REPORT.md in the volume $volume (read it: docker run --rm -v ${volume}:/d $image cat /d/$runRel/REPORT.md)"

@@ -45,8 +45,8 @@ SERVER_LOG="$LOGDIR/next-start.log"
 # T-1208: server-rendered pages read core's config from the ideas service; the stub answers that one read with the fixture
 source "$(dirname "$0")/e2e-ideas-stub.sh"
 start_ideas_stub "$C" "$LOGDIR" || { echo "[FAIL] client e2e — no ideas stub"; exit 1; }
-# T-788: the machine role is a fixture ("Live machine"); without it the server read the host's /etc/mia/mia.conf, and
-# the reformatted dev PC (no MIA_ROLE) rendered "Machine role not set".
+# T-788: the machine role is a fixture ("Live machine"); without it the server read the host's /etc/marketmind/marketmind.conf, and
+# the reformatted dev PC (no MARKETMIND_ROLE) rendered "Machine role not set".
 # T-1810: the build stamp is the server's run-time environment (a fixture here, as the container's in Docker)
 (cd "$C" && exec setsid env NEXT_TELEMETRY_DISABLED=1 AI_PORT=9 ORCHESTRATOR_PORT=9 TRACKER_PORT=9 MARKETMIND_ROLE=live \
   MARKETMIND_BUILD_SHA="${MARKETMIND_BUILD_SHA:-e2e0b1d5}" node server.mjs -p "$PORT" -H 127.0.0.1) >"$SERVER_LOG" 2>&1 &

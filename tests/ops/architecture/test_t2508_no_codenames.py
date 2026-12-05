@@ -2,7 +2,7 @@
 
 Every string a core service or the ai service can send or log (Python string constants, log calls included since the
 owner's 16 Nov 2026 "I STILL SEE MIA AND AIAD": the Logs page shows them; not docstrings, not comments) is scanned for
-MIA or AIAD as a word. Names that only CONTAIN them stay (MIA_RULE, AIAD_CLIENT_TOKEN, the
+MIA or AIAD as a word. Names that only CONTAIN them stay (MIA_RULE, AI_CLIENT_TOKEN, the
 ``aiad`` package, ``mia`` fields): they are data, env or code identifiers, not words. The web's own strings are guarded
 by core/web/tests/t2508-no-codenames.test.js.
 
@@ -96,7 +96,7 @@ def test_the_scan_sees_a_codename(tmp_path, monkeypatch):
     mod = tmp_path / "core" / "x.py"
     mod.parent.mkdir(parents=True)
     mod.write_text('"""MIA docstring."""\nimport logging\nlogging.info("AIAD log")\n'
-                   'LABEL = "MIA rule stop"\nKEY = "MIA_RULE"\nENV = "AIAD_CLIENT_TOKEN"\n', encoding="utf-8")
+                   'LABEL = "MIA rule stop"\nKEY = "MIA_RULE"\nENV = "AI_CLIENT_TOKEN"\n', encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
     hits, _ = scan()
     assert sorted(hits) == ["core/x.py:3: 'AIAD log'", "core/x.py:4: 'MIA rule stop'"]

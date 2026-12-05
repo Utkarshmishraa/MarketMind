@@ -40,11 +40,11 @@ describe('app access through localhost and private Tailscale Serve', () => {
     const req = request('/api/ideas/inbox/1/approve', {method: 'POST', host, origin: `https://${host}`});
     req.headers.set('tailscale-user-login', 'owner@example.com');
     // committee review 13 Nov (action 14): the owner list fails closed, so the owner is the login it names
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = 'owner@example.com';
+    process.env.MM_OWNER_TAILSCALE_LOGINS = 'owner@example.com';
     try {
       expect((await middleware(req)).status).not.toBe(403);
     } finally {
-      delete process.env.MIA_OWNER_TAILSCALE_LOGINS;
+      delete process.env.MM_OWNER_TAILSCALE_LOGINS;
     }
   });
 
@@ -125,8 +125,8 @@ describe('app access through localhost and private Tailscale Serve', () => {
   });
 
   it('accepts private ts.net Host values when the optional host guard is enabled', () => {
-    expect(hostRefusal('laptop.ts.net', {MIA_HOST_GUARD: 'on'})).toBeNull();
-    expect(hostRefusal('untrusted.example', {MIA_HOST_GUARD: 'on'})).toMatch(/not allowed/);
+    expect(hostRefusal('laptop.ts.net', {MM_HOST_GUARD: 'on'})).toBeNull();
+    expect(hostRefusal('untrusted.example', {MM_HOST_GUARD: 'on'})).toMatch(/not allowed/);
   });
 
   it('rewrites the same-origin browser Origin for the loopback backend proxy', async () => {

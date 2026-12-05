@@ -24,7 +24,7 @@ TUE = '2026-09-22'      # NSE session (Tuesday); its UTC day also holds the firs
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(tmp_path / 'archive'))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(tmp_path / 'archive'))
     settings.reload()
     yield
     settings.reload()
@@ -123,7 +123,7 @@ def _evidence():
 
 
 def test_archived_compressed_evidence_is_plain_json_in_the_archive_file(tmp_path, monkeypatch):
-    monkeypatch.setenv('MIA_RETENTION_DECISION_EVIDENCE_DAYS', '30')
+    monkeypatch.setenv('MM_RETENTION_DECISION_EVIDENCE_DAYS', '30')
     settings.reload()
     repo, ops = _ops(tmp_path)
     evidence = _evidence()

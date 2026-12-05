@@ -253,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_model:
         root = data_root(config)
         if root is None:
-            print(json.dumps({"error": "no backtest data root (MIA_BACKTEST_DATA_DIR) for the model; run with --no-model"}))
+            print(json.dumps({"error": "no backtest data root (MM_BACKTEST_DATA_DIR) for the model; run with --no-model"}))
             return 1
         model = _model(root, config)
     result = build(rows, store, costs, development=set(split["development"]), cut=cut, next_session=next_session, files=set(dates),

@@ -1,4 +1,4 @@
-"""T-1830 prep: while MIA_KITE_GATEWAY_READS is off, the Server samples the gateway account reads beside its direct
+"""T-1830 prep: while MM_KITE_GATEWAY_READS is off, the Server samples the gateway account reads beside its direct
 reads and records equal / different counts with field NAMES only. Old behaviour: no comparison existed, so the switch
 could never be proven. SIMULATED account data only; nothing reaches Kite."""
 from __future__ import annotations

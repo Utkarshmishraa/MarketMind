@@ -21,7 +21,7 @@
       "type": "debugpy",
       "request": "attach",
       "connect": { "host": "127.0.0.1", "port": 5678 },
-      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/core" }],
       "justMyCode": true
     },
     {
@@ -29,7 +29,7 @@
       "type": "debugpy",
       "request": "attach",
       "connect": { "host": "127.0.0.1", "port": 5679 },
-      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/core" }],
       "justMyCode": true
     },
     {
@@ -37,7 +37,7 @@
       "type": "debugpy",
       "request": "attach",
       "connect": { "host": "127.0.0.1", "port": 5680 },
-      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/core" }],
       "justMyCode": true
     },
     {
@@ -45,7 +45,7 @@
       "type": "debugpy",
       "request": "attach",
       "connect": { "host": "127.0.0.1", "port": 5681 },
-      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia" }],
+      "pathMappings": [{ "localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/core" }],
       "justMyCode": true
     },
     {

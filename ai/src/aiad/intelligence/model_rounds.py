@@ -3,7 +3,7 @@ against the base model, the numeric reader and FAILS every time per setup (with 
 trend across rounds. Standard library only.
 
 Source: one results file per round (``mm.ai_round.v1``) in the host's ``local-data/models/eval`` folder, which the ai service
-reads read-only (``AIAD_MODEL_EVAL_DIR``); the training runs write them (``publish``), nothing else does. The page shows the
+reads read-only (``AI_MODEL_EVAL_DIR``); the training runs write them (``publish``), nothing else does. The page shows the
 service's numbers as they are: every figure here is computed by the run or by this module, never in the browser.
 
     python -m aiad.intelligence.model_rounds import-r2 --scorecard <scorecard-sample150.json> --out <eval dir>/round-2.json
@@ -20,7 +20,7 @@ from typing import Any
 
 SCHEMA = "mm.ai_round.v1"
 EXPERIMENT = "mm.ai_experiment.v1"   # an overnight experiment folder's final_report.json: {"schema", "rounds": [round, ...]}
-ENV_DIR = "AIAD_MODEL_EVAL_DIR"
+ENV_DIR = "AI_MODEL_EVAL_DIR"
 READERS = ("tuned model", "base model", "numeric reader", "fails every time")
 SETUP_WORDS = {"overall": "All setups", "banknifty_st30": "BANKNIFTY 30-minute supertrend", "ema44_pullback_calls": "44 EMA pullback, calls",
                "ema44_pullback_puts": "44 EMA pullback, puts", "nifty_open_trials": "NIFTY opening trials",

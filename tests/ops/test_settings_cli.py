@@ -20,7 +20,7 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv("ORCHESTRATOR_DB_PATH", str(tmp_path / "data" / "orchestrator.sqlite3"))
     monkeypatch.setenv("ZERODHA_ACCESS_TOKEN", FAKE)
     monkeypatch.setenv("ZERODHA_API_KEY", FAKE)
-    monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))
+    monkeypatch.setenv("MM_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))
 
 
 def test_text_output_groups_explains_and_never_prints_a_secret(capsys):
@@ -40,7 +40,7 @@ def test_json_group_filter_and_secret_flags(capsys):
 
 
 def test_changed_without_a_baseline_falls_back_to_the_documented_default(capsys, monkeypatch):
-    monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", "/srv/elsewhere/override.yaml")   # a deviation the user must see
+    monkeypatch.setenv("MM_SIGNAL_ENGINE_OVERRIDE", "/srv/elsewhere/override.yaml")   # a deviation the user must see
     assert cli.main(["--changed", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert "No snapshot baseline" in data["baseline"]["note"]

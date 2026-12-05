@@ -20,7 +20,7 @@ from jobs.tests.test_batch_scheduler import CALENDAR, at, job, settings_for
 from backtest.core import gate_store, stale_check
 
 FETCH_DOWN = ("Traceback (most recent call last):\n"
-              '  File "/opt/mia/insight_data/gateway_client.py", line 40, in get\n'
+              '  File "/opt/core/insight_data/gateway_client.py", line 40, in get\n'
               "httpcore.ConnectError: [Errno -2] Name or service not known\n\n"
               "The above exception was the direct cause of the following exception:\n\n"
               "httpx.ConnectError: [Errno -2] Name or service not known\n")
@@ -54,7 +54,7 @@ def test_an_outside_site_or_another_error_is_not_a_dependency():
 
 
 def test_internal_services_come_from_the_environment_urls():
-    env = {"INSIGHT_DATA_BASE_URL": "http://market-data:8004", "AIAD_OLLAMA_URL": "http://host.docker.internal:11434",
+    env = {"INSIGHT_DATA_BASE_URL": "http://market-data:8004", "AI_OLLAMA_URL": "http://host.docker.internal:11434",
            "LOCAL_URL": "http://127.0.0.1:8001", "NOT_A_URL": "market-data"}
     assert retry_policy.internal_services(env) == {"market-data": ("market-data", 8004)}
     assert retry_policy.probe("market-data", {}) is None              # address unknown: nothing to wait for

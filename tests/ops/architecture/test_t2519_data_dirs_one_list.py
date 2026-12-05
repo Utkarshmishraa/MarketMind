@@ -2,14 +2,14 @@
 
 The 31 Oct service rename (T-2508) kept every data folder and volume under its old name on purpose (no historical data
 moves): core/server/data, core/orchestrator/data, core/trade_tracker/data, core/replay_lab/data, core/insight_data/.cache, in
-Docker /opt/mia/<old>/data. Only data_dirs.py names them. Any other module of core/ that joins an old service folder
+Docker /opt/core/<old>/data. Only data_dirs.py names them. Any other module of core/ that joins an old service folder
 name with a data folder, a database file or the Kite env file (``core / "replay_lab" / "data"``,
 ``os.path.join(root, "orchestrator", "data")``, a default such as ``"orchestrator/data/market_events"``) fails this
 guard: build the path from a data_dirs name (``under(root, ...)`` for another root). Comments, docstrings and help
 prose are not paths. Never weaken this guard to pass.
 
 The second half proves the names still point at the very same folders: each accessor against its old literal path,
-in a checkout and under the Docker mount points, and every compose mount under /opt/mia/<old>/data against them.
+in a checkout and under the Docker mount points, and every compose mount under /opt/core/<old>/data against them.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from .index import ROOT, index, scan_python
 DATA_DIRS = "core/shared/data_dirs.py"
 COMPOSE = ("deploy/docker/compose.yaml", "deploy/docker/compose.feed.yaml")
 
-# accessor -> the literal path it replaced, relative to the core root (core/ in a checkout, /opt/mia in Docker)
+# accessor -> the literal path it replaced, relative to the core root (core/ in a checkout, /opt/core in Docker)
 OLD_LITERALS = {
     "BROKER_DATA_DIR": "server/data",
     "IDEAS_DATA_DIR": "orchestrator/data",
@@ -65,7 +65,7 @@ from pathlib import Path
 CORE = Path(__file__).parent
 A = CORE / "replay_lab" / "data" / "minute_history"
 B = os.path.join(str(CORE), "orchestrator", "data")
-C = Path(os.getenv("X") or "/opt/mia/replay_lab/data")
+C = Path(os.getenv("X") or "/opt/core/replay_lab/data")
 D = "orchestrator/data/market_events"
 E = CORE / "orchestrator" / "data" / "orchestrator.sqlite3"
 F = CORE / "server" / ".env.local"
@@ -90,9 +90,9 @@ def test_each_accessor_is_the_old_literal_path_in_a_checkout():
 
 def test_each_accessor_is_the_old_literal_path_under_the_docker_mounts():
     dd = _data_dirs()
-    assert PurePosixPath(dd.DOCKER_MIA_ROOT.as_posix()) == PurePosixPath("/opt/mia")
+    assert PurePosixPath(dd.DOCKER_MIA_ROOT.as_posix()) == PurePosixPath("/opt/core")
     for name, rel in OLD_LITERALS.items():
-        assert dd.under(dd.DOCKER_MIA_ROOT, getattr(dd, name)).as_posix() == f"/opt/mia/{rel}", name
+        assert dd.under(dd.DOCKER_MIA_ROOT, getattr(dd, name)).as_posix() == f"/opt/core/{rel}", name
     assert dd.under("/opt/marketmind/mia", dd.BACKTEST_DATA_DIR).as_posix() == "/opt/marketmind/mia/replay_lab/data"
 
 
@@ -109,7 +109,7 @@ def _mount_targets() -> set[str]:
         for service in (doc.get("services") or {}).values():
             for volume in service.get("volumes") or []:
                 target = volume.get("target") if isinstance(volume, dict) else str(volume).split(":")[1]
-                if re.match(r"^/opt/mia/(server|orchestrator|trade_tracker|replay_lab|insight_data)/", target):
+                if re.match(r"^/opt/core/(server|orchestrator|trade_tracker|replay_lab|insight_data)/", target):
                     targets.add(target)
     return targets
 
@@ -119,6 +119,6 @@ def test_every_compose_data_mount_is_a_data_dirs_folder():
     dd = _data_dirs()
     folders = {dd.under(dd.DOCKER_MIA_ROOT, getattr(dd, name)).as_posix() for name in OLD_LITERALS}
     targets = _mount_targets()
-    assert {"/opt/mia/server/data", "/opt/mia/orchestrator/data", "/opt/mia/replay_lab/data"} <= targets
+    assert {"/opt/core/server/data", "/opt/core/orchestrator/data", "/opt/core/replay_lab/data"} <= targets
     outside = sorted(t for t in targets if not any(t == f or t.startswith(f + "/") for f in folders))
     assert not outside, outside

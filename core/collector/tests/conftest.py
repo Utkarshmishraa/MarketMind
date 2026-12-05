@@ -42,5 +42,5 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def no_machine_signal_mode_override(monkeypatch, tmp_path):
-    """A real /etc/mia/collector.override.yaml on the machine must never change test outcomes (signal_mode.py)."""
-    monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))
+    """A real /etc/marketmind/collector.override.yaml on the machine must never change test outcomes (signal_mode.py)."""
+    monkeypatch.setenv("MM_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))

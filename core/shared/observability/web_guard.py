@@ -12,7 +12,7 @@ and not allowed is closed with 1008 (policy violation); no `Origin` (non-browser
 
 Host header (T-214 / F-5, DNS rebinding): `is_foreign_host()` refuses a *browser* request (one that carries
 `Origin` or `Sec-Fetch-*`) whose Host is not loopback or a configured host. Enforcement in the HTTP guard is
-opt-in with `MIA_HOST_GUARD=on` until the services' tests address the apps as 127.0.0.1 instead of
+opt-in with `MM_HOST_GUARD=on` until the services' tests address the apps as 127.0.0.1 instead of
 TestClient's default `testserver`.
 """
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _env_list(name: str) -> list[str]:
 def allowed_origins(extra: Iterable[str] = ()) -> frozenset[str]:
     hosts = ("127.0.0.1", "localhost")
     origins = {f"http://{h}:{p}" for h in hosts for p in DEFAULT_PORTS}
-    origins.update(o.rstrip("/") for o in _env_list("MIA_ALLOWED_ORIGINS"))
+    origins.update(o.rstrip("/") for o in _env_list("MM_ALLOWED_ORIGINS"))
     origins.update(o.rstrip("/") for o in extra)
     return frozenset(origins)
 
@@ -50,9 +50,9 @@ def hostname(host_header: str) -> str:
 
 
 def allowed_hosts(origins: Iterable[str] = ()) -> frozenset[str]:
-    """Loopback, `MIA_ALLOWED_HOSTS`, and the hosts of the allowed origins (so a configured origin keeps working)."""
+    """Loopback, `MM_ALLOWED_HOSTS`, and the hosts of the allowed origins (so a configured origin keeps working)."""
     hosts = set(LOOPBACK_HOSTS)
-    hosts.update(hostname(h) for h in _env_list("MIA_ALLOWED_HOSTS"))
+    hosts.update(hostname(h) for h in _env_list("MM_ALLOWED_HOSTS"))
     for origin in origins:
         netloc = urlsplit(origin).netloc
         if netloc:
@@ -80,7 +80,7 @@ def is_cross_site(method: str, headers, allowed: frozenset[str]) -> bool:
 
 
 def host_guard_enabled() -> bool:
-    return os.getenv("MIA_HOST_GUARD", "off").strip().lower() in {"1", "on", "true", "yes"}
+    return os.getenv("MM_HOST_GUARD", "off").strip().lower() in {"1", "on", "true", "yes"}
 
 
 def _app_origins(app) -> frozenset[str]:

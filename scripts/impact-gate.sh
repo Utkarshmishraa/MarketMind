@@ -42,8 +42,8 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 export PATH="/opt/node/bin:$PATH"
-MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
-AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
+CORE_PY="${CORE_PY:-/opt/marketmind/mia/.venv/bin/python}"
+AI_PY="${AI_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
 export SIGNAL_ENGINE_REQUIRE_STACK=1   # T-867: the signal-engine tests fail (not skip) without their stack
 G=(git -c safe.directory='*' -C "$REPO")
@@ -117,18 +117,18 @@ queue() {   # id label dir command...
 # GUARDS_JOBS_FILE: all $JOBS when the selection's estimated seconds fit in one shard (SHARD_TARGET), the split (half the
 # processes, at least 2) otherwise; no file in time = the split (scripts/guards.sh).
 GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))
-"$MIA_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
+"$CORE_PY" "$S/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$SHA" --out "$W/arch-docs.json" >/dev/null 2>&1 \
   || echo "[INFO] no architecture docs record (guards.sh has no branch record to check)"
 TREE="$("${G[@]}" rev-parse "$SHA^{tree}")"
 GKEY="$(source "$S/scripts/heavy-run.sh" && heavy_guards_key "$TREE" "$W/arch-docs.json")"
 FAST="$(source "$S/scripts/heavy-run.sh" && heavy_release_fast)" && echo "$FAST"
-queue guards "guards — tests/guards.txt" "$S" env MIA_PY="$MIA_PY" GUARDS_JOBS="$GUARDS_SPLIT" \
+queue guards "guards — tests/guards.txt" "$S" env CORE_PY="$CORE_PY" GUARDS_JOBS="$GUARDS_SPLIT" \
   GUARDS_JOBS_FILE="$W/guards-jobs" GUARDS_TREE_KEY="$GKEY" MM_ARCH_DIFF="$([ -s "$W/arch-docs.json" ] && echo "$W/arch-docs.json")" \
   bash "$S/scripts/guards.sh" "$S" "$sha8"
 # 2. syntax of the changed files
-MIA_PY="$MIA_PY" bash "$S/scripts/syntax-check.sh" "$S" "$W/changed.txt" || failed+=(syntax)
+CORE_PY="$CORE_PY" bash "$S/scripts/syntax-check.sh" "$S" "$W/changed.txt" || failed+=(syntax)
 # 3. the selection
-if ! "$MIA_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/changed.txt" --diff "$W/diff.txt" >"$W/plan.txt" 2>&1; then
+if ! "$CORE_PY" "$S/scripts/hotfix_plan.py" impact --root "$S" --changed "$W/changed.txt" --diff "$W/diff.txt" >"$W/plan.txt" 2>&1; then
   cat "$W/plan.txt"; echo "RELEASE GATE FAILED for $sha8: the change-impact plan failed — do not deploy."; exit 1
 fi
 cp "$W/plan.txt" "${IMPACT_PLAN_OUT:-/dev/null}" 2>/dev/null || true
@@ -149,8 +149,8 @@ while IFS= read -r why; do [ -n "$why" ] && echo "  whole suite: $why"; done < <
 
 pycmd() {   # run dir -> CMD: the pytest command of that suite, as the full gate runs it
   case "$1" in
-    ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AIAD_PY" -m pytest -q -p no:cacheprovider) ;;
-    *) CMD=("$MIA_PY" -m pytest -q -p no:cacheprovider) ;;
+    ai) CMD=(env "PYTHONPATH=$S/ai/src" "$AI_PY" -m pytest -q -p no:cacheprovider) ;;
+    *) CMD=("$CORE_PY" -m pytest -q -p no:cacheprovider) ;;
   esac
   # T-2631 (as release-gate.sh, T-2379): the root pytest.ini made the repository root pytest's rootdir, so the junit
   # names were 'core.ideas.tests...' and never matched the plan's 'ideas/tests/...': the core suites' seconds were never
@@ -182,7 +182,7 @@ queue_heaviest_first() {
   SPEC_EST=(); SPEC_ID=(); SPEC_LABEL=(); SPEC_DIR=()
 }
 job_est() {   # key default -> the last recorded wall seconds of that job kind
-  "$MIA_PY" -c 'import json,sys
+  "$CORE_PY" -c 'import json,sys
 try: print(float(json.load(open(sys.argv[1]))["files"][sys.argv[2]]))
 except Exception: print(sys.argv[3])' "$JOBS_DUR" "$1" "$2" 2>/dev/null || echo "$2"
 }
@@ -192,7 +192,7 @@ selection_estimate() {   # -> the estimated seconds of every job the plan select
   while IFS=$'\t' read -r key run_dir files; do
     case "$key" in PYTEST|TIMING) [ -n "$files" ] || continue ;; *) continue ;; esac
     printf '%s\n' $files >"$W/est.files"
-    "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$W/est.files" --shards 1 --out-prefix "$W/est.part" \
+    "$CORE_PY" "$S/scripts/gate_shards.py" plan --files "$W/est.files" --shards 1 --out-prefix "$W/est.part" \
       --loads "$W/est.loads" --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
       --weights "$GATE_CACHE/durations-impact-${run_dir//\//_}.json" >/dev/null 2>&1 || { echo unknown; return; }
     total="$(awk -v a="$total" -v b="$(head -1 "$W/est.loads")" 'BEGIN { print a + b }')"
@@ -216,7 +216,7 @@ plan_suite() {   # k run_dir list-file kind(par|tim) ask-shards
   slug="${run_dir//\//_}"; durf="$GATE_CACHE/durations-impact-$slug.json"
   pycmd "$run_dir"
   local max="$JOBS"; [ "$kind" = tim ] && max=1
-  TMPDIR="$WT" "${LOW[@]}" "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$list" --shards "$ask" --out-prefix "$W/$kind$k.part" \
+  TMPDIR="$WT" "${LOW[@]}" "$CORE_PY" "$S/scripts/gate_shards.py" plan --files "$list" --shards "$ask" --out-prefix "$W/$kind$k.part" \
     --max-shards "$max" --target-seconds "$SHARD_TARGET" --split-over "$([ "$kind" = tim ] && echo 0 || echo "$SPLIT_OVER")" \
     --collect-cwd "$S/$run_dir" --loads "$W/$kind$k.loads" \
     --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" --weights "$durf" \
@@ -292,12 +292,12 @@ wait
 for r in "${REC[@]}"; do
   IFS='|' read -r prefix n durf xmls <<<"$r"
   compgen -G "${xmls}*.xml" >/dev/null || continue
-  "$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" --shards "$n" "${xmls}"*.xml >/dev/null 2>&1 || true
+  "$CORE_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" --shards "$n" "${xmls}"*.xml >/dev/null 2>&1 || true
 done
 for id in vitest node winps browser tsc; do
   [ -s "$W/res/$id.secs" ] && [ "$(cat "$W/res/$id.rc" 2>/dev/null)" = 0 ] || continue
   key="$id"; [ "$id" = vitest ] && [ "$vit" = ALL ] && key=vitest-all
-  "$MIA_PY" -c 'import json,os,sys,tempfile
+  "$CORE_PY" -c 'import json,os,sys,tempfile
 p,k,v=sys.argv[1],sys.argv[2],float(sys.argv[3])
 try: d=json.load(open(p))
 except Exception: d={}
@@ -322,7 +322,7 @@ for id in "${!LABEL[@]}"; do
   rc="$(cat "$W/res/$id.rc" 2>/dev/null || echo missing)"; [ "$rc" = 0 ] || [ "$rc" = 5 ] && continue
   failed+=("${LABEL[$id]}")
   echo "---- why ${LABEL[$id]} failed:"
-  "$MIA_PY" "$S/scripts/gate_shards.py" failure-detail "$W/res/$id.log"
+  "$CORE_PY" "$S/scripts/gate_shards.py" failure-detail "$W/res/$id.log"
 done
 secs=$(( $(date +%s) - T0 ))
 echo "Total wall time: $((secs / 60))m $((secs % 60))s ($n_jobs jobs)"

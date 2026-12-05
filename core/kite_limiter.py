@@ -12,9 +12,9 @@ being waited for in the worker thread (``acquire``) takes no later grant: the wo
 an exclusive lock (POSIX flock), so separate processes share it; without the lock facility it degrades to one budget per
 process.
 T-413 (8 Oct 2026): the state directory must be the SAME for every service. The temp directory is not: every unit has
-PrivateTmp=true, so each service had its own budget. Directory, first that is usable: MIA_KITE_LIMITER_DIR (set to
-/run/mia/kite-limiter in every core unit; created by /etc/tmpfiles.d/mia.conf), KITE_LIMITER_DIR (older name),
-/run/mia/kite-limiter when it exists and is writable (manual runs as the service user), else the temp directory
+PrivateTmp=true, so each service had its own budget. Directory, first that is usable: MM_KITE_LIMITER_DIR (set to
+/run/core/kite-limiter in every core unit; created by /etc/tmpfiles.d/mia.conf), KITE_LIMITER_DIR (older name),
+/run/core/kite-limiter when it exists and is writable (manual runs as the service user), else the temp directory
 (dev machines and tests). No network and no credentials here. Hooks: `await acquire(family)` for async clients, `acquire_sync(family)` for
 threads and scripts; `family_for_path(path)` maps a Kite URL path to its family.
 T-1976: callers of one family in one process queue in a `LaneGate` (urgent, normal, bulk lanes per caller tag from
@@ -228,7 +228,7 @@ def interval(family: str) -> float:
     return 1.0 / max(target, 0.01)
 
 
-SHARED_DIR = Path("/run/mia/kite-limiter")
+SHARED_DIR = Path("/run/core/kite-limiter")
 
 
 def _fallback_dir() -> Path:
@@ -237,11 +237,11 @@ def _fallback_dir() -> Path:
 
 def state_dir() -> Path:
     """The directory whose files hold each family's next-free slot (see the module note, T-413)."""
-    for name in ("MIA_KITE_LIMITER_DIR", "KITE_LIMITER_DIR"):
+    for name in ("MM_KITE_LIMITER_DIR", "KITE_LIMITER_DIR"):
         value = os.getenv(name, "").strip()
         if value:
             return Path(value)
-    try:   # a user outside the service group (a developer, the release gate) may not even see inside /run/mia
+    try:   # a user outside the service group (a developer, the release gate) may not even see inside /run/core
         if SHARED_DIR.is_dir() and os.access(SHARED_DIR, os.W_OK | os.X_OK):
             return SHARED_DIR
     except OSError:

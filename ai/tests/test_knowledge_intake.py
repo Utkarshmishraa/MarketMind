@@ -15,7 +15,7 @@ IDEA = {"idea_id": "i1", "events": [{"type": "OPENED", "at": "2026-10-05T04:00:0
 
 @pytest.fixture
 def mia(monkeypatch, tmp_path):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -59,7 +59,7 @@ def test_a_replay_or_test_review_is_not_indexed(mia, monkeypatch):
 
 
 def test_mia_down_is_recorded_as_degraded_not_a_crash(monkeypatch, tmp_path):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
     down = MiaConnector("http://127.0.0.1:8001", transport=httpx.MockTransport(
         lambda r: (_ for _ in ()).throw(httpx.ConnectError("refused"))))
     out = intake.run_once(down)

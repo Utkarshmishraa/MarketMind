@@ -131,8 +131,8 @@ def test_the_prompt_keeps_its_rules_and_quotes_the_reports_as_untrusted_data():
 
 @pytest.fixture
 def news(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(briefing, "_work", lambda: None)
     conn = store.connect()
     store._WINDOWS.clear()

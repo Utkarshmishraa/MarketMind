@@ -11,7 +11,7 @@ import json
 import os
 from pathlib import Path
 
-ENV = "MIA_REFERENCE_ALERTS"   # path of the reference alerts JSON on this machine
+ENV = "MM_REFERENCE_ALERTS"   # path of the reference alerts JSON on this machine
 SKIPPED = ("reference comparison skipped: the reference alerts file is not on this machine "
            f"(set {ENV} to its path, kept outside Git in local-data/reference/reference_alerts.json)")
 

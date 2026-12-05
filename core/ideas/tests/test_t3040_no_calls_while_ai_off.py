@@ -23,7 +23,7 @@ DOWN = {"purpose": "desk_explain", "runtime": ai_state.RUNTIME_DOWN}
 @pytest.fixture
 def posts(monkeypatch):
     """Every AI request the code sends; ai answers "runtime down"."""
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-token")
     sent = []
     body = {"status": "done", "result": {"status": "unavailable", "warnings": ["no model"], "data_quality": DOWN}}
 

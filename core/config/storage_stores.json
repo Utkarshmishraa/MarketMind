@@ -150,7 +150,7 @@
     {"id": "ai-news", "name": "News (AI service)", "volume": "aiad-state", "paths": ["news.sqlite3"],
      "holds": "the news headlines the AI service collects, de-duplicated",
      "dates": {"kind": "sqlite", "file": "news.sqlite3", "table": "news_items", "column": "ingested_at"},
-     "retention": {"env": "AIAD_NEWS_RETENTION_DAYS", "default": 90, "unit": "days",
+     "retention": {"env": "AI_NEWS_RETENTION_DAYS", "default": 90, "unit": "days",
                    "rule": "stories not seen for {value} days are removed after each news run (company results and corporate actions kept longer); the news archive keeps every story for good"}},
     {"id": "ai-knowledge", "name": "AI knowledge", "volume": "aiad-state", "paths": ["knowledge.sqlite3"],
      "holds": "documents and text chunks the AI searches when it explains",

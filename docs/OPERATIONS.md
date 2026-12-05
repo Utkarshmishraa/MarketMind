@@ -8,7 +8,7 @@ T-1162/T-1178/T-1204 (21-22 Oct 2026): the WSL/systemd runtime is retired: the d
 Repair, Tools, Morning Check, session export/import/study, data build, ban-list load, engine mode, fault drills, crash
 report), the `marketmind` and `mia` CLIs, the WSL and Windows watchdogs, the permission and post-update scripts and the
 cold-start drill are deleted. WSL Ubuntu-22.04 keeps only the release gate's test environment
-(`core/scripts/bootstrap-wsl.sh`). Paths such as `/opt/mia` or `/var/lib/mia` in the feature sections further down
+(`core/scripts/bootstrap-wsl.sh`). Paths such as `/opt/core` or `/var/lib/core` in the feature sections further down
 describe the retired WSL layout and are kept as history until each section is rewritten.
 
 ## 0. Starting points
@@ -209,7 +209,7 @@ Desktop disk), not on D:. T-841 measured the D: bind 100-200x slower per SQLite 
 
 Still bind folders under `local-data/docker/` (secrets, host-written or hand-edited, rarely written): `secrets`
 (service token), `aiad-client` (ai client token), `insight-session` (`session.env`), `server-state/.env.local` (the
-Kite env file, mounted at `/var/lib/mia/server-kite`; the server writes it by atomic rename), `server-candles/config`
+Kite env file, mounted at `/var/lib/core/server-kite`; the server writes it by atomic rename), `server-candles/config`
 and `server-candles/tickers`, `orchestrator-state/morning-check` (written by `scripts/go_no_go.py` on Windows),
 `watchdog` (the host watchdog), `archive-outbox` (read by `Mirror-Archive.ps1`). The other D: folders under
 `local-data/docker/` are the frozen pre-migration copy (the rollback), not live data: never edit them.
@@ -241,7 +241,7 @@ the copy and the live data are never changed. Off-market only (shared.session), 
 its scratch folder is kept for inspection (one `external_drill` line in `local-data/snapshots/nightly.jsonl`).
 The live checkout is `D:\MarketMind`, so the host data root is `D:\MarketMind\local-data` (git-ignored). Disk: the volumes grow inside the Docker Desktop disk (C: unless
 its data root was moved): check with `docker system df -v`. Commands, rollback and restore: `docs/COMMANDS.md`, Data volumes.
-The WSL paths (`/opt/mia/...`, `/var/lib/mia/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
+The WSL paths (`/opt/core/...`, `/var/lib/core/...`) and the WSL permission tooling (`marketmind perms`, runtime-perms and
 operator-group scripts) are retired (T-1204).
 
 ### 6a. Secret and session files (T-1774, review MM-10)
@@ -253,10 +253,10 @@ Linux host the modes shown apply.
 
 | File (host) | Mounted at / by | Holds | Permissions | Rotation | Backups |
 |---|---|---|---|---|---|
-| `server-state/.env.local` | `/var/lib/mia/server-kite/.env.local` (`SERVER_KITE_ENV_FILE`), server, read-write | Kite API key, API secret and the day's access token | written only by the server (atomic rename); keep it readable by the server user only | access token: at every Kite login (Kite expires it each morning); key/secret: on the Kite developer console only | excluded (`data-volumes.json` server-state `exclude`, nightly snapshot leaves secrets out) |
-| `insight-session/session.env` | `/var/lib/mia/insight-session/session.env` (`INSIGHT_KITE_SESSION_FILE`), written by the server, mounted read-only where it is read | the read-only market-data copy of the API key + access token (`kite_auth_service.sync_insight_kite_session`; removed when the token is gone) | read-only bind for its readers | follows every Kite login (same token) | excluded (bind folder, not a volume) |
+| `server-state/.env.local` | `/var/lib/core/server-kite/.env.local` (`SERVER_KITE_ENV_FILE`), server, read-write | Kite API key, API secret and the day's access token | written only by the server (atomic rename); keep it readable by the server user only | access token: at every Kite login (Kite expires it each morning); key/secret: on the Kite developer console only | excluded (`data-volumes.json` server-state `exclude`, nightly snapshot leaves secrets out) |
+| `insight-session/session.env` | `/var/lib/core/insight-session/session.env` (`INSIGHT_KITE_SESSION_FILE`), written by the server, mounted read-only where it is read | the read-only market-data copy of the API key + access token (`kite_auth_service.sync_insight_kite_session`; removed when the token is gone) | read-only bind for its readers | follows every Kite login (same token) | excluded (bind folder, not a volume) |
 | `secrets/service-token` | `/run/marketmind/service-token` (`MARKETMIND_SERVICE_TOKEN_FILE`), read-only in web and every core service, not ai | the write-route token between core services (T-1190), 32 random bytes as hex | folder 0750, file 0640, group 10001 on Linux | created once by `Run-Docker.ps1` when absent; to rotate delete it, then run the deploy (all services restart with the new one) | excluded |
-| `aiad-client/client-token` | `/run/aiad/client-token` (`AIAD_CLIENT_TOKEN_FILE`), read-only in server and ideas | core's ai client token (T-795) | read-only bind | `Run-Docker.ps1 -Action aiad-token` after deleting the file (it revokes the old client first); restart server and ideas | excluded |
+| `aiad-client/client-token` | `/run/ai/client-token` (`AI_CLIENT_TOKEN_FILE`), read-only in server and ideas | core's ai client token (T-795) | read-only bind | `Run-Docker.ps1 -Action aiad-token` after deleting the file (it revokes the old client first); restart server and ideas | excluded |
 | `aiad-state/session_token` (in the `aiad-state` volume) | ai's own data dir, ai only | ai's local session token | 0600 (best effort) | new on every ai start | excluded (`data-volumes.json` aiad-state `exclude`) |
 
 No other file of the stack holds a secret: databases, logs, deploy evidence and the board must not contain one. A new
@@ -268,7 +268,7 @@ to `data-volumes.json` `exclude` in the same change.
 The Kite subscription ends around **4 Nov 2026**; every recorded session before then cannot be fetched again.
 After each session the `insight_archive` job (jobs container, `core/config/batches.yaml`: 30 min after the close on
 trading days; a run missed while the stack was down catches up on the next start) exports every completed, not yet archived session to
-`/var/lib/mia/jobs/archive/YYYY-MM-DD/` (T-1640: the jobs-owned volume `jobs-state`; market-data reads it read-only):
+`/var/lib/core/jobs/archive/YYYY-MM-DD/` (T-1640: the jobs-owned volume `jobs-state`; market-data reads it read-only):
 
 - `chain_snapshots`, `chain_rows`, `index_snapshots` `.jsonl.gz` — that day's minute option-chain snapshots;
 - `minute_bars.jsonl.gz` — that day's candles from the `fetch_minute_history` files (added on a later run when the
@@ -288,18 +288,18 @@ those D: archive days are then the only copy of the raw days the live stores alr
 
 | Task | Command (PowerShell) |
 |---|---|
-| Archive now (never in market hours) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli run --job insight_archive --force-session <YYYY-MM-DD>"` (the pattern in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50 marketmind-prod-jobs` |
-| Did it run? | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"` (last successful session per job) |
-| What is archived, sizes, estimate to 4 Nov | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m market_data.archive --list"` |
+| Archive now (never in market hours) | `docker exec marketmind-prod-jobs sh -c "cd /opt/core && python -m jobs.cli run --job insight_archive --force-session <YYYY-MM-DD>"` (the pattern in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50 marketmind-prod-jobs` |
+| Did it run? | `docker exec marketmind-prod-jobs sh -c "cd /opt/core && python -m jobs.cli status"` (last successful session per job) |
+| What is archived, sizes, estimate to 4 Nov | `docker exec marketmind-prod-jobs sh -c "cd /opt/core && python -m market_data.archive --list"` |
 | Check every checksum | same command with `--verify` (exit code 1 and `FAILED` lines when a file is damaged) |
-| Restore a day into a separate database | same command with `--restore 2026-10-05 --db /var/lib/mia/insight-data/restored.db` (without `--db` it loads into the live `snapshots.db`; minutes already there are kept) |
+| Restore a day into a separate database | same command with `--restore 2026-10-05 --db /var/lib/core/insight-data/restored.db` (without `--db` it loads into the live `snapshots.db`; minutes already there are kept) |
 
-Settings (the jobs container's environment in `deploy/docker/compose.yaml`; defaults in brackets): `MIA_ARCHIVE_DIR`
-[`/var/lib/mia/jobs/archive`, also set read-only in market-data], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
-`MIA_MINUTE_HISTORY_DIR` [`/opt/mia/replay_lab/data/minute_history`], `MIA_ARCHIVE_UNTIL` [2026-11-04, for the
-estimate], `MIA_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 symbols x 375 minutes x 82 strike
+Settings (the jobs container's environment in `deploy/docker/compose.yaml`; defaults in brackets): `MM_ARCHIVE_DIR`
+[`/var/lib/core/jobs/archive`, also set read-only in market-data], `INSIGHT_ARCHIVE_REQUIRED` [on; `off` lets pruning delete unarchived days],
+`MM_MINUTE_HISTORY_DIR` [`/opt/core/replay_lab/data/minute_history`], `MM_ARCHIVE_UNTIL` [2026-11-04, for the
+estimate], `MM_ARCHIVE_CLOSE_MARGIN_MIN` [10]. One session is about 3-4 MB (2 symbols x 375 minutes x 82 strike
 rows, plus about 1 MB of bars for 235 symbols), about 75 MB until 4 Nov. Copy the archive folder off the machine
-from time to time: `docker cp marketmind-prod-jobs:/var/lib/mia/jobs/archive D:\MarketMind-archive`.
+from time to time: `docker cp marketmind-prod-jobs:/var/lib/core/jobs/archive D:\MarketMind-archive`.
 
 Tickets and owners: [`BOARD.md`](BOARD.md).
 
@@ -348,7 +348,7 @@ backups, stops the stack in the freeze or flips a trading switch; record what ha
 | Risk gate on approval cards (T-181) | Each pending card shows PASS / BLOCK / UNAVAILABLE with reasons; reward:risk 1.5 comes from `core/config/risk.yaml`; the per-trade and daily rupee checks are removed from the gate (T-400: size is shown against 1R = your `risk_pct` x Kite start-of-day cash, advisory) | UNAVAILABLE "needs a live quote" is normal in phase 1; BLOCK means a limit is broken — the card is still shown |
 | Trailing-stop notices | STOP_TRAILED cards give the new stop, current premium and next/final target (`exits.trailing` in `core/config/ideas.yaml`) | Set `mode: "off"` there and deploy to stop them |
 | Kite contract facts (T-189) | `curl.exe -s http://127.0.0.1:4000/api/ideas/contract-facts` (through the web app: no service publishes a port) — NIFTY FRESH after 08:35 IST | CONTRACT_FACTS_MISSING/EARLY blocks NIFTY ideas on purpose: check the market-data service is healthy (System > Health, `docker ps`) |
-| After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/mia && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
+| After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/core && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/ARCHITECTURE.md` section 11 | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | core Session control → Manual trades; records are evidence only | Never changes core's risk or notifications |
 | ai model admission (T-117) | ai → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
@@ -362,7 +362,7 @@ bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/s
 `ollama pull nomic-embed-text` once; without it meaning search answers "unavailable", keyword search and everything else stay.
 
 T-3220 (owner 7 Nov 2026): the news clock (`ai/src/aiad/news/job.py`) runs whenever the ai container runs, at one cadence
-at every hour (AIAD_NEWS_INTERVAL_SECONDS, default 900, never under 300), weekends and holidays included; it reads no
+at every hour (AI_NEWS_INTERVAL_SECONDS, default 900, never under 300), weekends and holidays included; it reads no
 session rule and calls no broker (public RSS only). Only the night rest pauses it (the whole stack stops); T-3495: while
 the stack rests the watchdog starts ai for one news run every `AI_NEWS_EVERY_MINUTES` (above). Every item goes
 through the one sanitiser, `ai/src/aiad/knowledge/sanitize.py` (markup and scripts, unicode, tracking links, instructions
@@ -386,7 +386,7 @@ So the rule is: **embedding never pushes Qwen out while it is in use.** `vectors
 request and waits while another model is resident, except off-session when that model has been idle for 10 minutes or more
 (its 30-minute keep-alive has under 20 left), and in the after-close chain's pass. In a session on this setting, new stories
 are found by keyword (labelled) on one model. Owner 6 Nov chose two, GPU only (T-3122): `OLLAMA_MAX_LOADED_MODELS=2` on the host
-and `AIAD_NEWS_EMBED_BESIDE_MODEL=1` on `ai` removes the wait: an owner decision (a machine setting). `AIAD_NEWS_EMBED_MODEL=`
+and `AI_NEWS_EMBED_BESIDE_MODEL=1` on `ai` removes the wait: an owner decision (a machine setting). `AI_NEWS_EMBED_MODEL=`
 (empty) switches meaning search off.
 
 Store: a blob column in `news.sqlite3` (`news_vectors`, through `store.connect`), a plain scan. Chosen over sqlite-vec because
@@ -408,7 +408,7 @@ tokens and `.env` files are never copied, and each machine logs in to Kite itsel
 ## 10. After-market study across machines
 
 The WSL `marketmind session export|import|list` tool (`scripts/session_transfer.py`) and the nightly session bundle
-(`scripts/session_bundle.py`) are deleted (P19, 24 Oct 2026): they read `/etc/mia`, journald and the systemd units,
+(`scripts/session_bundle.py`) are deleted (P19, 24 Oct 2026): they read `/etc/marketmind`, journald and the systemd units,
 none of which exist in Docker. A session's record now comes from the Docker jobs and the host backups: the
 `kite_archive` job (Parquet per dataset + checksummed manifest, copied and verified on the external drive by
 `deploy/docker/Mirror-Archive.ps1`), the scoreboard / paper-ledger / alert-review jobs, the daily settings file
@@ -633,8 +633,8 @@ and arguments (pinned by `tests/ops/test_t929_gate_selection_guard.py`); only th
 - The end of the log has a table (duration, start, end per job, longest first) and the critical path.
 
 **Runtime state inside the checkout (ADR-5): design only, nothing moved.** Databases, tokens and data still live under
-`/opt/marketmind`, so a re-clone is not yet a safe repair. Target: `/var/lib/mia/{orchestrator,tracker,server,replay,
-batch,ops}` and `/var/lib/mia/secrets/kite.env` (600, service user), set through the existing environment variables
+`/opt/marketmind`, so a re-clone is not yet a safe repair. Target: `/var/lib/core/{orchestrator,tracker,server,replay,
+batch,ops}` and `/var/lib/core/secrets/kite.env` (600, service user), set through the existing environment variables
 (`ORCHESTRATOR_DB_PATH`, `TRACKER_DB_PATH`, `SERVER_KITE_ENV_FILE`, ...). Migration (separate PR, outside market hours):
 stop services, copy with checksums, point units at the new paths, start, verify, keep the old copy until a clean
 session, then remove; rollback = point units back. Prerequisite: a restore test from the nightly session bundle.
@@ -753,14 +753,14 @@ Design and score rationale: `543472879:docs/designs/T-324-picks.md`.
 - **Framing (FT-36):** Next and the Orchestrator send `X-Frame-Options: SAMEORIGIN` and
   `Content-Security-Policy: frame-ancestors 'self'` (the Orchestrator also lists the allowed loopback origins so the
   web page can embed the dashboard). A foreign page cannot frame core.
-- **Host guard (F-5):** optional. When enabled with `MIA_HOST_GUARD=on`, localhost, 127.0.0.1, `[::1]`, configured
+- **Host guard (F-5):** optional. When enabled with `MM_HOST_GUARD=on`, localhost, 127.0.0.1, `[::1]`, configured
   names, and private `*.ts.net` names are allowed; other hosts are refused.
 - **Config snapshot (ADR-11):** the first NIFTY context refresh of each IST trading day (T-2144: was the retired
   decision cycle) stores a SHA-256 and a copy of
   `core/config/*.yaml` in `config_snapshots` (orchestrator DB, never deleted). A later difference stores a new row
   and raises one `CONFIG_CHANGED_MID_SESSION` Operations event naming the files. Read-only; no behaviour changes.
 - **Clock (P1-8):** `ideas.security_guards.clock_status()` reads `chronyc tracking` or `timedatectl`
-  (WARN above `MIA_CLOCK_WARN_SECONDS`, default 2) or compares a server `Date` header. It is not yet shown on the
+  (WARN above `MM_CLOCK_WARN_SECONDS`, default 2) or compares a server `Date` header. It is not yet shown on the
   Operations page and no Kite call was added for it; wiring it into Operations/status is a follow-up.
 - **Import boundaries (ADR-8):** `ideas/tests/test_t290_t289_hardening.py` scans imports (Orchestrator may not
   import Server or ai; Server may not import Orchestrator). It runs in the existing orchestrator pytest line of
@@ -783,7 +783,7 @@ Design and score rationale: `543472879:docs/designs/T-324-picks.md`.
     `backend` network (`internal: true`, no internet) with its client token, and only its bearer-token service routes
     accept the Host name `ai`. The container runs as user 10001 with a read-only root file system, `cap_drop: ALL`,
     `no-new-privileges` and a `noexec` `/tmp`. It gets no core service token (T-1190), so every core write route refuses
-    it, and it mounts no Kite file or other secret. `AIAD_ANALYSIS_PROVIDERS=local`: only local Qwen, no cloud model.
+    it, and it mounts no Kite file or other secret. `AI_ANALYSIS_PROVIDERS=local`: only local Qwen, no cloud model.
   - *Not enforced:* which hosts it may reach. On this PC (ai-mode `always`, T-1258) `ai-egress` is full outbound
     internet, to any domain, IP or port. `ollama-egress` is also a normal bridge network (not `internal`), so even on
     an on-demand host the container has outbound internet, not only Ollama. Through `host.docker.internal` it can
@@ -818,7 +818,7 @@ copy (`collector.outcomes`, table `signal_outcomes`, after-close job `signal_out
   is fast; a failed load is retried every 10 minutes until one succeeds. After that the model stays loaded until
   the session end the watchdog told ai (`--until`; 15:45 on a regular day), every request and the Start AI card keeping
   it for the time left (owner decision 30 Oct 2026, T-2459, replacing the 30-minute idle unload of T-2206); with no
-  told end, or off-market, it is kept only for the idle keep-alive (`AIAD_KEEP_ALIVE`, 30 minutes). The watchdog loads
+  told end, or off-market, it is kept only for the idle keep-alive (`AI_KEEP_ALIVE`, 30 minutes). The watchdog loads
   it once per day; the next question or the Start AI card loads it again if it was unloaded by hand. Turned
   off by hand with `scripts\mm.ps1 ai off`, it stays off for the rest of that day's window (marker
   `local-data\docker\aiad-state\ai-manual-off`, holds the IST day only); `mm ai on` or the Start AI card on `/ai`
@@ -1091,9 +1091,9 @@ Windows Tailscale Serve exposes the local Docker app only to the owner's tailnet
 `tailscale serve status`; open it from a device signed into the authorized tailnet. Setup and stop commands: section
 11. The retired Wi-Fi gateway, WSL port proxy, passcode login and automatic reapply task have been removed.
 
-**Owner vs testers (T-1917).** `MIA_OWNER_TAILSCALE_LOGINS` is a comma list (case-insensitive) of the owner's Tailscale
+**Owner vs testers (T-1917).** `MM_OWNER_TAILSCALE_LOGINS` is a comma list (case-insensitive) of the owner's Tailscale
 logins. It is machine-only (never commit the value): set it once as a Windows user environment variable,
-`[Environment]::SetEnvironmentVariable('MIA_OWNER_TAILSCALE_LOGINS', '<login>[,<login>...]', 'User')`, open a new
+`[Environment]::SetEnvironmentVariable('MM_OWNER_TAILSCALE_LOGINS', '<login>[,<login>...]', 'User')`, open a new
 terminal and redeploy the web container; `deploy/docker/compose.yaml` passes it from the deploying shell to the web
 container. Check: `docker inspect marketmind-prod-web --format '{{range .Config.Env}}{{println .}}{{end}}' | Select-String MIA_OWNER`. Roles (`core/web/lib/host-guard.mjs` `accessRole`, from the request headers):
 - **owner**: this PC (loopback, not through Serve) or a Tailscale login in the list: every page, writes allowed.

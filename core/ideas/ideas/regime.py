@@ -70,9 +70,9 @@ _CACHE: dict[str, tuple[bytes, RegimePolicy]] = {}
 
 
 def policy(path: Path | None = None) -> RegimePolicy:
-    """regime_policy.yaml (MIA_REGIME_POLICY_FILE only for tests), parsed once per content; an edit applies on the next
+    """regime_policy.yaml (MM_REGIME_POLICY_FILE only for tests), parsed once per content; an edit applies on the next
     call. Missing or invalid: RegimePolicyError (fail closed: no regime is classified on a guessed threshold)."""
-    source = Path(path or os.getenv("MIA_REGIME_POLICY_FILE") or POLICY_FILE)
+    source = Path(path or os.getenv("MM_REGIME_POLICY_FILE") or POLICY_FILE)
     try:
         raw = source.read_bytes()
     except OSError as exc:

@@ -6,9 +6,9 @@ evidence. It runs on one background worker with a small bounded queue, so ai bei
 returning garbage can never block, delay or change a decision. Every attempt — including failures —
 is stored in `ai_validations`, keyed by decision_id, for post-market review.
 
-Configuration (environment, /etc/mia/ideas.env):
-  AIAD_CLIENT_TOKEN   bearer token from `ai-router client add mia` (absent = feature off)
-  AIAD_URL            default http://127.0.0.1:8766
+Configuration (environment, /etc/marketmind/ideas.env):
+  AI_CLIENT_TOKEN   bearer token from `ai-router client add mia` (absent = feature off)
+  AI_URL            default http://127.0.0.1:8766
 """
 from __future__ import annotations
 
@@ -146,7 +146,7 @@ def settings() -> dict[str, Any]:
     token = _token()   # T-795: env or the mounted machine-only token file
     return {
         "enabled": bool(token),   # T-2122: the token is the one switch (AIAD_VALIDATION is deleted)
-        "url": os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"),
+        "url": os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/"),
         "token": token,
     }
 

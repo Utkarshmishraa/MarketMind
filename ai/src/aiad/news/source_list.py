@@ -22,7 +22,7 @@ CHECKED = "2026-11-14T21:45:00+05:30"
 CHECKED_2 = "2026-11-14T23:05:00+05:30"   # T-3611: each new URL read once by the collector's plain reader
 NSE_INDEX = "https://www.nseindia.com/static/rss-feed"
 NO_REDISTRIBUTION = "NONE: owner-only display with a link to the source; never republished"
-RETENTION = {"days": 90, "basis": "the news store window (AIAD_NEWS_RETENTION_DAYS, default 90); a named company's "
+RETENTION = {"days": 90, "basis": "the news store window (AI_NEWS_RETENTION_DAYS, default 90); a named company's "
                                   "results or corporate action kept longer as evidence (aiad.news.retention)"}
 
 

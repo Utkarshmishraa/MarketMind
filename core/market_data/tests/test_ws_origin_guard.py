@@ -37,7 +37,7 @@ def test_hostname_and_allowed_hosts(monkeypatch):
     assert web_guard.hostname("LocalHost:8000") == "localhost"
     assert web_guard.hostname("[::1]:8001") == "[::1]"
     assert web_guard.hostname("127.0.0.1") == "127.0.0.1"
-    monkeypatch.setenv("MIA_ALLOWED_HOSTS", "mia.lan")
+    monkeypatch.setenv("MM_ALLOWED_HOSTS", "mia.lan")
     hosts = web_guard.allowed_hosts({"http://box.local:3000"})
     assert {"127.0.0.1", "localhost", "[::1]", "mia.lan", "box.local"} <= hosts
     assert "evil.example" not in hosts
@@ -74,9 +74,9 @@ def _guarded_app():
 
 def test_host_guard_is_opt_in(monkeypatch):
     rebound = {"Host": "evil.example:8000", "Sec-Fetch-Site": "same-origin"}
-    monkeypatch.delenv("MIA_HOST_GUARD", raising=False)
+    monkeypatch.delenv("MM_HOST_GUARD", raising=False)
     assert TestClient(_guarded_app()).get("/data", headers=rebound).status_code == 200
-    monkeypatch.setenv("MIA_HOST_GUARD", "on")
+    monkeypatch.setenv("MM_HOST_GUARD", "on")
     client = TestClient(_guarded_app(), base_url="http://127.0.0.1:8000")
     assert client.get("/data", headers=rebound).status_code == 403
     assert client.get("/data", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200      # 127.0.0.1
@@ -85,7 +85,7 @@ def test_host_guard_is_opt_in(monkeypatch):
 
 
 def test_websocket_uses_the_apps_configured_origins(monkeypatch):
-    monkeypatch.setenv("MIA_ALLOWED_ORIGINS", "http://box.local:3000")
+    monkeypatch.setenv("MM_ALLOWED_ORIGINS", "http://box.local:3000")
     client = TestClient(_guarded_app())
     with client.websocket_connect("/ws", headers={"Origin": "http://box.local:3000"}) as ws:
         assert ws.receive_json() == {"ok": True}

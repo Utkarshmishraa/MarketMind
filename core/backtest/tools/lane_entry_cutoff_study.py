@@ -15,7 +15,7 @@ A PASS is a proposal to the owner (an entry-window change is the owner's decisio
 alert or a setting. D-013: no alert is blocked for a backtest reason. No Kite, no order.
 
     python -m backtest.tools.lane_entry_cutoff_study --replay local-data/reviews/2026-11-12-lane-replay-all-days.result.json
-    python -m backtest.tools.lane_entry_cutoff_study --scorecards $MIA_SCORECARD_DIR
+    python -m backtest.tools.lane_entry_cutoff_study --scorecards $MM_SCORECARD_DIR
 """
 from __future__ import annotations
 

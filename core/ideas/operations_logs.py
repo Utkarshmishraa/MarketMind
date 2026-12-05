@@ -238,7 +238,7 @@ _HOUR_NAME = re.compile(r"^(\d{2})\.log$")
 
 def day_logs_dir() -> Path:
     """The read-only mount of the whole-day copy (compose.yaml ideas: MARKETMIND_DAY_LOGS_DIR)."""
-    return Path(os.getenv("MARKETMIND_DAY_LOGS_DIR", "/var/lib/mia/day-logs"))
+    return Path(os.getenv("MARKETMIND_DAY_LOGS_DIR", "/var/lib/core/day-logs"))
 
 
 def _tail(path: Path, end: int, limit: int, query: str | None, max_bytes: int) -> tuple[list[str], int]:

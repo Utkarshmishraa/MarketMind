@@ -47,7 +47,7 @@ through the write proxy (service token attached).
   address and is `other`. No readable route table (not Linux): only loopback is `local` (fails closed).
 - **The roles** (`lib/host-guard.mjs` `accessRole`): without `local` everyone is a **viewer** (view only, no private
   reads), whatever its `Host` or `Tailscale-User-Login` says. With `local`: loopback `Host` and no login = **owner** (this
-  PC); a `*.ts.net` `Host` with a login in `MIA_OWNER_TAILSCALE_LOGINS` = **owner**, another login = **tester**, no login =
+  PC); a `*.ts.net` `Host` with a login in `MM_OWNER_TAILSCALE_LOGINS` = **owner**, another login = **tester**, no login =
   **viewer** (Tailscale Serve on the PC proxies to `127.0.0.1:4000`, so the tailnet arrives through the published port and
   Serve sets the login header itself).
 - **Owner-only ideas (T-3383, compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov).** Anyone who is not
@@ -179,7 +179,7 @@ renamed private read can never become public) and `tests/ops/test_t2681_one_serv
 | `/api/data-sources` (GET, POST) | market-data | DEAD: one provider, nothing to choose; the POST went in T-1575, the GET and market-data's `/api/sources` in T-1166, **removed** |
 | `/api/market-data/[...path]` | market-data | NEEDED: an allow-list of read paths only |
 | `/api/market-insight/context`, `/api/shell/context` | none (core/config) | DUPLICATE of the Orchestrator's config readers, **removed** (T-1208): every page reads ideas' `GET /api/ideas/config-context` through `/api/ideas` (server-rendered pages through the internal origin); the web parses no core/config file |
-| `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/mia/mia.conf`, `local-data/live-machines.txt`), not core/config, so it stays in the web |
+| `/api/shell/machine` | none (this web server's environment) | NEEDED: the status bar's machine role (live / dev) and read-only flag; the role is the environment (`MARKETMIND_ROLE`, `/etc/marketmind/marketmind.conf`, `local-data/live-machines.txt`), not core/config, so it stays in the web |
 | `/api/shell/health` (GET) | ideas :8001 | NEEDED (T-1697): the System pill's lean view of `/api/ideas/operations/board` (overall, incidents today, computed at) on every page; System and News read the full board |
 | `/api/shell/stream` | collector :8005 | NEEDED: the status bar's WS state (the collector has no proxy prefix) |
 | `/api/zerodha/prices/stream` | broker | DUPLICATE of the `/api/broker` rewrite, **removed** (T-1209): the browser opens `/api/broker/zerodha/prices/stream`; the server answers `Cache-Control: no-transform`, so each message passes as sent |

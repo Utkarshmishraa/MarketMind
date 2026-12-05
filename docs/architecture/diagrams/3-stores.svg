@@ -94,7 +94,7 @@
 <text class="mm-t mm-small mm-muted" x="582" y="929" text-anchor="end" font-size="12" fill="currentColor">writes: ai</text>
 <line class="mm-rule" x1="18" y1="938" x2="582" y2="938" stroke="currentColor" stroke-opacity="0.25"/>
 <text class="mm-t mm-small" x="18" y="954" text-anchor="start" font-size="12" fill="currentColor">News (AI service)</text>
-<text class="mm-t mm-small mm-muted" x="582" y="954" text-anchor="end" font-size="12" fill="currentColor">90 days (env AIAD_NEWS_RETENTION_DAYS)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="954" text-anchor="end" font-size="12" fill="currentColor">90 days (env AI_NEWS_RETENTION_DAYS)</text>
 <text class="mm-t mm-small" x="18" y="971" text-anchor="start" font-size="12" fill="currentColor">AI knowledge</text>
 <text class="mm-t mm-small mm-muted" x="582" y="971" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="988" text-anchor="start" font-size="12" fill="currentColor">AI requests</text>

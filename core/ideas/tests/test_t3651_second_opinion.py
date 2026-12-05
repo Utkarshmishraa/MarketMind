@@ -243,7 +243,7 @@ def test_the_retrain_job_posts_the_labelled_log_off_market_only(store, monkeypat
             return httpx.Response(200, json={"trained_at": "2026-11-06T11:00:00+00:00"})
         posted.append(json.loads(request.content))
         return httpx.Response(200, json={"activated": True, "version": "so-x", "n": 1})
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "test-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "test-token")
 
     def run(now):
         return asyncio.run(job.run(store.database_path, now, transport=httpx.MockTransport(handler)))
@@ -252,5 +252,5 @@ def test_the_retrain_job_posts_the_labelled_log_off_market_only(store, monkeypat
     assert got["status"] == "TRAINED" and got["examples"] == 1
     [body] = posted
     assert body["off_market"] is True and body["examples"][0]["alert_id"] == aid and body["examples"][0]["label"] == 0
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "")
     assert run(ist(2026, 11, 20, 16, 30))["status"] == "AI_OFF"

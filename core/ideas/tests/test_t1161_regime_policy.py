@@ -77,7 +77,7 @@ def test_invalid_units_or_ranges_are_refused(tmp_path, edit, word):
 
 
 def test_a_missing_file_fails_closed(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_REGIME_POLICY_FILE", str(tmp_path / "missing.yaml"))
+    monkeypatch.setenv("MM_REGIME_POLICY_FILE", str(tmp_path / "missing.yaml"))
     with pytest.raises(regime.RegimePolicyError):
         regime.classify_regime(100.0, None, None, None, None, None, 50.0, 100.0, 1.0, 0.5, timestamp=TS)
 
@@ -87,7 +87,7 @@ def test_a_policy_change_changes_the_evidence_provenance(tmp_path, monkeypatch):
     assert before.policy_version == regime.policy().version
     edited = tmp_path / "regime_policy.yaml"
     edited.write_bytes(POLICY.replace(b"version: 1", b"version: 2"))
-    monkeypatch.setenv("MIA_REGIME_POLICY_FILE", str(edited))
+    monkeypatch.setenv("MM_REGIME_POLICY_FILE", str(edited))
     after = regime.classify_regime(100.0, None, None, None, None, None, 50.0, 100.0, 1.0, 0.5, timestamp=TS)
     assert after.policy_version.startswith("v2-") and after.policy_version != before.policy_version
     assert (after.regime, after.trend_score) == (before.regime, before.trend_score)   # same thresholds, same result

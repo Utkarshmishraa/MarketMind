@@ -23,8 +23,8 @@ import os
 from datetime import date
 from pathlib import Path
 
-OUTBOX_ENV = "MIA_ARCHIVE_OUTBOX"                 # the same variable backtest.tools.kite_archive writes to
-DEFAULT_OUTBOX = "/var/lib/mia/archive-outbox"
+OUTBOX_ENV = "MM_ARCHIVE_OUTBOX"                 # the same variable backtest.tools.kite_archive writes to
+DEFAULT_OUTBOX = "/var/lib/core/archive-outbox"
 RECEIPT = "mirrored.json"
 RECEIPT_SCHEMA = "mm.archive_mirror.v1"           # written by deploy/docker/Mirror-Archive.ps1
 

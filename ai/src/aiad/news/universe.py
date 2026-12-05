@@ -9,9 +9,9 @@ the NFO list (the same Kite F&O list the ideas service reads); each stock's name
 column (the company name). Curated aliases of STATIC_KEYWORD_MAP ("maruti", "l&t") stay only for a symbol in that
 universe, so a stale symbol drops out by itself; market and asset names (indices, gold, crude) always stay.
 
-The map is written to ``<ai data dir>/news_universe.json`` (or AIAD_NEWS_UNIVERSE_FILE) in the shape
+The map is written to ``<ai data dir>/news_universe.json`` (or AI_NEWS_UNIVERSE_FILE) in the shape
 ``aiad.news.sources`` already reads, refreshed at most once a day by the news job. Without the market-data address
-(AIAD_MARKET_DATA_URL), or when it fails, the last good file stays and with none the static list is used: the AI service
+(AI_MARKET_DATA_URL), or when it fails, the last good file stays and with none the static list is used: the AI service
 never needs core to run.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ from aiad.news import sources
 log = logging.getLogger(__name__)
 
 SCHEMA = "aiad.news.universe.v1"
-URL_ENV = "AIAD_MARKET_DATA_URL"
+URL_ENV = "AI_MARKET_DATA_URL"
 REFRESH_AFTER = timedelta(hours=20)
 # An index underlying of the NFO list is not a company (its news names are the market names below).
 INDEX_UNDERLYINGS = {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}
@@ -109,7 +109,7 @@ def ambiguous_names(nfo_rows: list[dict], nse_rows: list[dict]) -> list[str]:
 
 
 def path() -> Path:
-    override = os.environ.get("AIAD_NEWS_UNIVERSE_FILE", "").strip()
+    override = os.environ.get("AI_NEWS_UNIVERSE_FILE", "").strip()
     if override:
         return Path(override)
     from aiad.storage.db import default_data_dir

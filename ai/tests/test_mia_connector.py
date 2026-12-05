@@ -40,9 +40,9 @@ def test_public_hosts_dns_names_credentials_paths_and_other_schemes_are_refused(
 
 
 def test_the_url_can_come_from_the_environment(monkeypatch):
-    monkeypatch.setenv("AIAD_MIA_URL", "http://10.1.2.3:9000")
+    monkeypatch.setenv("AI_CORE_URL", "http://10.1.2.3:9000")
     assert MiaConnector().base_url == "http://10.1.2.3:9000"
-    monkeypatch.setenv("AIAD_MIA_URL", "http://evil.example")
+    monkeypatch.setenv("AI_CORE_URL", "http://evil.example")
     with pytest.raises(ConnectorError):
         MiaConnector()
 

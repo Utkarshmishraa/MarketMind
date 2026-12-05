@@ -21,8 +21,8 @@ KEYS = {"schema", "generated_at", "runtime", "queue", "requests", "latency", "er
 
 @pytest.fixture
 def svc(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
     db = tmp_path / "svc.sqlite3"
     c = connect(db)
     migrate(c)

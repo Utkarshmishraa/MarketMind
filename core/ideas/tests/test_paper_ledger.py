@@ -114,7 +114,7 @@ def test_t829_cli_writes_the_ledger_next_to_the_trading_database(tmp_path, monke
     s = session(tmp_path)
     result = tmp_path / "result.json"
     monkeypatch.setenv("BATCH_RESULT_FILE", str(result))
-    monkeypatch.delenv("MIA_QUOTE_TAPE_DIR", raising=False)
+    monkeypatch.delenv("MM_QUOTE_TAPE_DIR", raising=False)
     assert pl.main(["--session", DAY.isoformat(), "--db", str(s.database_path)]) == 0
     assert pl.ledger_path(s.database_path).name == "i-paper-ledger.sqlite3" and pl.ledger_path(s.database_path).is_file()
     body = json.loads(result.read_text(encoding="utf-8"))

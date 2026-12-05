@@ -6,7 +6,7 @@ an archive, one Parquet file per dataset, with a manifest of row counts and SHA-
 
 It only READS the live data (the recorders' files, market-data's verified chain archive and the trades account read,
 T-3023) and writes to the archive outbox
-(``MIA_ARCHIVE_OUTBOX``, default /var/lib/mia/archive-outbox):
+(``MM_ARCHIVE_OUTBOX``, default /var/lib/core/archive-outbox):
 
     <outbox>/date=YYYY-MM-DD/<dataset>.parquet | <dataset>.csv.gz    + manifest.json
 
@@ -33,10 +33,10 @@ from pathlib import Path
 from shared.contracts.instrument_dump import INSIGHT_STATE_DIR
 from shared.data_dirs import BACKTEST_DATA_DIR, DOCKER_MIA_ROOT, under   # T-2519: the one list of the data folders
 
-DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or under(DOCKER_MIA_ROOT, BACKTEST_DATA_DIR))
+DATA = Path(os.getenv("MM_BACKTEST_DATA_DIR") or under(DOCKER_MIA_ROOT, BACKTEST_DATA_DIR))
 INSIGHT = INSIGHT_STATE_DIR
-CHAIN_ARCHIVE: Path | None = None   # T-3023: market-data's chain archive folder; None = its one place (MIA_ARCHIVE_DIR)
-OUTBOX = Path(os.getenv("MIA_ARCHIVE_OUTBOX") or "/var/lib/mia/archive-outbox")
+CHAIN_ARCHIVE: Path | None = None   # T-3023: market-data's chain archive folder; None = its one place (MM_ARCHIVE_DIR)
+OUTBOX = Path(os.getenv("MM_ARCHIVE_OUTBOX") or "/var/lib/core/archive-outbox")
 SCHEMA = "kite_archive/1"
 CORE = ("bars_1m", "ticks", "raw_ticks")   # a trading day with none of them is a failed day
 # Batch 2 review (24 Oct): an expiring idea contract that no dataset holds is lost for good (Kite keeps no expired

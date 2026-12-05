@@ -1,5 +1,5 @@
 """T-2668 (owner 6 Nov 2026: "Ollama only on GPU"). Every chat request and the warm load ask Ollama for all layers on
-the GPU (num_gpu from one place, AIAD_NUM_GPU), explicit runtime_options still win, and the model state flags a model
+the GPU (num_gpu from one place, AI_NUM_GPU), explicit runtime_options still win, and the model state flags a model
 that is not all in VRAM in plain words. Fails on the old code: no num_gpu was sent and /api/ps size was not read.
 Mocked HTTP only, no Ollama."""
 import json
@@ -18,7 +18,7 @@ MSG = [{"role": "user", "content": "hi"}]
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for name in ("AIAD_NUM_GPU", "AIAD_NUM_THREAD"):
+    for name in ("AI_NUM_GPU", "AI_NUM_THREAD"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -38,12 +38,12 @@ def test_explicit_runtime_options_win():
 
 @pytest.mark.parametrize(("raw", "expected"), [("12", 12), ("0", 0), ("junk", 999), ("-1", 999), ("", 999)])
 def test_aiad_num_gpu_sets_the_value(monkeypatch, raw, expected):
-    monkeypatch.setenv("AIAD_NUM_GPU", raw)
+    monkeypatch.setenv("AI_NUM_GPU", raw)
     assert _body()["options"]["num_gpu"] == expected
 
 
 def test_auto_leaves_placement_to_ollama(monkeypatch):
-    monkeypatch.setenv("AIAD_NUM_GPU", "auto")
+    monkeypatch.setenv("AI_NUM_GPU", "auto")
     assert "num_gpu" not in _body()["options"]
 
 

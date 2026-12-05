@@ -41,7 +41,7 @@ def test_a_live_quote_is_taped_once_per_kite_timestamp(monkeypatch, tmp_path):
 
 
 def test_off_by_default_and_closed_quotes_are_not_taped(monkeypatch, tmp_path):
-    monkeypatch.delenv("MIA_QUOTE_TAPE_DIR", raising=False)
+    monkeypatch.delenv("MM_QUOTE_TAPE_DIR", raising=False)
     assert not QuoteTape.from_env().enabled
     evening = datetime(2026, 10, 5, 18, 0, tzinfo=IST)
     client, data = app_with_tape(monkeypatch, tmp_path, now=evening, tape_root=tmp_path / "live_sessions")

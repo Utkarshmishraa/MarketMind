@@ -418,7 +418,7 @@ def prune(dest: Path, keep: int, current: str | None = None, now: datetime | Non
 def cache_skips() -> frozenset[str]:
     """T-1558: the refetchable caches (<volume>/<path>) the nightly snapshot leaves out, from the one reading of the
     storage registry (core/data_backup/snapshot.py SKIPPED_FILES). The safety copy runs in a MarketMind image
-    (PYTHONPATH /opt/mia), so that module is importable there; outside an image, add core/ to sys.path."""
+    (PYTHONPATH /opt/core), so that module is importable there; outside an image, add core/ to sys.path."""
     from data_backup.snapshot import SKIPPED_FILES
     return frozenset(SKIPPED_FILES)
 

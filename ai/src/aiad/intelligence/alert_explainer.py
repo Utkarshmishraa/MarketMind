@@ -24,7 +24,7 @@ from typing import Any, Callable
 from aiad.intelligence import explainer_check, round3_data, text
 from aiad.intelligence.safety import forbidden_content
 
-MODEL_ENV = "AIAD_EXPLAINER_MODEL"
+MODEL_ENV = "AI_EXPLAINER_MODEL"
 DEFAULT_TAG = "qwen3-8b-explainer-r3:q8_0"
 # The frozen artifact the tag is made from (local-data/models, overnight 15-16 Nov final_report.md): step-50 of Track A.
 ARTIFACT = {"round": "round-3-explainer", "track": "A", "step": 50, "quant": "Q8_0",

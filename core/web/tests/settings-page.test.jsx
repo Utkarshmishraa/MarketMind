@@ -57,7 +57,7 @@ const STATUS_EXPIRED = { connected: false, hasApiKey: true, hasAccessToken: true
 const LIVE = servedItem('kite');
 const EXPIRED = servedItem('kite', { state: 'expired', level: 'act', words: 'Kite login needed: the token has expired' });
 const DEV = servedItem('kite', { state: 'dev', machine: 'dev', words: 'Dev PC: no Kite login, by design' });
-const CONFIG = { lan: false, machine: { role: 'live', source: 'MARKETMIND_ROLE (environment)' }, kiteRedirect: { url: 'http://localhost:3000/kite-callback', key: 'MIA_KITE_REDIRECT_URL', source: 'MIA_KITE_REDIRECT_URL (environment)' }, schedule: null, calendar: null };
+const CONFIG = { lan: false, machine: { role: 'live', source: 'MARKETMIND_ROLE (environment)' }, kiteRedirect: { url: 'http://localhost:3000/kite-callback', key: 'MARKETMIND_KITE_REDIRECT_URL', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)' }, schedule: null, calendar: null };
 // 8 Oct 2026 (a Thursday) at given IST times
 const ist = (hhmm) => Date.parse(`2026-10-08T${hhmm}:00+05:30`);
 
@@ -200,21 +200,21 @@ describe('T-397 must-fix 3 and 4: Kite expiry, mid-day loss, redirect URL from c
     expect(probeCause({ name: 'profile', ok: false, httpStatus: 403, message: 'Incorrect `api_key` or `access_token`.' })).toMatch(/log in again/);
   });
   it('the redirect URL is read from configuration (env first, then mia.conf); not set is NOT CONFIGURED', () => {
-    expect(kiteRedirect({ env: { MIA_KITE_REDIRECT_URL: 'http://localhost:3000/kite-callback' } })).toMatchObject({ url: 'http://localhost:3000/kite-callback', source: 'MIA_KITE_REDIRECT_URL (environment)' });
-    expect(kiteRedirect({ env: {}, miaConf: 'MIA_ROLE=live\nMIA_KITE_REDIRECT_URL="http://127.0.0.1:3000/kite-callback"\n' }).url).toBe('http://127.0.0.1:3000/kite-callback');
+    expect(kiteRedirect({ env: { MARKETMIND_KITE_REDIRECT_URL: 'http://localhost:3000/kite-callback' } })).toMatchObject({ url: 'http://localhost:3000/kite-callback', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)' });
+    expect(kiteRedirect({ env: {}, miaConf: 'MARKETMIND_ROLE=live\nMIA_KITE_REDIRECT_URL="http://127.0.0.1:3000/kite-callback"\n' }).url).toBe('http://127.0.0.1:3000/kite-callback');
     expect(kiteRedirect({ env: {}, miaConf: '' })).toMatchObject({ url: null, source: 'not set' });
-    expect(kiteRedirect({ env: { MIA_KITE_REDIRECT_URL: 'javascript:alert(1)' } }).url).toBeNull();
+    expect(kiteRedirect({ env: { MARKETMIND_KITE_REDIRECT_URL: 'javascript:alert(1)' } }).url).toBeNull();
     expect(validRedirect('http://localhost:3000/settings')).toBeNull();
     expect(validRedirect('http://u:p@localhost:3000/kite-callback')).toBeNull();
-    const html = renderToStaticMarkup(<RedirectUrl redirect={{ url: null, key: 'MIA_KITE_REDIRECT_URL', source: 'not set' }} />);
+    const html = renderToStaticMarkup(<RedirectUrl redirect={{ url: null, key: 'MARKETMIND_KITE_REDIRECT_URL', source: 'not set' }} />);
     expect(html).toContain('NOT CONFIGURED');
     expect(html).not.toContain('localhost:3000');
     expect(renderToStaticMarkup(<RedirectUrl redirect={CONFIG.kiteRedirect} />)).toContain('>Copy<');
   });
   it('uses the callback value explicitly passed from the live server process', () => {
     expect(runtimeKiteRedirect({ redirectUrl: 'http://localhost:3000/kite-callback' }))
-      .toMatchObject({ url: 'http://localhost:3000/kite-callback', source: 'MIA_KITE_REDIRECT_URL (environment)' });
-    expect(read('components/settings/server-config.js')).toMatch(/redirectUrl = process\.env\.MIA_KITE_REDIRECT_URL/);
+      .toMatchObject({ url: 'http://localhost:3000/kite-callback', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)' });
+    expect(read('components/settings/server-config.js')).toMatch(/redirectUrl = process\.env\.MARKETMIND_KITE_REDIRECT_URL/);
   });
 });
 

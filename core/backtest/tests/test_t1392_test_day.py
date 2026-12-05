@@ -32,8 +32,8 @@ def ist(day: str, hhmm: str) -> datetime:
 @pytest.fixture()
 def open_air(monkeypatch):
     """The freeze anchors of ops.conf, and no freeze unless a test moves the clock into it."""
-    monkeypatch.setenv("MIA_FREEZE_START", ANCHORS[0])
-    monkeypatch.setenv("MIA_FREEZE_END", ANCHORS[1])
+    monkeypatch.setenv("MM_FREEZE_START", ANCHORS[0])
+    monkeypatch.setenv("MM_FREEZE_END", ANCHORS[1])
 
 
 @pytest.fixture()
@@ -104,8 +104,8 @@ def test_submit_without_a_spool_is_unconfigured(monkeypatch, open_air):
 
 def test_work_runs_the_day_then_its_report_in_the_run_folder(spool, monkeypatch):
     req, runs = spool
-    monkeypatch.setenv("ORCHESTRATOR_DB_PATH", "/var/lib/mia/orchestrator/orchestrator.sqlite3")
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", "/opt/mia/replay_lab/data")
+    monkeypatch.setenv("ORCHESTRATOR_DB_PATH", "/var/lib/core/orchestrator/orchestrator.sqlite3")
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", "/opt/core/replay_lab/data")
     run = day_runs.submit(DAY, ist(DAY, "18:00"))
     calls = []
     done = day_runs.work(ist(DAY, "18:01"), runner=lambda cmd, timeout: calls.append((cmd, timeout)))

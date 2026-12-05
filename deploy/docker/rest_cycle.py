@@ -132,12 +132,12 @@ def state_path(compose: Path = COMPOSE) -> str:
 
 
 def compacted_marker_path(day: str, compose: Path = COMPOSE) -> str:
-    """T-2344: the collector's end-of-day mark inside the jobs container: <MIA_SIGNAL_DATA_DIR>/spool/<day>/.compacted
+    """T-2344: the collector's end-of-day mark inside the jobs container: <MM_SIGNAL_DATA_DIR>/spool/<day>/.compacted
     (the jobs service mounts the collector's data volume at the same path; collector.service end_session writes it
     once the day's tick tape is compacted and verified)."""
-    found = re.search(r"^\s+MIA_SIGNAL_DATA_DIR:\s*(\S+)", compose.read_text(encoding="utf-8"), re.M)
+    found = re.search(r"^\s+MM_SIGNAL_DATA_DIR:\s*(\S+)", compose.read_text(encoding="utf-8"), re.M)
     if not found:
-        raise ValueError("compose.yaml sets no MIA_SIGNAL_DATA_DIR for the jobs service")
+        raise ValueError("compose.yaml sets no MM_SIGNAL_DATA_DIR for the jobs service")
     return f"{found.group(1).rstrip('/')}/{SPOOL_DIR}/{day}/{COMPACTED_MARKER}"
 
 

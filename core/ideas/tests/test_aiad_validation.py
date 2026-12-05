@@ -103,16 +103,16 @@ def test_failures_are_visible_not_swallowed(repo, handler, status, code):
 
 
 def test_submit_is_off_without_token_and_skips_no_trade(repo, monkeypatch):
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
     assert av.submit(repo, _decision()) is None
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     assert av.submit(repo, _decision(kind="NO_TRADE")) is None
     monkeypatch.setenv("AIAD_VALIDATION", "off")   # T-2122: deleted, so it no longer turns validation off
     assert av.settings()["enabled"] is True
 
 
 def test_submit_never_raises_and_rate_limits(repo, monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     def down(*_a, **_k):  # ai down
         raise httpx.ConnectError("connection refused")
     monkeypatch.setattr(av, "_call", down)
@@ -130,7 +130,7 @@ def test_t1160_full_queue_drops_the_oldest_records_it_and_never_blocks(repo, mon
     a newer validation drops the OLDEST queued one (RESOURCE_EXHAUSTED row, counted); submit returns at once."""
     import threading
     import time
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     release, busy = threading.Event(), threading.Event()
 
     def slow(*_a, **_k):                 # ai hangs on the first call
@@ -204,7 +204,7 @@ def test_single_source_ideas_can_be_supported_but_stale_ones_cannot():
 
 
 def test_only_triggered_live_ideas_are_sent(repo, monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     monkeypatch.setattr(av, "_call", lambda *a, **k: {"status": "ok", "model_path": [{"model_id": "qwen3:14b"}],
                                                        "data_quality": {"level": "DEGRADED", "reasons": ["fewer than two independent live sources"]},
                                                        "result": {"contradictions": [], "missing_information": []}})
@@ -264,8 +264,8 @@ def test_t795_the_client_token_can_come_from_a_mounted_file(tmp_path, monkeypatc
     from ideas import aiad_text
     secret = tmp_path / "token"
     secret.write_text("aiad_example_token\n", encoding="utf-8")
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN_FILE", str(secret))
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
+    monkeypatch.setenv("AI_CLIENT_TOKEN_FILE", str(secret))
     assert aiad_text._cfg()[1] == "aiad_example_token"
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN_FILE", str(tmp_path / "missing"))
+    monkeypatch.setenv("AI_CLIENT_TOKEN_FILE", str(tmp_path / "missing"))
     assert aiad_text._cfg()[1] == ""                       # unreadable = not configured (fails closed: AiadUnavailable)

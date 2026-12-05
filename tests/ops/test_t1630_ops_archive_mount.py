@@ -1,5 +1,5 @@
 """T-1630 compose contract: the Operations archive (core/config/logging.yaml archive.root, the one source) is a writable
-path inside a data volume that ideas owns and mounts read-write. Before, archive.root was /var/lib/mia/archive: not
+path inside a data volume that ideas owns and mounts read-write. Before, archive.root was /var/lib/core/archive: not
 mounted, on the read-only container file system, so the hourly prune could write no archive and deleted nothing."""
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def test_archive_root_is_on_a_writable_decisions_owned_data_volume():
 def test_archive_root_has_one_source_no_compose_override():
     for name, service in COMPOSE["services"].items():
         env = service.get("environment") or {}
-        assert "MIA_ARCHIVE_ROOT" not in env, f"{name} overrides archive.root; logging.yaml is the one source"
+        assert "MM_ARCHIVE_ROOT" not in env, f"{name} overrides archive.root; logging.yaml is the one source"
 
 
 def test_system_storage_lists_the_archive_at_that_path_with_its_last_prune():

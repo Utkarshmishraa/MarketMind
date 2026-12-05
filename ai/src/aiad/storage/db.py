@@ -194,7 +194,7 @@ MIGRATIONS: list[tuple[int, str]] = [
 
 
 def default_data_dir() -> Path:
-    override = os.environ.get("AIAD_DATA_DIR")
+    override = os.environ.get("AI_DATA_DIR")
     if override:
         return Path(override)
     base = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_DATA_HOME")

@@ -2,7 +2,7 @@
 (ideas/alerts/service.py is its writer; no second alert system).
 
 When a READY alert is sent (alert_sent_messages), this records what the AI service's news store knew AT THAT MOMENT
-(GET {AIAD_URL}/v1/news/context?at=<sent_at>: a known-before-T read, aiad.news.context) and one context label:
+(GET {AI_URL}/v1/news/context?at=<sent_at>: a known-before-T read, aiad.news.context) and one context label:
 SUPPORTING_CATALYST / CONFLICTING_CATALYST (an event whose effect on the alert's instrument is known, against the alert's
 side), UNVERIFIED_BREAKING_NEWS (reported, not official), RELATED_NEWS (linked, effect unknown), NO_RELEVANT_NEWS (store
 fresh, nothing linked), NEWS_STALE (store not fresh), NEWS_UNAVAILABLE (ai down, timed out or the store never ran).
@@ -78,7 +78,7 @@ async def _get(params: dict) -> dict | None:
     token = client_token()
     if not token:
         return None
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     async with service_client(FETCH_TIMEOUT_S) as client:
         r = await client.get(f"{base}/v1/news/context", params=params, headers={"Authorization": f"Bearer {token}"})
     return r.json() if r.status_code == 200 else None

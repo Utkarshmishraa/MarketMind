@@ -102,10 +102,10 @@ const post = (path, who) => {
 };
 
 describe('the front door keeps the owner trades private', () => {
-  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; vi.unstubAllGlobals(); });
+  afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; vi.unstubAllGlobals(); });
 
   it('refuses every personal read for a tester and a viewer, with the plain reason', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [TESTER, VIEWER]) {
       for (const path of REFUSED) {
         const response = await middleware(request(path, who));
@@ -116,7 +116,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('T-3383: refuses every trade idea, AI trade note and sizing read for a tester and a viewer', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [TESTER, VIEWER]) {
       for (const path of OWNER_ONLY) {
         const response = await middleware(request(path, who));
@@ -128,7 +128,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('T-3383: refuses a viewer\'s AI ask at both addresses (it was a view-only write before)', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of OWNER_ONLY_ASKS) {
       const response = await middleware(post(path, VIEWER));
       expect(response.status, path).toBe(403);
@@ -138,7 +138,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('leaves the owner (listed login and this PC) unchanged', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [{ login: OWNER }, { host: '127.0.0.1:4000' }]) {
       for (const path of [...REFUSED, ...OWNER_ONLY]) {
         const response = await middleware(request(path, who));
@@ -150,7 +150,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('T-2498: refuses any spelling of a private read (percent-encoded, repeated or trailing slashes)', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     const ENCODED = [
       '/api/ideas/%70ersonal/summary',
       '/api/ideas/personal%2Fsummary',
@@ -181,7 +181,7 @@ describe('the front door keeps the owner trades private', () => {
   });
 
   it('passes the ops and market data reads a tester page needs', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/ideas/list/status', '/api/ideas/list/stock-profiles', '/api/ideas/list/why-quiet',
       '/api/ideas/backtest/view/families', '/api/ideas/operations/board', '/api/ideas/market/indices',
       '/api/broker/zerodha/chart/view', '/api/broker/zerodha/prices/stream', '/api/broker/news', '/api/market-data/status']) {

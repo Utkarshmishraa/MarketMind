@@ -870,7 +870,7 @@ def _load_tape(files: tuple[str, ...]):
 
 
 def session_tape(session: date, roots=_UNSET) -> tuple[object | None, dict]:
-    """T-859: the recorded quote tape of ``session`` (quote_tape files under MIA_QUOTE_TAPE_DIR, ``<root>/<YYYY-MM-DD>/``,
+    """T-859: the recorded quote tape of ``session`` (quote_tape files under MM_QUOTE_TAPE_DIR, ``<root>/<YYYY-MM-DD>/``,
     or the given roots), read only, or (None, why). T-1602: a reader with no tape folder configured says so (23 Oct the
     jobs container lacked it and the reason read like a missing tape). T-1194: one cached reader per file set that reads only the
     lines appended since its last read (a live tape grows); it holds an index, not the quotes."""

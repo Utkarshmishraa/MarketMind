@@ -77,11 +77,11 @@ def append_numbered(path: Path, row: dict) -> None:
 
 
 def ledger_path(root: Path | None = None) -> Path:
-    """The runtime ledger: ``root`` (default MIA_BACKTEST_DATA_DIR, else core/replay_lab/data) / its validation.yaml
+    """The runtime ledger: ``root`` (default MM_BACKTEST_DATA_DIR, else core/replay_lab/data) / its validation.yaml
     path."""
     from backtest.splits import load_validation
     if root is None:
-        env = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+        env = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
         root = Path(env) if env else BACKTEST_DATA_DIR
     rel = (load_validation().get("backtest_gate") or {}).get("trial_ledger", "backtest/trials.jsonl")
     return Path(root) / rel
@@ -159,9 +159,9 @@ def record_lane_run(path: Path, row: dict) -> dict:
 
 
 def default_sources() -> dict[str, Path | None]:
-    """Where the runtime parts live on this machine: the setups' tries file (backtest.setup_runs, MIA_SETUP_TEST_RUNS_DIR) and the lane
-    challenger's nights (MIA_SCORECARD_DIR/challengers); None when this machine has no such folder."""
-    runs, scorecards = os.getenv("MIA_SETUP_TEST_RUNS_DIR", "").strip(), os.getenv("MIA_SCORECARD_DIR", "").strip()
+    """Where the runtime parts live on this machine: the setups' tries file (backtest.setup_runs, MM_SETUP_TEST_RUNS_DIR) and the lane
+    challenger's nights (MM_SCORECARD_DIR/challengers); None when this machine has no such folder."""
+    runs, scorecards = os.getenv("MM_SETUP_TEST_RUNS_DIR", "").strip(), os.getenv("MM_SCORECARD_DIR", "").strip()
     return {"setup_tries": Path(runs) / "tries.jsonl" if runs else None,
             "challengers": Path(scorecards) / "challengers" if scorecards else None}
 

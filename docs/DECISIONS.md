@@ -187,12 +187,12 @@ The owner approved items 1-4 of the flags trim audit (`543472879:docs/reviews/20
 Tracker's option ALERT branch; every screen says the true fact instead: "Decision support only: MarketMind never places
 orders." (2) The old NIFTY risk engine's house rules: the 15-minute OPENING block (no NSE rule; the session is ACTIVE from
 the continuous open), the null opening no-trade window and the stock-options block. (3) The owner's own-rules feature
-(T-643: `user_rules.yaml`, `signal_engine/user_rules/`, `MIA_USER_RULES_OVERRIDE`); the research stays in
+(T-643: `user_rules.yaml`, `signal_engine/user_rules/`, `MM_USER_RULES_OVERRIDE`); the research stays in
 `docs/research/2026-10-t634-*`. (4) Blocks and switches nothing used: `risk.yaml option_quality.nifty_weekly`,
 `signal_engine.yaml candidate_filters` (all off since T-303) and the live `reconcile` sample (`live_enabled`, never on),
 and the never-set kill switches `PERSONAL_TRADES_ENABLED`, `PERSONAL_PLAN_EXIT_ALERTS`, `INSIGHT_RECORD`,
 `ORDER_HISTORY_ENABLED`, `PERSONAL_LIVE_TICKS`, `ENABLE_TRACKER_LOGIN_SYNC`, `IDEAS_BAR_CACHE_PERSIST`, `AIAD_VALIDATION`
-(the ai token is the one switch) and `AIAD_LOCAL_SHADOW` (the finished local-vs-cloud experiment). The safe-defaults
+(the ai token is the one switch) and `AI_LOCAL_SHADOW` (the finished local-vs-cloud experiment). The safe-defaults
 rule in CLAUDE.md now names the real rails. Items 5-6 of the audit (one family status; calibrated thresholds) wait for
 a replay proof.
 

@@ -467,7 +467,7 @@ def build_symbol(symbol: str, root_name: str, group: int, ctx, cache, windows: d
 
 def load_context(data: Path | None):
     if data:
-        os.environ["MIA_BACKTEST_DATA_DIR"] = str(data / "replay-data" / "data")
+        os.environ["MM_BACKTEST_DATA_DIR"] = str(data / "replay-data" / "data")
     from backtest.core import data_root, engine, load_config
     from backtest.core.data import Cache
     config = load_config()

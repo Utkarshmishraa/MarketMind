@@ -48,11 +48,11 @@ def old_layout(tmp_path, monkeypatch):
     config = tmp_path / "market_events.yaml"
     config.write_text(f"data_dir: {events.as_posix()}\n", encoding="utf-8")
     monkeypatch.setenv("MARKET_EVENTS_CONFIG", str(config))
-    env = {"ORCHESTRATOR_DB_PATH": str(db), "INSIGHT_DATA_CACHE": str(insight), "MIA_JOBS_STATE_DIR": str(jobs),
-           "MIA_PAPER_LEDGER_DB": str(jobs / "orchestrator-paper-ledger.sqlite3"),
+    env = {"ORCHESTRATOR_DB_PATH": str(db), "INSIGHT_DATA_CACHE": str(insight), "MM_JOBS_STATE_DIR": str(jobs),
+           "MM_PAPER_LEDGER_DB": str(jobs / "orchestrator-paper-ledger.sqlite3"),
            "BATCH_SCHEDULER_STATE": str(jobs / "batch_scheduler" / "state.json"),
-           "MARKET_EVENTS_DIR": str(jobs / "market_events"), "MIA_BUDGET_REPORT_DIR": str(jobs / "budget_reports"),
-           "MIA_ARCHIVE_DIR": str(jobs / "archive")}
+           "MARKET_EVENTS_DIR": str(jobs / "market_events"), "MM_BUDGET_REPORT_DIR": str(jobs / "budget_reports"),
+           "MM_ARCHIVE_DIR": str(jobs / "archive")}
     return {"env": env, "orch": orch, "insight": insight, "events": events, "jobs": jobs, "root": tmp_path}
 
 
@@ -128,8 +128,8 @@ def test_the_ledger_copy_includes_rows_still_in_the_wal(old_layout):
 
 def test_nothing_to_move_without_the_new_places(tmp_path):
     assert store_move.run({})["state"] == "not_configured"
-    env = {"MIA_JOBS_STATE_DIR": str(tmp_path / "jobs"), "ORCHESTRATOR_DB_PATH": str(tmp_path / "o" / "orchestrator.sqlite3"),
-           "MIA_PAPER_LEDGER_DB": str(tmp_path / "jobs" / "l.sqlite3")}
+    env = {"MM_JOBS_STATE_DIR": str(tmp_path / "jobs"), "ORCHESTRATOR_DB_PATH": str(tmp_path / "o" / "orchestrator.sqlite3"),
+           "MM_PAPER_LEDGER_DB": str(tmp_path / "jobs" / "l.sqlite3")}
     body = store_move.run(env)
     assert body["state"] == "done" and body["moves"]["paper-ledger"]["status"] == "no_source"   # a fresh stack
 
@@ -166,9 +166,9 @@ def test_the_readers_find_the_moved_files_by_the_same_variables(tmp_path, monkey
     live = tmp_path / "orchestrator.sqlite3"
     moved = tmp_path / "jobs" / "orchestrator-paper-ledger.sqlite3"
     monkeypatch.setenv("ORCHESTRATOR_DB_PATH", str(live))
-    monkeypatch.delenv("MIA_PAPER_LEDGER_DB", raising=False)
+    monkeypatch.delenv("MM_PAPER_LEDGER_DB", raising=False)
     assert ledger_path(live) == tmp_path / "orchestrator-paper-ledger.sqlite3"       # not set: next to it, as before
-    monkeypatch.setenv("MIA_PAPER_LEDGER_DB", str(moved))
+    monkeypatch.setenv("MM_PAPER_LEDGER_DB", str(moved))
     assert ledger_path(live) == moved == day_snapshot.ledger_path(live)                # the live store: the jobs volume
     copy = tmp_path / "run" / "copy.sqlite3"
     assert ledger_path(copy) == tmp_path / "run" / "copy-paper-ledger.sqlite3"         # a copy keeps its own side file
@@ -187,7 +187,7 @@ def test_the_budget_report_writes_into_the_jobs_volume(tmp_path, monkeypatch):
     sqlite3.connect(db).close()
     observability_store(db).initialize()
     monkeypatch.setenv("ORCHESTRATOR_DB_PATH", str(db))
-    monkeypatch.setenv("MIA_BUDGET_REPORT_DIR", str(tmp_path / "jobs" / "budget_reports"))
+    monkeypatch.setenv("MM_BUDGET_REPORT_DIR", str(tmp_path / "jobs" / "budget_reports"))
     assert budget_report.main(["--session", "2026-10-23"]) == 0
     assert (tmp_path / "jobs" / "budget_reports" / "budget-2026-10-23.json").is_file()
     assert not (db.parent / "budget_reports").exists()

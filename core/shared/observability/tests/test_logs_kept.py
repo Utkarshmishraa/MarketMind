@@ -22,8 +22,8 @@ SECRET = 'access_token=sEcReT-zz9-abc'
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
     monkeypatch.setenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:9/never')
-    monkeypatch.delenv('MIA_LOG_CONFIG', raising=False)
-    monkeypatch.delenv('MIA_RETENTION_INCIDENT_FILES_DAYS', raising=False)
+    monkeypatch.delenv('MM_LOG_CONFIG', raising=False)
+    monkeypatch.delenv('MM_RETENTION_INCIDENT_FILES_DAYS', raising=False)
     settings.reload()
     handlers = list(logging.getLogger().handlers)
     yield

@@ -86,7 +86,7 @@ def _tree(tmp_path, test_body: str = "def test_g():\n    pass\n"):
 
 def _env(tmp_path, **extra) -> dict:
     # owner, 11 Nov 2026: `guards.sh --tar` now takes a heavy-run slot; these runs stay off the machine-wide slots
-    return {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
+    return {**os.environ, "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
             "MM_DEV_MEMORY_GUARD": "0", **extra}
 
 

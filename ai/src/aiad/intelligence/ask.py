@@ -15,7 +15,7 @@ one code-written line naming them. A question about a contract gets the contract
 paths the owner weighs as known facts and risks, choosing neither (trade_desk.ASK_CONTRACT_RULES).
 
 The conversation is kept in ai's own database (``ask_messages``, append-only, deleted after the retention window,
-T-2502: AIAD_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
+T-2502: AI_ASK_MESSAGES_DAYS, 30 by default), never in the browser: a few earlier
 turns are sent with a follow-up so "and its news?" knows the subject.
 """
 from __future__ import annotations

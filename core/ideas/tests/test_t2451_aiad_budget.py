@@ -21,7 +21,7 @@ OK = {"job_id": "j1", "status": "done", "result": {"status": "ok", "result": {"t
 
 def _wire(monkeypatch, respond):
     seen: dict = {"requests": [], "deadlines": []}
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-token")
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["requests"].append(request)

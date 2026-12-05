@@ -19,9 +19,9 @@ import yaml
 import shared.session
 import shared.data_dirs   # T-2519: the one list of the data folders
 
-CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
-DATA_DIR_ENV = "MIA_SIGNAL_DATA_DIR"
-DISABLE_ENV = "MIA_SIGNAL_ENGINE"
+CONFIG_ENV = "MM_SIGNAL_ENGINE_CONFIG"
+DATA_DIR_ENV = "MM_SIGNAL_DATA_DIR"
+DISABLE_ENV = "MM_SIGNAL_ENGINE"
 MIA_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = MIA_ROOT / "config" / "signal_engine.yaml"
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")

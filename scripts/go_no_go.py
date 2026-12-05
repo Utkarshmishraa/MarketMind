@@ -17,7 +17,7 @@ restarts, starts or changes anything. Fail closed: a source that does not answer
 FAIL, never a guessed PASS. Exit 0 = GO (or not a trading day), 1 = NO-GO, 2 = not armed (not the live machine).
 
 The result goes to local-data/docker/orchestrator-state/morning-check/ as go-no-go-<IST stamp>.md (the format the
-Desk's pre-market plan reads: the ideas service sees the folder as /var/lib/mia/orchestrator/morning-check, so a
+Desk's pre-market plan reads: the ideas service sees the folder as /var/lib/core/orchestrator/morning-check, so a
 NO-GO shows as a BLOCK row on the Desk checklist) plus go-no-go-latest.json. Thresholds come from deploy/ops.conf.
 """
 from __future__ import annotations

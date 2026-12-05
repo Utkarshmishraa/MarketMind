@@ -151,7 +151,7 @@ def test_sigterm_with_an_open_event_stream_stops_promptly(tmp_path):
     script.write_text(_SERVER)
     port = _free_port()
     env = {**os.environ, "PYTHONPATH": str(MIA_ROOT), "IDEAS_WORKER_ENABLED": "false",
-           "CONTRACT_FACTS_WORKER_ENABLED": "false", "APPROVAL_INBOX_URL": "", "AIAD_CLIENT_TOKEN": "",
+           "CONTRACT_FACTS_WORKER_ENABLED": "false", "APPROVAL_INBOX_URL": "", "AI_CLIENT_TOKEN": "",
            "MARKET_TELEMETRY_URL": f"http://127.0.0.1:{port}/api/ideas/operations/events"}
     proc = subprocess.Popen([sys.executable, str(script), str(tmp_path / "orchestrator.sqlite3"), str(port)],
                             cwd=MIA_ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

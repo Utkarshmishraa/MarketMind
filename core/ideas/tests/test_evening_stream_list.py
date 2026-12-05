@@ -70,7 +70,7 @@ class _Store:
 def job(tmp_path, monkeypatch):
     db = tmp_path / "t.sqlite3"
     db.write_bytes(b"")
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setattr(tw, "fno_names", lambda: {"FNO1", "FNO2"})
     monkeypatch.setattr("ideas.paper_ledger.report_job", lambda *a, **k: None)
     monkeypatch.setattr(esl.clk, "now", lambda: NOW)

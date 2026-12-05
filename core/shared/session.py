@@ -72,7 +72,7 @@ class SystemClock:
 
 SYSTEM_CLOCK = SystemClock()
 SEGMENTS = ("CM_CAS", "CM_NONCAS", "FO", "INDEX")
-SCHEDULE_ENV = "MIA_SESSION_SCHEDULE_FILE"
+SCHEDULE_ENV = "MM_SESSION_SCHEDULE_FILE"
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "config" / "session_schedule.yaml"
 
 OPEN, HOLIDAY, WEEKEND, UNVERIFIED = "OPEN", "HOLIDAY", "WEEKEND", "UNVERIFIED"
@@ -1360,7 +1360,7 @@ def day_close_reread_due(now: datetime, schedule: Schedule | None = None) -> dat
 # T-1392: THE hold rule (G9, owner 24 Oct 2026), moved here from scripts/mm_policy.py day_window so the in-app heavy
 # jobs (the Test-a-day runner, its jobs-spool worker) ask the same rule as the gate and deploy tools.
 FREEZE_FAIL_SAFE = ("00:00", "23:59")   # hold the whole day (hold more, never less)
-FREEZE_ENV = ("MIA_FREEZE_START", "MIA_FREEZE_END")   # deploy/ops.conf FREEZE_START / FREEZE_END, passed by the deploy
+FREEZE_ENV = ("MM_FREEZE_START", "MM_FREEZE_END")   # deploy/ops.conf FREEZE_START / FREEZE_END, passed by the deploy
 _HHMM_TEXT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -1414,7 +1414,7 @@ def hold_window(day: date, start: Any, end: Any, schedule: Schedule) -> dict:
 
 
 def freeze_anchors(env: dict | None = None) -> tuple[str | None, str | None]:
-    """The change-freeze window ends: MIA_FREEZE_START / MIA_FREEZE_END (the deploy passes deploy/ops.conf FREEZE_START
+    """The change-freeze window ends: MM_FREEZE_START / MM_FREEZE_END (the deploy passes deploy/ops.conf FREEZE_START
     / FREEZE_END to the containers, which hold no ops.conf), else ops.conf itself through its one parser
     (scripts/mm_policy.py load_conf) when this checkout has it. (None, None) = unknown: the whole day is held."""
     env = os.environ if env is None else env

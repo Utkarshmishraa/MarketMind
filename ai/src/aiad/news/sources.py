@@ -147,7 +147,7 @@ _cache: dict[str, tuple] = {}
 
 
 def _universe() -> tuple[list[tuple[str, str]], list[str], list[str]]:
-    """The keyword map, India queries and the names traded companies share (T-3611): the traded-universe file (T-2775, aiad.news.universe: AIAD_NEWS_UNIVERSE_FILE,
+    """The keyword map, India queries and the names traded companies share (T-3611): the traded-universe file (T-2775, aiad.news.universe: AI_NEWS_UNIVERSE_FILE,
     else <ai data dir>/news_universe.json) when present and valid, else the static lists. Re-read only when the file
     changes (every news read re-checks its tags)."""
     from aiad.news import universe

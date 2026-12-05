@@ -176,7 +176,7 @@ F.research = {tab: 'research-rules', run: RUN, parts: {}, rebuilding: [], resear
   minutes: 2.1, tries_counted: 2123, tier_basis: 'tiers', fired: [], market_cells: [], rules: [{name: 'FLAG_POLE', title: 'Bull and bear flag, day candles', state: 'OK',
     registered: '2026-11-08', tiers: {bull: {tier: 'NO EDGE', primary: {n: 465, mean: -0.154, t: -1.38}, forward: {n: 0}, neighbours_positive: '0/2', reasons: ['not mean>0']}}}]}};
 
-const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4000/kite-callback', source: 'MIA_KITE_REDIRECT_URL (environment)'}};
+const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4000/kite-callback', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)'}};
 
 /** The views, each as the System / Backtest route draws it (T-3273: the rebuilt Backtest tabs and its Details drawer). */
 const VIEWS = {

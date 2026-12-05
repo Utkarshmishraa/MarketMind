@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVER_KITE_DIR = "/var/lib/mia/server-kite"   # compose.yaml broker: the D: bind (T-946), read-write in the broker only
+SERVER_KITE_DIR = "/var/lib/core/server-kite"   # compose.yaml broker: the D: bind (T-946), read-write in the broker only
 
 
 def other_accounts(path: Path | None = None) -> list[str]:

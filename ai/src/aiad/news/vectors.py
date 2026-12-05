@@ -15,7 +15,7 @@ simply nothing to do. Reads never call the model: a story's own stored vector is
 It never pushes Qwen off the GPU (measured 6 Nov: this PC's Ollama runs OLLAMA_MAX_LOADED_MODELS=1, so one embedding
 request evicted Qwen and the next Ask's first word went from 0.03 s to 3.6-4.2 s). `embed_pending` therefore asks
 /api/ps before every request and waits while another model is resident and in use (`other_model_resident`), unless the
-machine allows two models and says so with AIAD_NEWS_EMBED_BESIDE_MODEL=1 (measured with two allowed: no eviction, 510 MiB
+machine allows two models and says so with AI_NEWS_EMBED_BESIDE_MODEL=1 (measured with two allowed: no eviction, 510 MiB
 more GPU memory, Ask 1.3 s -> 2.2 s only while a request runs). `after_close=True` is the one exception: the after-close
 chain, when Qwen has done its day's work.
 """
@@ -58,13 +58,13 @@ class EmbedUnavailable(Exception):
 
 
 def model_name() -> str:
-    """AIAD_NEWS_EMBED_MODEL, default the owner's choice; empty switches meaning search off (keyword search stays)."""
-    return os.environ.get("AIAD_NEWS_EMBED_MODEL", "nomic-embed-text").strip()
+    """AI_NEWS_EMBED_MODEL, default the owner's choice; empty switches meaning search off (keyword search stays)."""
+    return os.environ.get("AI_NEWS_EMBED_MODEL", "nomic-embed-text").strip()
 
 
 def beside_allowed() -> bool:
-    """This machine's Ollama may hold two models (OLLAMA_MAX_LOADED_MODELS=2), and AIAD_NEWS_EMBED_BESIDE_MODEL says so."""
-    return os.environ.get("AIAD_NEWS_EMBED_BESIDE_MODEL", "").strip() == "1"
+    """This machine's Ollama may hold two models (OLLAMA_MAX_LOADED_MODELS=2), and AI_NEWS_EMBED_BESIDE_MODEL says so."""
+    return os.environ.get("AI_NEWS_EMBED_BESIDE_MODEL", "").strip() == "1"
 
 
 def document_text(story: dict) -> str:

@@ -104,16 +104,16 @@ def _production_ranker(docs: list[dict[str, Any]]):
     from aiad.knowledge import store
 
     tmp = tempfile.mkdtemp(prefix="aiad-eval-")
-    previous = os.environ.get("AIAD_KNOWLEDGE_DB")
+    previous = os.environ.get("AI_KNOWLEDGE_DB")
 
     def cleanup() -> None:
         if previous is None:
-            os.environ.pop("AIAD_KNOWLEDGE_DB", None)
+            os.environ.pop("AI_KNOWLEDGE_DB", None)
         else:
-            os.environ["AIAD_KNOWLEDGE_DB"] = previous
+            os.environ["AI_KNOWLEDGE_DB"] = previous
         shutil.rmtree(tmp, ignore_errors=True)
 
-    os.environ["AIAD_KNOWLEDGE_DB"] = str(Path(tmp) / "eval.sqlite3")
+    os.environ["AI_KNOWLEDGE_DB"] = str(Path(tmp) / "eval.sqlite3")
     try:
         for d in docs:
             store.ingest_document(source_type="evaluation", source_key=d["key"], title=d["title"], body=d["body"],

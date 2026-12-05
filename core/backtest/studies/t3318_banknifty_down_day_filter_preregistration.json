@@ -18,7 +18,7 @@
     "side": "short only (breakdown)"
   },
   "costs": "the measured half-spread per side and one futures round trip with the dated statutory charges (backtest.research_rules costs 'futures', as the live row's nightly library figure), in R on the trade's own ATR stop; the same cost on every comparison line",
-  "data": "stored NIFTY 50 and NIFTY BANK 5-minute index bars from a read-only after-close copy (MIA_BACKTEST_DATA_DIR on a copied folder); sessions with too few bars skipped as the research library skips them",
+  "data": "stored NIFTY 50 and NIFTY BANK 5-minute index bars from a read-only after-close copy (MM_BACKTEST_DATA_DIR on a copied folder); sessions with too few bars skipped as the research library skips them",
   "development": {
     "sessions": "every development session of backtest.yaml research_split (backtest.tools.index_study_common.development_windows): from the first stored BANKNIFTY session to 2024-04-25. 2024-04-26 and 2024-04-29 are the embargo, read by nobody; the holdout starts 2024-04-30 (research_split.holdout_from) and no bar from it is opened in the development run",
     "role": "DESCRIBES the rule; it was formed on these sessions (T-3146 read to 2024-04-25, T-3237 to 2024-02-14), so a pass here is not evidence on its own. It is the gate for the holdout read: if development fails, T-3318 closes with 'no read' and the holdout stays unspent for this rule",

@@ -39,7 +39,7 @@ CATALOGUE = {"stores": [
     {"id": "history", "name": "Minute history", "volume": "replay-data", "paths": ["minute_history/**"],
      "dates": {"kind": "content"}, "retention": {"kept": "forever", "why": "merged"}},
     {"id": "news", "name": "AI news", "volume": "aiad-state", "paths": ["news.sqlite3"], "dates": {"kind": "none"},
-     "retention": {"env": "AIAD_NEWS_RETENTION_DAYS", "default": 30, "unit": "days", "rule": "kept {value} days"}},
+     "retention": {"env": "AI_NEWS_RETENTION_DAYS", "default": 30, "unit": "days", "rule": "kept {value} days"}},
     {"id": "server", "name": "Server files", "volume": "server-state", "paths": ["**"], "dates": {"kind": "mtime"},
      "retention": {"env": "SNAP_DAYS", "default": 0, "zero": "kept forever", "rule": "{value} days"}},
 ]}

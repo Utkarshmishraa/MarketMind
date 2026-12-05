@@ -28,7 +28,7 @@ trader filling at the quote would have got, side by side, never blended.
 
 Then, in the same run, the paper priority list (backtest.research.priority) is rebuilt in the same folder.
 
-Writes ``<out>/<session>.json`` (default ``$MIA_SCORECARD_DIR``, the jobs-owned volume's ``scorecards`` folder, which
+Writes ``<out>/<session>.json`` (default ``$MM_SCORECARD_DIR``, the jobs-owned volume's ``scorecards`` folder, which
 Backtest > Paper reads through GET /api/ideas/paper-scorecard) and, with ``--register``, one experiment row in the
 research registry (backtest.research.registry). Read-only on the stores; no Kite, no order, nothing approved.
 """
@@ -51,7 +51,7 @@ SCHEMA = "lane_scorecard/1"
 T1, STOPPED, TIME_POS, TIME_NEG, OPEN, UNKNOWN = "t1", "stopped", "time_positive", "time_negative", "open", "unknown"
 OUTCOMES = (T1, STOPPED, TIME_POS, TIME_NEG, OPEN, UNKNOWN)
 SPLITS = ("scenario", "regime", "family")
-SCORECARD_ENV = "MIA_SCORECARD_DIR"
+SCORECARD_ENV = "MM_SCORECARD_DIR"
 ROW_KEYS = ("result", "net", "r", "reason", "until", "held_until")   # each model's figures kept on a card row
 
 
@@ -327,25 +327,25 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="The options lane's session scorecard (SIMULATED / PAPER; no orders).")
     parser.add_argument("--session", required=True)
     parser.add_argument("--db", help="the ideas store (default ORCHESTRATOR_DB_PATH)")
-    parser.add_argument("--ledger", help="the paper ledger (default MIA_PAPER_LEDGER_DB)")
+    parser.add_argument("--ledger", help="the paper ledger (default MM_PAPER_LEDGER_DB)")
     parser.add_argument("--paper-json", help="a GET /api/ideas/paper-today body instead of the ledger")
-    parser.add_argument("--data-dir", help="the replay data root (default MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--data-dir", help="the replay data root (default MM_BACKTEST_DATA_DIR)")
     parser.add_argument("--out", help=f"the scorecard folder (default ${SCORECARD_ENV})")
     parser.add_argument("--register", action="store_true", help="add the night's row to the research registry")
     args = parser.parse_args(argv)
-    # the stores' places from the service environment (compose: ORCHESTRATOR_DB_PATH, MIA_PAPER_LEDGER_DB), read-only
+    # the stores' places from the service environment (compose: ORCHESTRATOR_DB_PATH, MM_PAPER_LEDGER_DB), read-only
     db = Path(args.db or os.getenv("ORCHESTRATOR_DB_PATH", ""))
     if not db.is_file():
         print(f"CONFIG: idea database not found: {db}", file=sys.stderr)
         return 2
-    ledger = args.ledger or os.getenv("MIA_PAPER_LEDGER_DB")
+    ledger = args.ledger or os.getenv("MM_PAPER_LEDGER_DB")
     if not args.paper_json and not ledger:
-        print("CONFIG: --ledger / MIA_PAPER_LEDGER_DB (or --paper-json) is required", file=sys.stderr)
+        print("CONFIG: --ledger / MM_PAPER_LEDGER_DB (or --paper-json) is required", file=sys.stderr)
         return 2
-    data_dir = args.data_dir or os.getenv("MIA_BACKTEST_DATA_DIR")
+    data_dir = args.data_dir or os.getenv("MM_BACKTEST_DATA_DIR")
     out_dir = args.out or os.getenv(SCORECARD_ENV)
     if not data_dir or not out_dir:
-        print("CONFIG: --data-dir / MIA_BACKTEST_DATA_DIR and --out / MIA_SCORECARD_DIR are required", file=sys.stderr)
+        print("CONFIG: --data-dir / MM_BACKTEST_DATA_DIR and --out / MM_SCORECARD_DIR are required", file=sys.stderr)
         return 2
     alerts = lane_alerts(ReadOnly(db), args.session)
     if args.paper_json:

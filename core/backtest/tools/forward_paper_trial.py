@@ -19,7 +19,7 @@ the per-session paired difference against the trial's first variant (session boo
     python -m backtest.tools.forward_paper_trial nightly --session 2026-11-05     # the batch job
 
 Nightly (core/config/batches.yaml job ``forward_paper_trial``, after the session's bars are final): every trial for one
-session from the replay data root (MIA_BACKTEST_DATA_DIR, else core/replay_lab/data); the ledger is
+session from the replay data root (MM_BACKTEST_DATA_DIR, else core/replay_lab/data); the ledger is
 <root>/forward_trials/ledger.jsonl. A session before a trial's start records nothing for it.
 """
 from __future__ import annotations
@@ -138,9 +138,9 @@ def report(ledger: Path) -> dict:
 
 
 def default_root() -> Path:
-    """The replay data root the nightly job reads: MIA_BACKTEST_DATA_DIR, else core/replay_lab/data."""
+    """The replay data root the nightly job reads: MM_BACKTEST_DATA_DIR, else core/replay_lab/data."""
     import os
-    env = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    env = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
     return Path(env) if env else BACKTEST_DATA_DIR
 
 

@@ -4,7 +4,7 @@ market_config.py — Dynamic market constants built from NSE public data.
 Fetches (and caches to disk) NSE's official instrument lists to auto-build:
   - KEYWORD_TICKER_MAP   — company keyword → NSE symbol
   - INDIA_FEED_QUERIES   — Google RSS search queries covering all Nifty 500 stocks (the AI app's news collector
-                           reads them from the cache file, AIAD_NEWS_UNIVERSE_FILE; T-1257)
+                           reads them from the cache file, AI_NEWS_UNIVERSE_FILE; T-1257)
   - SECTOR_BENCHMARKS    — sector → top benchmark stocks
 
 Cache: data/config/market_config.json  (refreshed when >24 h old)

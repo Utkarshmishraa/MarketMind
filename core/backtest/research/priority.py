@@ -21,7 +21,7 @@ setup is promoted or dropped with no code change:
   setups it compares and re-picks nightly, so the label says how many setups were compared and that luck is not ruled
   out. A setup that cannot be measured fails closed (not listed).
 
-The list (``priority.json`` in the scorecard folder, $MIA_SCORECARD_DIR) carries each entry's evidence and is valid for
+The list (``priority.json`` in the scorecard folder, $MM_SCORECARD_DIR) carries each entry's evidence and is valid for
 ``valid_sessions`` sessions after the one it was built on (a list the night did not rebuild stops promoting). The ideas
 service reads it (ideas/ideas/priority_list.py): a listed setup's alerts rank first on the Desk, carry the label and
 always ring. Priority never passes an alert-quality or approval check: an alert that was not raised is not raised.
@@ -298,14 +298,14 @@ def run(session: str, ledger: Path, data_dir: Path, out_dir: Path, rule_path: Pa
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="The paper priority list (PAPER / SIMULATED; no orders).")
     parser.add_argument("--session", required=True)
-    parser.add_argument("--ledger", help="the paper ledger (default MIA_PAPER_LEDGER_DB)")
-    parser.add_argument("--data-dir", help="the replay data root (default MIA_BACKTEST_DATA_DIR)")
-    parser.add_argument("--out", help="the scorecard folder (default $MIA_SCORECARD_DIR)")
+    parser.add_argument("--ledger", help="the paper ledger (default MM_PAPER_LEDGER_DB)")
+    parser.add_argument("--data-dir", help="the replay data root (default MM_BACKTEST_DATA_DIR)")
+    parser.add_argument("--out", help="the scorecard folder (default $MM_SCORECARD_DIR)")
     parser.add_argument("--rule", help="the alerts config holding priority_list (default config/alerts.yaml)")
     args = parser.parse_args(argv)
-    ledger = args.ledger or os.getenv("MIA_PAPER_LEDGER_DB")
-    data_dir = args.data_dir or os.getenv("MIA_BACKTEST_DATA_DIR")
-    out_dir = args.out or os.getenv("MIA_SCORECARD_DIR")
+    ledger = args.ledger or os.getenv("MM_PAPER_LEDGER_DB")
+    data_dir = args.data_dir or os.getenv("MM_BACKTEST_DATA_DIR")
+    out_dir = args.out or os.getenv("MM_SCORECARD_DIR")
     if not ledger or not data_dir or not out_dir:
         print("CONFIG: --ledger, --data-dir and --out (or their environment) are required", file=sys.stderr)
         return 2

@@ -21,8 +21,8 @@ DAYS = ["2026-11-06", "2026-11-05", "2026-11-04"]
 
 @pytest.fixture()
 def spool(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_FREEZE_START", "CM_CAS.open-60m")
-    monkeypatch.setenv("MIA_FREEZE_END", "FO.close+5m")
+    monkeypatch.setenv("MM_FREEZE_START", "CM_CAS.open-60m")
+    monkeypatch.setenv("MM_FREEZE_END", "FO.close+5m")
     return tmp_path / "requests", tmp_path / "runs"
 
 

@@ -59,10 +59,10 @@ def _seconds(value: Any) -> float | None:
 
 
 def env_num_thread() -> int | None:
-    """AIAD_NUM_THREAD: CPU threads Ollama may use for the layers that do not fit on the GPU (user, 8 Oct: up to
+    """AI_NUM_THREAD: CPU threads Ollama may use for the layers that do not fit on the GPU (user, 8 Oct: up to
     half the CPU, so core keeps headroom). Unset, invalid or < 1 -> None (Ollama's default: every physical core).
     It is a load option, so every ai request and the warm load send the same value (no reload between them)."""
-    raw = os.environ.get("AIAD_NUM_THREAD", "").strip()
+    raw = os.environ.get("AI_NUM_THREAD", "").strip()
     try:
         value = int(raw)
     except ValueError:
@@ -76,10 +76,10 @@ ALL_LAYERS_ON_GPU = 999
 
 
 def env_num_gpu() -> int | None:
-    """AIAD_NUM_GPU: layers Ollama puts on the GPU. Unset, empty, invalid or negative -> ALL_LAYERS_ON_GPU (the
+    """AI_NUM_GPU: layers Ollama puts on the GPU. Unset, empty, invalid or negative -> ALL_LAYERS_ON_GPU (the
     owner's rule); "auto" -> None (Ollama decides and may split the model into host RAM); an integer >= 0 -> that
     many layers (0 = CPU only). Read only here: chat requests and the warm load both go through `load_options`."""
-    raw = os.environ.get("AIAD_NUM_GPU", "").strip()
+    raw = os.environ.get("AI_NUM_GPU", "").strip()
     if raw.lower() == "auto":
         return None
     try:

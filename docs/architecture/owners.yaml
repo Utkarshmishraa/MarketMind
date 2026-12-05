@@ -546,12 +546,12 @@ import_boundaries:   # (importing file, imported service package) pairs allowed 
 kite_gateway:
   owner: [core/market_data/, core/kite_limiter.py]
   exceptions:
-    - {path: core/ideas/operations.py, ticket: T-1554, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "market-data /health kite_limiter_usage, built behind MIA_KITE_GATEWAY_READS (default off); delete the limiter read once switched"}
-    - {path: core/broker/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical), each probe through the shared limiter (T-3408)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MIA_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
+    - {path: core/ideas/operations.py, ticket: T-1554, reason: "reads the shared limiter's per-minute usage counts for the System 'Kite API use' card; makes no Kite call", replacement: "market-data /health kite_limiter_usage, built behind MM_KITE_GATEWAY_READS (default off); delete the limiter read once switched"}
+    - {path: core/broker/src/controllers/broker_controller.py, ticket: T-1554, reason: "user-run Kite permission probe (/kite/diagnostics: profile, margins, quote, ltp, historical), each probe through the shared limiter (T-3408)", replacement: "market-data /api/diagnostics/kite (gateway queues), built behind MM_KITE_GATEWAY_READS (default off); delete the direct probe once switched"}
     - {path: core/broker/src/services/broker_config_service.py, ticket: T-1554, reason: "names the Kite MCP endpoint of a broker account (MCP holdings / candle fallback)", replacement: "removed with the MCP fallbacks (history and holdings come from the gateway)"}
     - {path: core/broker/src/services/candle_sync.py, ticket: T-1554, reason: "Kite MCP get_historical_data day-candle fallback after the market-data history read (kept 25 Oct: use unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data history only (day pieces); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/mcp_sse_client.py, ticket: T-1554, reason: "Kite MCP SSE transport (read-only tool allowlist) used by the candle and holdings fallbacks", replacement: "deleted with the MCP fallbacks"}
-    - {path: core/broker/src/services/holdings_sync_service.py, ticket: T-1554, reason: "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data /api/account/holdings behind MIA_KITE_GATEWAY_READS (default off); delete the MCP branch when no use is logged for 7 days"}
+    - {path: core/broker/src/services/holdings_sync_service.py, ticket: T-1554, reason: "holdings: Kite MCP fallback (kept 25 Oct: its use in the last 7 days is unproven, each use now logs kite_mcp_fallback_used)", replacement: "market-data /api/account/holdings behind MM_KITE_GATEWAY_READS (default off); delete the MCP branch when no use is logged for 7 days"}
     - {path: core/broker/src/services/broker_positions.py, ticket: T-1520, reason: "the server's Kite REST reader: positions, orders, order history, GTTs, profile, holdings, margins (other class, shared limiter, single flight)", replacement: "market-data account reads (positions / orders / GTTs / margins) kept fresh by the gateway; tracker and Ideas read them. LAST to move: positions and orders drive the stop alerts"}
     - {path: core/broker/src/services/trade_journal.py, ticket: T-1520, reason: "fill capture: GET /trades, /orders, /user/profile through the shared limiter", replacement: "market-data account reads (trades / orders), same refresh as positions"}
     - {path: core/broker/src/services/kite_auth_service.py, ticket: T-1520, reason: "Kite login and session token (POST /session/token, profile check at login), both through the shared limiter (T-3488). STAYS with the server (owner 23 Oct): the gateway reads the session file it writes", replacement: "none (stays); the gateway is its only user"}
@@ -604,15 +604,15 @@ store_mounts:
   shared:
     - {store: kite-limiter, reason: "the shared Kite request budget (core/kite_limiter.py): every Kite user takes its flock slot (T-374)"}
   exceptions:   # (service, mount target) read-write mounts of a store another service owns
-    - {service: jobs, target: /var/lib/mia/insight-data, store: insight-data-state, ticket: T-1640,
+    - {service: jobs, target: /var/lib/core/insight-data, store: insight-data-state, ticket: T-1640,
        reason: "the nightly archive (market_data.archive, batch insight_archive) READS snapshots.db here; it writes the archive into jobs-state since T-1640. SnapshotStore opens one WAL connection per call and market-data closes its own after each call, and a WAL database without its -wal / -shm files cannot be opened from a read-only mount (SQLite must create them; checked 24 Oct 2026 in the service image, SQLite 3.46.1), so the mount stays read-write for that read only",
        replacement: "the archive export runs inside market-data (its owner) or reads through a market-data read route, then this mount read-only"}
-    - {service: ideas, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
-       reason: "kept: ideas records the desk quote tape (quote_tape, MIA_QUOTE_TAPE_DIR live_sessions/<day>/, T-827); append-only files, one writer per file",
+    - {service: ideas, target: /opt/core/replay_lab/data, store: replay-data, ticket: T-1567,
+       reason: "kept: ideas records the desk quote tape (quote_tape, MM_QUOTE_TAPE_DIR live_sessions/<day>/, T-827); append-only files, one writer per file",
        replacement: "none planned (append-only tape)"}
-    - {service: market-data, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
+    - {service: market-data, target: /opt/core/replay_lab/data, store: replay-data, ticket: T-1567,
        reason: "kept: market-data records the option quote tape (quote_tape, live_sessions/<day>/, T-827); append-only files, one writer per file",
        replacement: "none planned (append-only tape)"}
-    - {service: collector, target: /opt/mia/replay_lab/data, store: replay-data, ticket: T-1567,
-       reason: "the signal engine writes its ticks, bars, spool and engine.sqlite3 under market_minds/ (MIA_SIGNAL_DATA_DIR, T-780)",
+    - {service: collector, target: /opt/core/replay_lab/data, store: replay-data, ticket: T-1567,
+       reason: "the signal engine writes its ticks, bars, spool and engine.sqlite3 under market_minds/ (MM_SIGNAL_DATA_DIR, T-780)",
        replacement: "a collector-owned volume for market_minds/ (jobs reads it read-only)"}

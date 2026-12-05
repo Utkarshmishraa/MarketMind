@@ -9,7 +9,7 @@ def _plan(sql, args=()):
 
 
 def _corpus(monkeypatch, tmp_path):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     rag.ensure_rag_schema()
 
 

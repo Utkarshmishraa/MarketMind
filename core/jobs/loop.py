@@ -624,7 +624,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     if moved["state"] == "failed":
         print(json.dumps(moved, indent=1), file=sys.stderr, flush=True)
         return 1
-    keeper = store_move.WalKeeper([os.getenv("MIA_PAPER_LEDGER_DB", "").strip()])
+    keeper = store_move.WalKeeper([os.getenv("MM_PAPER_LEDGER_DB", "").strip()])
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
     # T-1002: the shared supervisor's failure streak (shared/observability/supervisor.py) turns ticks that fail again and again
     # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the

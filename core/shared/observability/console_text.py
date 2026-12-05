@@ -7,7 +7,7 @@ Docker already shows the time and the container (owner 20 Oct: "extra time, serv
 and make it more informative like what the system is doing for the user"), so the line is the level and one sentence.
 
 The structured copy is unchanged: every record still goes to the central Operations collector (CentralHandler), and
-MIA_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before this text is built (same dict).
+MM_LOG_FORMAT=json restores JSON lines on the console. Redaction happens before this text is built (same dict).
 """
 from __future__ import annotations
 

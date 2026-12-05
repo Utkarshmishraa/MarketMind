@@ -30,8 +30,8 @@ def rss(*items: tuple[str, str, datetime]) -> bytes:
 
 @pytest.fixture
 def news_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     monkeypatch.setattr(sources, "build_sources", lambda: list(FEEDS))
     monkeypatch.setattr(official, "enabled", lambda: [])   # T-3609: publisher batches here; official feeds in test_t3609
     monkeypatch.setattr(job, "_rotation", job.collector.Rotation(active=2))

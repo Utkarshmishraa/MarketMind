@@ -1620,7 +1620,7 @@ def plan(config: dict | None = None, root: Path | None = None, now: datetime | N
     config = config or load_config()
     root = Path(root or data_root(config) or "")
     if not root.is_dir():
-        raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR)")
+        raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MM_BACKTEST_DATA_DIR)")
     cache = Cache(root, config)
     fetch_cfg = config.get("fetch") or {}
     plan_cfg = fetch_cfg.get("plan") or {}
@@ -1823,7 +1823,7 @@ async def fetch(config: dict | None = None, root: Path | None = None, symbols: l
     config = config or load_config()
     root = Path(root or data_root(config) or "")
     if not root.is_dir():
-        raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MIA_BACKTEST_DATA_DIR)")
+        raise SystemExit("no replay data root found (data.roots in config/backtest.yaml or MM_BACKTEST_DATA_DIR)")
     cache = Cache(root, config)
     fetch_cfg = config.get("fetch") or {}
     pacer = Pacer(config, now)

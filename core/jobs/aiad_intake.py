@@ -5,8 +5,8 @@ before chain_summary so the local model is still up): one task queued on ai's br
 
     python -m jobs.aiad_intake [--refresh | --news-vectors]
 
-POST {AIAD_URL}/v1/knowledge/intake (or /v1/knowledge/refresh, /v1/news/embed) with the ai client token (the file
-named by SCHEDULER_AIAD_TOKEN_FILE). ai runs it in its own container and store (the jobs image has no ai package and
+POST {AI_URL}/v1/knowledge/intake (or /v1/knowledge/refresh, /v1/news/embed) with the ai client token (the file
+named by SCHEDULER_AI_TOKEN_FILE). ai runs it in its own container and store (the jobs image has no ai package and
 never writes ai's store). Exit: 0 = done (or one already running: 409), AI_OFF = the ai service is not running
 (connection refused, name not found, timeout before connecting: AI is off, skipped, never an incident), 1 = any other
 failure.
@@ -20,7 +20,7 @@ import sys
 import httpx
 
 AI_OFF = 3
-TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
+TOKEN_FILE_ENV = "SCHEDULER_AI_TOKEN_FILE"
 INTAKE, REFRESH, NEWS = "/v1/knowledge/intake", "/v1/knowledge/refresh", "/v1/news/embed"
 FIELDS = {INTAKE: ("observed", "indexed"), REFRESH: ("documents", "chunks", "fts_added", "fts_removed", "seconds"),
           NEWS: ("queued",)}
@@ -28,7 +28,7 @@ FIELDS = {INTAKE: ("observed", "indexed"), REFRESH: ("documents", "chunks", "fts
 
 def run(transport: httpx.BaseTransport | None = None, timeout: float = 120.0, path: str = INTAKE) -> tuple[int, dict]:
     from shared.contracts.aiad_client import client_token
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token(TOKEN_FILE_ENV)
     if not token:
         return 1, {"status": "UNCONFIGURED", "reason": "no AI client token"}

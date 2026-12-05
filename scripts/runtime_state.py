@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reversible migration of checkout-local runtime data to /var/lib/mia.
+"""Reversible migration of checkout-local runtime data to /var/lib/core.
 
 The migration itself is deliberately opt-in and requires the operator to stop
 the MarketMind units first. It never prints the contents of the Kite file.
@@ -295,14 +295,14 @@ def rollback(paths: Paths, backup: Path, *, service_uid: int | None = None, serv
 
 def _cli_paths() -> Paths:
     repo = Path(os.getenv("RUNTIME_STATE_REPO", "/opt/marketmind")).resolve()
-    state = Path(os.getenv("RUNTIME_STATE_ROOT", "/var/lib/mia")).resolve()
+    state = Path(os.getenv("RUNTIME_STATE_ROOT", "/var/lib/core")).resolve()
     return Paths(repo, state)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    m = sub.add_parser("migrate", help="move checkout-local data to /var/lib/mia")
+    m = sub.add_parser("migrate", help="move checkout-local data to /var/lib/core")
     m.add_argument("--services-stopped", action="store_true", help="confirm all MarketMind services are stopped")
     r = sub.add_parser("rollback", help="restore checkout-local state from a migration backup")
     r.add_argument("backup", type=Path)
@@ -314,7 +314,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("run as root so the migration can set the runtime owner and Kite file mode")
     paths = _cli_paths()
     try:
-        user = __import__("pwd").getpwnam(os.getenv("MIA_USER", "mia"))
+        user = __import__("pwd").getpwnam(os.getenv("APP_USER", "mia"))
         if args.command == "migrate":
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
             migrate(paths, paths.state / "backups" / f"runtime-state-{stamp}", service_uid=user.pw_uid, service_gid=user.pw_gid)

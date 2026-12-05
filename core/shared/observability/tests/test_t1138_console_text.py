@@ -28,7 +28,7 @@ def test_text_line_is_the_level_and_one_sentence_docker_shows_time_and_container
 
 
 def _emit(monkeypatch, fmt, message):
-    monkeypatch.setenv('MIA_LOG_FORMAT', fmt)
+    monkeypatch.setenv('MM_LOG_FORMAT', fmt)
     handler = client.JsonLineHandler('TRACKER')
     buf = io.StringIO()
     monkeypatch.setattr(sys, 'stderr', buf)

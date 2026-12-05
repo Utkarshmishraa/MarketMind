@@ -32,7 +32,7 @@ EXPIRED_BODY = {"detail": "Kite session expired: log in again from Settings", "s
 
 
 def test_request_telemetry_records_the_unavailable_tag_on_a_5xx_only(monkeypatch):
-    monkeypatch.setenv("MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE", "1")
+    monkeypatch.setenv("MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE", "1")
     from shared.observability import settings
     settings.reload()
 

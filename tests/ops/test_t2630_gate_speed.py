@@ -38,7 +38,7 @@ def _run(tmp_path, snippet: str, jobs: int = 6) -> subprocess.CompletedProcess:
     script.write_text(
         "set -uo pipefail\n"
         f"W={tmp_path}/w; WT=$W/tmp; S={s}; mkdir -p $W/res $WT\n"   # owner 11 Nov 2026: tests' temp is $WT
-        f"MIA_PY={sys.executable}; AIAD_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
+        f"CORE_PY={sys.executable}; AI_PY={sys.executable}; LOW=(); JOBS={jobs}; GATE_CACHE={tmp_path}/cache\n"
         "GUARDS_SPLIT=$(( JOBS / 2 > 2 ? JOBS / 2 : 2 ))\n"
         "get() { awk -F'\\t' -v k=\"$1\" '$1 == k {print $2}' \"$W/plan.txt\"; }\n"
         "declare -A LABEL=(); n_jobs=0\n" + _planner_code() + "\n" + snippet, encoding="utf-8")
@@ -97,7 +97,7 @@ def test_guards_take_the_process_count_the_gate_wrote_after_its_collection(tmp_p
     jobs_file = tmp_path / "guards-jobs"
     if content is not None:
         jobs_file.write_text(content, encoding="utf-8")
-    env = {**os.environ, "MIA_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
+    env = {**os.environ, "CORE_PY": sys.executable, "GATE_CACHE": str(tmp_path / "cache"), "GUARDS_JOBS": "1",
            "GUARDS_JOBS_FILE": str(jobs_file), "GUARDS_JOBS_WAIT": "0", "TMPDIR": str(tmp_path)}
     r = subprocess.run([BASH, str(tree / "scripts" / "guards.sh"), str(tree), "lbl"], capture_output=True, text=True,
                        env=env, timeout=300)
@@ -119,7 +119,7 @@ def test_the_core_suites_seconds_are_recorded_under_a_root_pytest_ini(tmp_path):
     r = _run(tmp_path, 'printf "ideas/tests/test_a.py\\nideas/tests/test_b.py\\n" >$W/py1.txt\n'
                        'plan_suite 1 core $W/py1.txt py 1\nqueue_heaviest_first; wait\n'
                        'for r in "${REC[@]}"; do IFS="|" read -r prefix n durf xmls <<<"$r"; '
-                       '"$MIA_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
+                       '"$CORE_PY" "$S/scripts/gate_shards.py" durations --cache "$durf" --files-prefix "$prefix" '
                        '--shards "$n" "${xmls}"*.xml; done\ncat $W/res/*.rc\n')
     assert set(r.stdout.split()) == {"0"}, r.stdout + r.stderr
     durf = tmp_path / "cache" / "durations-impact-core.json"
@@ -140,7 +140,7 @@ HOTFIX = (ROOT / "scripts" / "hotfix-check.sh").read_text(encoding="utf-8")
 
 
 def test_the_hotfix_lanes_test_names_match_the_recorded_seconds_under_a_root_pytest_ini(tmp_path):
-    """Old behaviour (the hotfix lane's `"$MIA_PY" -m pytest` without --rootdir): the root pytest.ini named the cases
+    """Old behaviour (the hotfix lane's `"$CORE_PY" -m pytest` without --rootdir): the root pytest.ini named the cases
     'core.ideas.tests.test_a', so neither the per-file nor the per-test seconds keyed 'ideas/tests/...' matched."""
     s = tmp_path / "s"
     (s / "core" / "ideas" / "tests").mkdir(parents=True)
@@ -153,10 +153,10 @@ def test_the_hotfix_lanes_test_names_match_the_recorded_seconds_under_a_root_pyt
     (tmp_path / "list.1").write_text("ideas/tests/test_a.py\nideas/tests/test_b.py\n", encoding="utf-8")
     script = tmp_path / "run.sh"
     script.write_text(
-        f"set -u\nS={s}; RUN_DIR=core; MIA_PY={sys.executable}\n{line}\n"
+        f"set -u\nS={s}; RUN_DIR=core; CORE_PY={sys.executable}\n{line}\n"
         'cd "$S/$RUN_DIR" && "${PYCMD[@]}" ideas/tests/test_a.py ideas/tests/test_b.py -q -p no:cacheprovider '
         f'--junitxml={tmp_path}/r.xml || exit 1\n'
-        f'"$MIA_PY" {ROOT}/scripts/gate_shards.py durations --cache {tmp_path}/d.json --files-prefix {tmp_path}/list '
+        f'"$CORE_PY" {ROOT}/scripts/gate_shards.py durations --cache {tmp_path}/d.json --files-prefix {tmp_path}/list '
         f'--shards 1 {tmp_path}/r.xml\n', encoding="utf-8")
     r = subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and "4 passed" in r.stdout, r.stdout + r.stderr
@@ -168,9 +168,9 @@ def test_the_hotfix_lanes_test_names_match_the_recorded_seconds_under_a_root_pyt
 def test_every_hotfix_suite_run_uses_that_command():
     """The parts, the timing files and the planner's collection all run "${PYCMD[@]}" (one command, one rootdir); the
     only other pytest is the ops guards', which runs at the archive root (its rootdir is right already)."""
-    assert 'PYCMD=("$MIA_PY" -m pytest --rootdir "$S/$RUN_DIR")' in HOTFIX
+    assert 'PYCMD=("$CORE_PY" -m pytest --rootdir "$S/$RUN_DIR")' in HOTFIX
     runs = [ln for ln in HOTFIX.splitlines() if "-m pytest" in ln and not ln.lstrip().startswith("#")]
-    assert len(runs) == 2 and 'check "ops guards' in runs[1] and '"$S" "$MIA_PY" -m pytest "${OPS[@]}"' in runs[1], runs
+    assert len(runs) == 2 and 'check "ops guards' in runs[1] and '"$S" "$CORE_PY" -m pytest "${OPS[@]}"' in runs[1], runs
     assert HOTFIX.count('"${PYCMD[@]}"') == 3
 
 
@@ -188,7 +188,7 @@ def test_every_verdict_line_carries_its_jobs_wall_seconds(tmp_path):
             (res / f"{jid}.secs").write_text(f"{secs}\n", encoding="utf-8")
     script = tmp_path / "verdict.sh"
     script.write_text("set -uo pipefail\n"
-                      f"W={tmp_path}/w; S={ROOT}; MIA_PY={sys.executable}; failed=()\n"
+                      f"W={tmp_path}/w; S={ROOT}; CORE_PY={sys.executable}; failed=()\n"
                       "declare -A LABEL=([ok]='suite ok' [bad]='suite bad' [none]='suite none' [lost]='suite lost')\n"
                       + verdict, encoding="utf-8")
     out = subprocess.run([BASH, str(script)], capture_output=True, text=True, timeout=120).stdout

@@ -22,7 +22,7 @@ Orchestrator decisions/risk, tracking and UI; it calls ai for anything model-dri
 ## Phases (each one ticketed in both trackers, reviewed, deployable on its own)
 
 1. **Contract** — define core → ai calls on ai's existing `/v1/intelligence/*` service-client API
-   (bearer token issued to core, stored only in `/etc/mia/ideas.env`). Owner: Claude (architecture), Codex review.
+   (bearer token issued to core, stored only in `/etc/marketmind/ideas.env`). Owner: Claude (architecture), Codex review.
 2. **Explanations** — Orchestrator and Server explanation calls go through ai; core keeps a deterministic
    fallback text when ai is down. Remove core's direct Ollama calls.
 3. **Knowledge & RAG** — ai owns the knowledge store; core publishes market events/news to it (read-only

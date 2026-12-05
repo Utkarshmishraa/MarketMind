@@ -64,7 +64,7 @@ def telemetry_peer_allowed(host: str | None, *, docker_network: bool | None = No
 def _kite_usage(insight_base: str | None = None):
     """T-1143: Kite REST use per endpoint family from the shared limiter, the one place every service's Kite call passes
     through (the old summary counted only Insight data's ``kite_market_request`` events). Metadata only: no symbol, path
-    or account. T-1554: with MIA_KITE_GATEWAY_READS on, the same usage is read from market-data's /health (the gateway
+    or account. T-1554: with MM_KITE_GATEWAY_READS on, the same usage is read from market-data's /health (the gateway
     owns the limiter) instead of loading the limiter here."""
     from shared.contracts import gateway_reads
     if gateway_reads.on() and insight_base:

@@ -1,6 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 #  CENTRAL TEST-MODE SWITCH — set `enabled: false` before live-market operation.
-#  (Environment variable MIA_TEST_MODE=0 also forces it off; it can never force it on.)
+#  (Environment variable MM_TEST_MODE=0 also forces it off; it can never force it on.)
 # ─────────────────────────────────────────────────────────────────────────────
 test_mode:
   enabled: true

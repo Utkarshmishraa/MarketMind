@@ -182,7 +182,7 @@ describe('T-083 server-side credentials route', () => {
 });
 
 // Committee review 13 Nov 2026 (security P1, action 3): the Kite key/secret save was reachable by a viewer (a ts.net Host
-// with no login, a loopback Host carrying a login header, a MIA_ALLOWED_HOSTS name): middleware.js refused only proxied
+// with no login, a loopback Host carrying a login header, a MM_ALLOWED_HOSTS name): middleware.js refused only proxied
 // writes and /api/service-write. Now every non-GET /api route is refused unless the web server marks the request as the
 // owner's; the route handler checks it too and only then sends the broker the owner's mark.
 describe('owner-only writes on every /api route', () => {
@@ -193,11 +193,11 @@ describe('owner-only writes on every /api route', () => {
     if (login) headers.set('tailscale-user-login', login);
     return new NextRequest(new URL(path, `https://${host}`), { method: 'POST', headers, body: body ?? '{}' });
   };
-  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; delete process.env.MIA_ALLOWED_HOSTS; });
+  afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; delete process.env.MM_ALLOWED_HOSTS; });
 
   it('middleware refuses a viewer or tester POST to /api/kite/credentials (old code: passed)', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
-    process.env.MIA_ALLOWED_HOSTS = 'marketmind.lan';
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_ALLOWED_HOSTS = 'marketmind.lan';
     for (const who of [{}, { host: '127.0.0.1:4000', login: OWNER }, { host: 'marketmind.lan' }, { login: 'friend@example.com' }]) {
       const response = await middleware(post('/api/kite/credentials', who));
       expect(response.status, JSON.stringify(who)).toBe(403);
@@ -206,7 +206,7 @@ describe('owner-only writes on every /api route', () => {
   });
 
   it('middleware refuses a viewer write to any /api route handler, any spelling; asking the AI passes the view-only rule (T-3383: owner-only)', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const path of ['/api/shell/machine', '/api/kite/login', '/api/development/board', '/api/market-data/x',
       '/api/new-handler', '/api//kite/credentials', '/%61pi/kite/credentials', '/api/kite/%63redentials']) {
       expect((await middleware(post(path))).status, path).toBe(403);
@@ -223,13 +223,13 @@ describe('owner-only writes on every /api route', () => {
   });
 
   it('the owner (this PC, or a listed login) still saves', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [{ host: '127.0.0.1:4000' }, { login: OWNER }])
       expect((await middleware(post('/api/kite/credentials', who))).status, JSON.stringify(who)).toBe(200);
   });
 
   it('the route handler refuses a non-owner itself and never calls the broker', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     for (const who of [{}, { login: 'friend@example.com' }, { host: '127.0.0.1:4000', login: OWNER }]) {

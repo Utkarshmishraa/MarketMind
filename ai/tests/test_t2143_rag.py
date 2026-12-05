@@ -28,7 +28,7 @@ def _news(key, title, symbol, published, body="SIMULATED story body"):
 
 @pytest.fixture
 def kstore(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "k.sqlite3"))
     _news("a", "SIMULATED Ltd wins order", "SIMULATED", "2026-10-28T09:00:00+00:00", "Order worth 120 crore for SIMULATED")
     _news("b", "SIMULATED Ltd board meets", "SIMULATED", "2026-10-27T09:00:00+00:00")
     _news("future", "SIMULATED Ltd dated tomorrow", "SIMULATED", "2026-10-30T09:00:00+00:00")
@@ -99,7 +99,7 @@ def test_refresh_repairs_the_search_index_and_records_the_run(kstore):
 
 @pytest.fixture
 def svc(kstore, tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
     db = tmp_path / "svc.sqlite3"
     c = connect(db)
     migrate(c)

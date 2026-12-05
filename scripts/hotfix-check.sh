@@ -20,7 +20,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"; SHA_IN="${1:?usage: hotfix-check.sh <s
 # deploy-log.tsv); it lifts only market-data's capture refusal in the plan, every other rule and check still applies
 OWNER=(); [ "${3:-}" = "--owner-approved" ] && OWNER=(--owner-approved)
 export PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TMPDIR=/dev/shm
-MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+CORE_PY="${CORE_PY:-/opt/marketmind/mia/.venv/bin/python}"
 CLIENT_NM="${CLIENT_NM:-}"   # T-2290: an override only; nm_for resolves the lock's install
 # T-1253: a few low-priority processes (the reduced gate took 140 + 184 s on 2); T-2384: a quarter of the real CPUs, at least 2
 JOBS="${HOTFIX_JOBS:-$(source "$REPO/scripts/heavy-run.sh" && heavy_freeze_jobs)}"
@@ -91,12 +91,12 @@ DUR=(--durations=5 --durations-min=2)
 # T-2637 (as impact-gate.sh pycmd, T-2631, and release-gate.sh, T-2379): the root pytest.ini made the repository root
 # pytest's rootdir, so the suite's tests were named 'core/ideas/tests/...' and never matched the per-file and per-test
 # seconds keyed 'ideas/tests/...'. --rootdir keeps the names relative to the folder the suite runs in.
-PYCMD=("$MIA_PY" -m pytest --rootdir "$S/$RUN_DIR")
+PYCMD=("$CORE_PY" -m pytest --rootdir "$S/$RUN_DIR")
 T_PAR=$(date +%s)
 if [ "${#PYT[@]}" -gt 0 ]; then
   printf '%s\n' "${PYT[@]}" >"$WORK/pyt.txt"
   # T-2310: also the change-impact gate's per-file and per-test seconds of this suite; a file over 30 s splits by test
-  if ! "$MIA_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
+  if ! "$CORE_PY" "$S/scripts/gate_shards.py" plan --files "$WORK/pyt.txt" --shards "$JOBS" --out-prefix "$WORK/pyt.part" \
        --weights "$S/scripts/gate-shard-weights.json" --weights "$GATE_CACHE/durations-orch.json" \
        --weights "$GATE_CACHE/durations-impact-${RUN_DIR//\//_}.json" --split-over 30 --collect-cwd "$S/$RUN_DIR" \
        -- "${PYCMD[@]}" -p no:cacheprovider >/dev/null 2>&1; then
@@ -110,7 +110,7 @@ if [ "${#PYT[@]}" -gt 0 ]; then
     [ "${#part[@]}" -gt 0 ] && check "pytest $SERVICE part $k" "$S/$RUN_DIR" "${PYCMD[@]}" "${part[@]}" -q -p no:cacheprovider "${DUR[@]}" &
   done
 fi
-[ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$MIA_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider &
+[ "${#OPS[@]}" -gt 0 ] && check "ops guards (${#OPS[@]} files)" "$S" "$CORE_PY" -m pytest "${OPS[@]}" -q -p no:cacheprovider &
 for f in "${JSC[@]}"; do (node --check "$S/$f") >/dev/null 2>&1 && say "[PASS] node --check $f" || { say "[FAIL] node --check $f"; fail js-syntax; }; done
 [ "${#NODE[@]}" -gt 0 ] && check "desk node tests" "$S/core" node --test "${NODE[@]#core/}" &
 link_modules() { mkdir -p "$2"; for e in "$1"/* "$1"/.bin; do [ -e "$2/$(basename "$e")" ] || ln -sn "$e" "$2/$(basename "$e")"; done; }

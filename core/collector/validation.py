@@ -613,7 +613,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for per, lab in (("dev", "development"), ("hold", "held out")):
             rows = [r for r in trades[name] if r["session"] in periods[per] and not r["index"]]
             stocks_only[(lab, name)] = cell_stats(rows, 1.0, f"stock|{per}|{name}", S)
-    yaml_path = Path(args.config or os.environ.get("MIA_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
+    yaml_path = Path(args.config or os.environ.get("MM_SIGNAL_ENGINE_CONFIG") or DEFAULT_CONFIG)
     cmd = ("python -m collector.validation --out " + args.out + (f" --data-dir \"{args.data_dir}\"" if args.data_dir else "")
            + (" --symbols " + " ".join(args.symbols) if args.symbols else "") + f" --folds {args.folds}")
     text = build_report(

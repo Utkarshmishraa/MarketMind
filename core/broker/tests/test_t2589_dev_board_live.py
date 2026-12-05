@@ -171,7 +171,7 @@ def test_section_pages_are_ordered_paged_bounded_and_searchable(tmp_path, monkey
 def test_the_section_read_through_the_route(tmp_path, monkeypatch):
     from src.controllers.development_controller import router
     _setup(tmp_path, monkeypatch, text=_big_board(), log=None)
-    monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED', 'true')
+    monkeypatch.setenv('MM_DEVELOPMENT_BOARD_ENABLED', 'true')
     monkeypatch.setattr(dw, 'ist_today', lambda: __import__('datetime').date(2026, 11, 1))
     app = FastAPI()
     app.include_router(router)

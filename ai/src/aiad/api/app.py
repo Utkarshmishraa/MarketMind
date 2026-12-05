@@ -51,9 +51,9 @@ _SERVICE_HOST = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 def service_hosts() -> frozenset[str]:
     """T-795 (owner 15 Oct): in Docker, core reaches ai on the private compose network by its service name. Only the
-    bearer-token SERVICE routes accept that one name (AIAD_SERVICE_HOST, a single DNS label such as 'aiad'); the
+    bearer-token SERVICE routes accept that one name (AI_SERVICE_HOST, a single DNS label such as 'aiad'); the
     browser-session routes stay loopback-only. Unset or malformed = loopback only (the default)."""
-    name = os.environ.get("AIAD_SERVICE_HOST", "").strip().lower()
+    name = os.environ.get("AI_SERVICE_HOST", "").strip().lower()
     return frozenset({name}) if _SERVICE_HOST.match(name) and name not in {"localhost"} else frozenset()
 
 
@@ -85,7 +85,7 @@ class NewsWatchRequest(BaseModel):
 
 
 class RetentionRequest(BaseModel):
-    """T-159: change the request detail window. None = back to the machine default (AIAD_REQUEST_DETAIL_DAYS).
+    """T-159: change the request detail window. None = back to the machine default (AI_REQUEST_DETAIL_DAYS).
     Without confirm=true nothing changes; the answer shows what would be compacted."""
     request_detail_days: int | None = Field(default=None, ge=runtime_settings.REQUEST_DETAIL_RANGE[0],
                                             le=runtime_settings.REQUEST_DETAIL_RANGE[1])

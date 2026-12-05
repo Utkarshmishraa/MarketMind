@@ -20,7 +20,7 @@ import httpx
 import shared.session
 from shared.contracts.aiad_client import client_token
 
-TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
+TOKEN_FILE_ENV = "SCHEDULER_AI_TOKEN_FILE"
 TIMEOUT_SECONDS = 3000.0   # two prompt versions over 80 touches at a few seconds each, with room (the job's own limit is above)
 
 
@@ -31,7 +31,7 @@ def run(now: datetime, *, transport: httpx.BaseTransport | None = None, schedule
     token = client_token(TOKEN_FILE_ENV)
     if not token:
         return {"status": "AI_OFF"}
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     try:
         with httpx.Client(timeout=TIMEOUT_SECONDS, transport=transport) as client:
             answer = client.post(f"{base}/v1/pullback/eval", json={"off_market": True},

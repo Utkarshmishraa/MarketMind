@@ -240,7 +240,7 @@ def test_limits_come_from_the_one_cited_config_file():
 
 
 def test_the_limiter_queues_callers_instead_of_refusing_them(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "limiter"))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "limiter"))
     monkeypatch.setenv("KITE_LIMIT_HISTORICAL_PER_SECOND", "50")               # 20 ms apart: a fast test
     granted, errors = [], []
 

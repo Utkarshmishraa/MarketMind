@@ -10,8 +10,8 @@ Ollama keeps a model for the keep_alive of the *latest* request, so every chat r
 service runs on need basis (owner, 21 Oct 2026), so it is always bounded and never -1. Owner decision 30 Oct 2026
 (T-2459, replacing the 30-minute idle unload of T-2206 in session): inside a told session day the model stays loaded
 until the told session end (the keep-alive is the time left), so a question never pays a cold load in session; on any
-other day or time, or when no end was told, it is the idle keep-alive AIAD_KEEP_ALIVE (default 30m). AIAD_SESSION_KEEP_ALIVE
-and AIAD_MARKET_WINDOW_IST are no longer read.
+other day or time, or when no end was told, it is the idle keep-alive AI_KEEP_ALIVE (default 30m). AI_SESSION_KEEP_ALIVE
+and AI_MARKET_WINDOW_IST are no longer read.
 
 Admission (T-221): warm reports the planner's verdict for the chosen model (`admission` in the result, printed
 by the CLI and so in the timer's journal). It still loads the model when the plan says "reject", because the
@@ -39,14 +39,14 @@ from aiad.providers.ollama_provider import load_options
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
-# Idle keep-alive when AIAD_KEEP_ALIVE is unset or unbounded.
+# Idle keep-alive when AI_KEEP_ALIVE is unset or unbounded.
 DEFAULT_IDLE_KEEP_ALIVE = "30m"
 
 
 def idle_keep_alive() -> str | int:
-    """AIAD_KEEP_ALIVE (e.g. "30m", "2h", or seconds): how long the model stays after a request. Unset, empty or negative (-1 = stay loaded
+    """AI_KEEP_ALIVE (e.g. "30m", "2h", or seconds): how long the model stays after a request. Unset, empty or negative (-1 = stay loaded
     forever) falls back to DEFAULT_IDLE_KEEP_ALIVE, so the model never stays loaded without a bound."""
-    raw = os.environ.get("AIAD_KEEP_ALIVE", "").strip()
+    raw = os.environ.get("AI_KEEP_ALIVE", "").strip()
     if not raw or raw.startswith("-"):
         return DEFAULT_IDLE_KEEP_ALIVE
     try:
@@ -56,7 +56,7 @@ def idle_keep_alive() -> str | int:
 
 
 # G9 (time-awareness audit, 24 Oct 2026): core owns the market calendar (core/shared/session.py); ai keeps no clock
-# rule of its own (the old AIAD_MARKET_WINDOW_IST 08:55-15:45 + weekday rule held the GPU ~6 h on a weekday holiday and,
+# rule of its own (the old AI_MARKET_WINDOW_IST 08:55-15:45 + weekday rule held the GPU ~6 h on a weekday holiday and,
 # not knowing Muhurat Sun 8 Nov 2026, kept only the idle keep-alive there, so the host watchdog reloaded the model every
 # 10 minutes). The caller that knows the session tells ai the IST day and the end of today's session window:
 # the host watchdog with `ai-router warm --until HH:MM` (its warm window from the one hold rule) and the server's Start

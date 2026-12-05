@@ -43,7 +43,7 @@ const nextRequest = (pathname, { method = 'GET', host = 'localhost:3000', peer, 
   return new NextRequest(new URL(pathname, `http://${host}`), { method, headers });
 };
 
-afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
 
 describe('the connection stamp (lib/peer-trust.mjs)', () => {
   it('finds the default-route interface and its addresses only', () => {
@@ -120,7 +120,7 @@ describe('accessRole needs the stamp (lib/host-guard.mjs)', () => {
   });
 
   it('Tailscale logins are unchanged on the published port, and a forged login from a container is a viewer', () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = 'owner@example.com';
+    process.env.MM_OWNER_TAILSCALE_LOGINS = 'owner@example.com';
     const ts = 'utkarsh-1.tailfa041a.ts.net';
     expect(accessRole(headers(ts, PEER_LOCAL, 'owner@example.com'))).toBe('owner');
     expect(accessRole(headers(ts, PEER_LOCAL, 'friend@example.com'))).toBe('tester');

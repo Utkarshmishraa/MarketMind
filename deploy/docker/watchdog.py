@@ -1623,8 +1623,8 @@ def run_survey(image: str, keys: list[str], docker=None) -> tuple[dict | None, s
     try:
         out = docker("run", "--rm", "--network", "none", "--user", "0", "--cpus", "1", *mounts, image,
                      "nice", "-n", "19", "ionice", "-c", "3", "python", "-m", "data_backup.storage_survey",
-                     "--root", "/v", "--catalogue", "/opt/mia/config/storage_stores.json",
-                     "--config-dir", "/opt/mia/config", timeout=STORAGE_SURVEY_TIMEOUT_S)
+                     "--root", "/v", "--catalogue", "/opt/core/config/storage_stores.json",
+                     "--config-dir", "/opt/core/config", timeout=STORAGE_SURVEY_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as exc:
         return None, f"the survey container did not finish: {type(exc).__name__}"
     line = next((ln for ln in reversed((out.stdout or "").splitlines()) if ln.startswith("{")), None)

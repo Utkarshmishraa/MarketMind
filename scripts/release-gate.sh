@@ -18,7 +18,7 @@
 # env: GATE_JOBS (worker capacity; default 3/4 of the CPUs, half inside the change freeze, capped by free memory:
 #      scripts/heavy-run.sh heavy_gate_jobs, deploy/ops.conf GATE_MB_PER_SLOT after GATE_MEM_RESERVE_MB; a next build and
 #      the client e2e take 2-4 each; no new job starts while free memory is below GATE_MIN_FREE_MB),
-#      GATE_KEEP=1 (keep the temp tree and per-suite logs), MIA_PY, AIAD_PY,
+#      GATE_KEEP=1 (keep the temp tree and per-suite logs), CORE_PY, AI_PY,
 #      CLIENT_NM, PLAYWRIGHT_MODULE, PLAYWRIGHT_BROWSERS_PATH, GATE_ALLOW_NO_BROWSER.
 #
 # How the parallel run keeps the verdicts of one serial run:
@@ -49,12 +49,12 @@ COMMIT="${1:-HEAD}"
 if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then
   python3 "$REPO/scripts/market_hours_guard.py" "release gate$([ "$GATE_AREA" = all ] || echo " --area $GATE_AREA")" || exit 2
 fi
-MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
-# T-867: the signal-engine tests fail (not skip) when MIA_PY lacks pyarrow/polars/duckdb/numba
+CORE_PY="${CORE_PY:-/opt/marketmind/mia/.venv/bin/python}"
+# T-867: the signal-engine tests fail (not skip) when CORE_PY lacks pyarrow/polars/duckdb/numba
 # (core/collector/tests/conftest.py); provision with core/scripts/install-signal-engine-optional.sh.
 export SIGNAL_ENGINE_REQUIRE_STACK=1
 # The deployed ai venv has no pytest; the dev venv does (pip install -e "aiad[dev]").
-AIAD_PY="${AIAD_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
+AI_PY="${AI_PY:-$( [ -x /var/tmp/aiad-test/bin/python ] && echo /var/tmp/aiad-test/bin/python || echo /opt/marketmind/aiad/.venv/bin/python)}"
 # T-929: worker slots scale with the VM's CPUs (owner 17 Oct: WSL raised to 16): 3/4 of them outside market hours
 # (6 on 8 CPUs, 12 on 16), half inside the change freeze so the live Docker stack keeps CPU headroom (the
 # hotfix lane is the only gate that runs inside the freeze).
@@ -125,20 +125,20 @@ shopt -s nullglob
 # stops the gate here (the suites never start). The same files are left out of the suites below (GUARD_IGNORE), so each
 # runs once per gate. Guards are never taken from the cache (T-1708).
 GUARDS_LOG="$LOGS/guards.log"
-if ! TMPDIR="$TMPS" MIA_PY="$MIA_PY" GATE_CACHE="$GATE_CACHE" bash "$WORK/scripts/guards.sh" "$WORK" "$sha" >"$GUARDS_LOG" 2>&1; then
+if ! TMPDIR="$TMPS" CORE_PY="$CORE_PY" GATE_CACHE="$GATE_CACHE" bash "$WORK/scripts/guards.sh" "$WORK" "$sha" >"$GUARDS_LOG" 2>&1; then
   grep -vE '^GUARDS (PASSED|FAILED)' "$GUARDS_LOG" | tail -60
   echo "[FAIL] guards (step 0) — tests/guards.txt: fix the guard before the suites run (log $GUARDS_LOG)"
   echo "RELEASE GATE FAILED for $sha: guards — do not push."
   exit 1
 fi
 grep -E '^\[PASS\] guards' "$GUARDS_LOG"
-mapfile -t GUARD_ENTRIES < <("$MIA_PY" "$WORK/tests/ops/architecture/source_scan.py" guards "$WORK")
+mapfile -t GUARD_ENTRIES < <("$CORE_PY" "$WORK/tests/ops/architecture/source_scan.py" guards "$WORK")
 [ "${#GUARD_ENTRIES[@]}" -gt 0 ] || { echo "cannot read tests/guards.txt"; exit 2; }
 
 # Test files that assert on wall-clock time (repo-relative), kept out of the parallel phase and run serially at the end.
 # T-1709: the files that carry `pytestmark = pytest.mark.timing` (the hand-kept list is gone); the meta-check
 # tests/ops/test_t1709_timing_marker.py fails when a file asserts an elapsed wall-clock upper bound without the marker.
-mapfile -t TIMING < <("$MIA_PY" "$WORK/tests/ops/architecture/source_scan.py" timing "$WORK") \
+mapfile -t TIMING < <("$CORE_PY" "$WORK/tests/ops/architecture/source_scan.py" timing "$WORK") \
   && [ "${#TIMING[@]}" -gt 0 ] || { echo "cannot list the timing-marked test files"; exit 2; }
 
 # ---------------------------------------------------------------- suite helpers (run inside a job's subshell)
@@ -247,7 +247,7 @@ shard_plan() {   # id name dir n nprefix prefix... pytest-args...
   local log c; log="$(logname "$name").collect"
   (cd "$dir" && PYTHONDONTWRITEBYTECODE=1 "${prefix[@]}" -m pytest --rootdir "$dir" "$@" --collect-only) >"$log" 2>&1; c=$?
   if [ "$c" = 0 ]; then
-    "$MIA_PY" "$GATE_SHARDS_PY" plan --collect-log "$log" --shards "$n" --out-prefix "$RES/$id.shard" \
+    "$CORE_PY" "$GATE_SHARDS_PY" plan --collect-log "$log" --shards "$n" --out-prefix "$RES/$id.shard" \
       --weights "$GATE_SHARD_SEED" --weights "$GATE_CACHE/durations-$id.json" >>"$log" 2>&1 || c=3
   fi
   echo "$c" >"$RES/$id.collect.code"
@@ -270,9 +270,9 @@ shard_agg() {    # id name n split(0|1): the suite's one result, as run (split=0
   if [ "$c" != 0 ]; then cp "$log.collect" "$out"
   else
     for k in $(seq 1 "$n"); do codes="$codes${codes:+,}$(cat "$log.s$k.code" 2>/dev/null || echo 3)"; logs+=("$log.s$k"); done
-    "$MIA_PY" "$GATE_SHARDS_PY" summarize --expected "$RES/$id.shard.expected" --codes "$codes" --out "$out" "${logs[@]}"; c=$?
+    "$CORE_PY" "$GATE_SHARDS_PY" summarize --expected "$RES/$id.shard.expected" --codes "$codes" --out "$out" "${logs[@]}"; c=$?
     # balancing data for the next run only (never changes which tests run)
-    "$MIA_PY" "$GATE_SHARDS_PY" durations --cache "$GATE_CACHE/durations-$id.json" --files-prefix "$RES/$id.shard" \
+    "$CORE_PY" "$GATE_SHARDS_PY" durations --cache "$GATE_CACHE/durations-$id.json" --files-prefix "$RES/$id.shard" \
       --shards "$n" "$RES/$id".s*.xml >>"$log.collect" 2>&1
   fi
   if [ "$split" = 1 ]; then echo "$c" >"$out.code"; else verdict "$name" "$c" "$out"; fi
@@ -385,7 +385,7 @@ fi
 WEB_ON=0; [ -x "$CLIENT_NM/.bin/vitest" ] && WEB_ON=1
 
 # --- Python suites, in src/ (long ones first)
-pysuite orch "orchestrator+replay" "$WORK/core" ideas/tests 1 "$MIA_PY" -q -p no:cacheprovider
+pysuite orch "orchestrator+replay" "$WORK/core" ideas/tests 1 "$CORE_PY" -q -p no:cacheprovider
 # T-1132 (owner 20 Oct: faster gate): the client e2e chain (~210 s at 4 workers) is the gate's critical path;
 # outside market hours it runs 6 Playwright workers on 3 slots (every spec is mocked with a fixed clock).
 # T-1406: outside market hours one client-e2e slot per three gate slots (2..4) and two Playwright workers per slot: 6 workers
@@ -403,21 +403,21 @@ PW_WORKERS="$(source "$REPO/scripts/heavy-run.sh" && heavy_pw_workers "$PW_WORKE
 # is not queued until that date (the nightly full suite and precheck client included); the production build still runs
 if PW_OFF="$(source "$WORK/scripts/heavy-run.sh" && heavy_playwright_off)"; then echo "$PW_OFF"
 else [ "$WEB_ON" = 1 ] && job cliente2e "$E2E_W" "$web_deps" "client e2e" client_e2e; fi
-pysuite server "server" "$WORK/core/broker" tests 1 "$MIA_PY" -q -p no:cacheprovider
+pysuite server "server" "$WORK/core/broker" tests 1 "$CORE_PY" -q -p no:cacheprovider
 i=0
 # core/tests contains JavaScript; its node/browser jobs below own that coverage.
 # Registering it with pytest produced exit 5 (no tests), never Python coverage.
 for d in trades/tests shared/observability/tests collector/tests strategy_lab/tests data_quality/tests data_backup/tests jobs/tests; do
-  i=$((i+1)); [ -d "$WORK/core/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/core" "$d" 1 "$MIA_PY" -q -p no:cacheprovider
+  i=$((i+1)); [ -d "$WORK/core/$d" ] && pysuite "mia$i" "mia-$d" "$WORK/core" "$d" 1 "$CORE_PY" -q -p no:cacheprovider
 done
-[ -d "$WORK/core/market_data/tests" ] && pysuite insight "insight_data" "$WORK/core" market_data/tests 1 "$MIA_PY" -q -p no:cacheprovider
+[ -d "$WORK/core/market_data/tests" ] && pysuite insight "insight_data" "$WORK/core" market_data/tests 1 "$CORE_PY" -q -p no:cacheprovider
 # T-1492: the fixture day 09:15-13:00 in the run_day sandbox, a restart, 13:00-15:30 with the candidate over the same
 # store: every pass completes with no store / inbox ValueError and no history conflict (the 23 Oct 13:27 failure)
-pysuite restart "restart mid-session over a recorded store" "$WORK/core" backtest/tests/test_restart_midday.py 1 "$MIA_PY" -q -p no:cacheprovider
+pysuite restart "restart mid-session over a recorded store" "$WORK/core" backtest/tests/test_restart_midday.py 1 "$CORE_PY" -q -p no:cacheprovider
 # T-1531: the rest of backtest/tests (backtest, sandbox, archive and study tests) was run by no gate suite
-pysuite replay "replay_lab" "$WORK/core" backtest/tests 1 "$MIA_PY" -q -p no:cacheprovider --ignore=backtest/tests/test_restart_midday.py
+pysuite replay "replay_lab" "$WORK/core" backtest/tests 1 "$CORE_PY" -q -p no:cacheprovider --ignore=backtest/tests/test_restart_midday.py
 # PYTHONPATH makes the exported source win over an editable install that points at the working tree.
-pysuite aiad "aiad" "$WORK/ai" tests 3 env PYTHONPATH="$WORK/ai/src" "$AIAD_PY" -q -p no:cacheprovider
+pysuite aiad "aiad" "$WORK/ai" tests 3 env PYTHONPATH="$WORK/ai/src" "$AI_PY" -q -p no:cacheprovider
 # The ADR-8 import-boundary tests (ideas/tests/test_t290_t289_hardening.py) run in the orchestrator suite; the old
 # separate "-k imports" job ran the same tests a second time (owner 24 Oct 2026: no duplicate gate items).
 
@@ -439,7 +439,7 @@ docker_context() {
   ctx="$(MARKETMIND_REPO_ROOT="$REPO" MARKETMIND_CONTEXT_BASE="$ROOT/docker-context" GIT_CONFIG_COUNT=1 \
          GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*' bash "$WORK/deploy/docker/run-docker.sh" context --ref "$full" 2>"$log")" \
     || { echo "[FAIL] docker context — build context"; tail -5 "$log"; fail "docker-context"; return 0; }
-  "$MIA_PY" "$WORK/scripts/docker_context_check.py" --compose "$WORK/deploy/docker/compose.yaml" --context "$ctx" >>"$log" 2>&1; rc=$?
+  "$CORE_PY" "$WORK/scripts/docker_context_check.py" --compose "$WORK/deploy/docker/compose.yaml" --context "$ctx" >>"$log" 2>&1; rc=$?
   if [ "$rc" = 0 ]; then echo "[PASS] docker context — every COPY source of $(grep -c 'COPY source(s) present' "$log") images is in the deploy context"
   else echo "[FAIL] docker context — a Dockerfile COPY source is missing from the deploy context (exit $rc)"; grep -v 'present$' "$log" | tail -10; fail "docker-context"; fi
   return 0
@@ -459,7 +459,7 @@ if ls "$WORK"/core/tests/*.js >/dev/null 2>&1; then
   job nodetest 1 "" "orchestrator dashboard (node --test)" run "orchestrator dashboard (node --test)" "$WORK/core" node --test $(cd "$WORK/core" && ls tests/*.js)
 fi
 if [ -d "$WORK/tests/ops" ]; then
-  pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$MIA_PY" -q -p no:cacheprovider
+  pysuite ops "ops policy + go/no-go" "$WORK" tests/ops 1 "$CORE_PY" -q -p no:cacheprovider
 fi
 # T-1531: the node tests beside the browser scripts (tests/e2e/*.test.cjs: the post-deploy smoke's 5xx and speed-budget
 # checks with a fake app on a local port); Playwright from the client's node_modules

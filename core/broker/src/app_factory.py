@@ -187,7 +187,7 @@ async def lifespan(app: FastAPI):
         from src.services.trade_journal import start as start_journal, stop as stop_journal
         start_journal()
         from src.services import gateway_shadow
-        gateway_shadow.start()   # T-1830 prep: gateway vs direct account reads, while MIA_KITE_GATEWAY_READS is off
+        gateway_shadow.start()   # T-1830 prep: gateway vs direct account reads, while MM_KITE_GATEWAY_READS is off
         from src.services.chart_history_service import warm_parsed_caches
         warm_parsed_caches()   # T-1675: disk only, in the background; never delays startup or health
         from src.controllers import session_controller

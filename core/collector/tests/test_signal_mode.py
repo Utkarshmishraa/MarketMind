@@ -11,7 +11,7 @@ def override(tmp_path, monkeypatch, text):
     f = tmp_path / "override.yaml"
     if text is not None:
         f.write_text(text, encoding="utf-8")
-    monkeypatch.setenv("MIA_SIGNAL_ENGINE_OVERRIDE", str(f))
+    monkeypatch.setenv("MM_SIGNAL_ENGINE_OVERRIDE", str(f))
     return f
 
 

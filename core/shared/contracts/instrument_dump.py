@@ -14,7 +14,7 @@ from pathlib import Path
 
 GZIP_MAGIC = b"\x1f\x8b"
 # Where the after-close jobs find the Insight data service's cache (the dumps above), mounted read-only for them.
-INSIGHT_STATE_DIR = Path(os.getenv("MIA_INSIGHT_STATE_DIR") or "/var/lib/mia/insight-data")
+INSIGHT_STATE_DIR = Path(os.getenv("MM_INSIGHT_STATE_DIR") or "/var/lib/core/insight-data")
 
 
 def day_dump(cache_dir: Path | str, exchange: str, day: date | str) -> Path | None:

@@ -44,11 +44,11 @@ def minute_history_coverage(session: date, *, data_dir: Path | None = None) -> d
     """
     from config_cache import memo_by_stat
     if data_dir is None:
-        configured = os.getenv("MIA_MINUTE_HISTORY_DIR")
+        configured = os.getenv("MM_MINUTE_HISTORY_DIR")
         if configured:
             data_dir = Path(configured)
         else:
-            root = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
+            root = Path(os.getenv("MM_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
             data_dir = root / "minute_history" / "minute"
     target, folder = session.isoformat(), Path(data_dir)
     try:

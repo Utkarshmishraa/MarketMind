@@ -13,7 +13,7 @@ the managed one through backtest.research.managed_exit.
 A PASS is a proposal to the owner; nothing here changes an alert, an exit or a setting. No Kite, no order.
 
     python -m backtest.tools.lane_managed_exit_study --data-dir R --replay local-data/reviews/2026-11-12-lane-replay-all-days.result.json
-    python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards $MIA_SCORECARD_DIR
+    python -m backtest.tools.lane_managed_exit_study --data-dir R --scorecards $MM_SCORECARD_DIR
 """
 from __future__ import annotations
 
@@ -128,7 +128,7 @@ def _by_session(rows: list[dict]) -> dict[str, list[dict]]:
 def main(argv=None) -> int:
     from backtest.tools import lane_entry_cutoff_study as rows_of
     parser = argparse.ArgumentParser(description="T-3359 lane managed-exit study (SIMULATED; no orders).")
-    parser.add_argument("--data-dir", required=True, help="the replay data root (MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--data-dir", required=True, help="the replay data root (MM_BACKTEST_DATA_DIR)")
     parser.add_argument("--replay", help="the 19-day replay result JSON: in-sample description")
     parser.add_argument("--scorecards", help="the nightly scorecard folder: the forward verdict")
     args = parser.parse_args(argv)

@@ -9,7 +9,7 @@ DOCS = tuple(ROOT / rel for rel in (
     "docs/MIGRATION_CHECKLIST.md", "docs/AI_MIGRATION_PLAN.md", "docs/designs/T-2507-one-job-per-page.md",
 ))
 REMOVED_SETTINGS = (
-    "SESSION_PRE_OPEN_FROM", "AIAD_MARKET_WINDOW_IST", "AI_WARM_WINDOW", "live_window_start",
+    "SESSION_PRE_OPEN_FROM", "AI_MARKET_WINDOW_IST", "AI_WARM_WINDOW", "live_window_start",
     "blackout_weekdays", "SESSION_RECORDER_STOP_IST", "INSTRUMENTS_READY",
 )
 

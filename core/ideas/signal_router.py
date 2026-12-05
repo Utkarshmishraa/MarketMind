@@ -62,7 +62,7 @@ ENTRY_QUOTE_TIMEOUT_S = 1.0   # T-3074: bound on the one no-wait read of a paper
 PAPER_CAPPED = "PAPER_CAPPED"   # T-3074: the reason mark of a signal the paper cap kept from becoming an idea
 PAPER_LINE = ("PAPER: being tested on paper (T-3021): never alerts, never Ready to take; judged by the owner's proof rule "
               "after 30 paper ideas")
-CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
+CONFIG_ENV = "MM_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 RATE_ENV = "SIGNAL_POST_RATE_PER_MIN"

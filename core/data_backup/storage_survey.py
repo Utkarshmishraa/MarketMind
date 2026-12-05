@@ -12,8 +12,8 @@ Two halves, one module:
   nothing on disk is reported ``missing``. It never writes: databases are opened ``mode=ro`` (connect_db() would set WAL,
   which is a write; same rule as data_backup.snapshot).
 
-      python -m data_backup.storage_survey --root /v --catalogue /opt/mia/config/storage_stores.json \\
-          --config-dir /opt/mia/config
+      python -m data_backup.storage_survey --root /v --catalogue /opt/core/config/storage_stores.json \\
+          --config-dir /opt/core/config
 
 * ``backups`` / ``host_body`` run on the HOST (the watchdog loads this file by path): the last after-close copy,
   hourly safety copy, nightly snapshot and external-drive copy from local-data/volume-backup/copies.jsonl and

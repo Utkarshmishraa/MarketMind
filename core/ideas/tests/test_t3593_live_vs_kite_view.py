@@ -18,7 +18,7 @@ def test_the_research_tab_carries_the_live_vs_kite_block(tmp_path):
 
 
 def test_without_a_night_run_the_block_says_why(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     view = bv.BacktestView(tmp_path / "trading.sqlite3", None, summary=lambda: SUMMARY, research=lambda: RESEARCH)
     got = view._tab("research-rules", SUMMARY)["live_vs_kite"]
     assert got["state"] == "UNAVAILABLE" and "bar_parity" in got["reason"]

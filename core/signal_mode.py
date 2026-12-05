@@ -2,7 +2,7 @@
 
 The repo's core/config/signal_engine.yaml is in git and is identical on every machine; whether THIS machine lets engine
 signals become approvable ideas is a per-machine operating decision. It is therefore kept in a small file OUTSIDE the
-git tree (default /etc/mia/collector.override.yaml, env MIA_SIGNAL_ENGINE_OVERRIDE) so an update never changes it:
+git tree (default /etc/marketmind/collector.override.yaml, env MM_SIGNAL_ENGINE_OVERRIDE) so an update never changes it:
 
     gateway:
       mode: submit        # or observe
@@ -24,8 +24,8 @@ from pathlib import Path
 
 import yaml
 
-OVERRIDE_ENV = "MIA_SIGNAL_ENGINE_OVERRIDE"
-DEFAULT_OVERRIDE = Path("/etc/mia/collector.override.yaml")
+OVERRIDE_ENV = "MM_SIGNAL_ENGINE_OVERRIDE"
+DEFAULT_OVERRIDE = Path("/etc/marketmind/collector.override.yaml")
 MODES = ("observe", "submit")
 
 

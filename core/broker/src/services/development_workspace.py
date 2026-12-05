@@ -13,12 +13,12 @@ import re
 
 ROOT = Path(__file__).resolve().parents[3]
 # One board for core + ai at the MarketMind root (4 Oct 2026). T-2358: in Docker the live board is the checkout's
-# docs folder mounted read-only (MIA_BOARD_FILE), never a copy built into the image, so a tasks.py write shows at once.
-TRACKER = Path(os.getenv('MIA_BOARD_FILE') or ROOT.parent / 'docs' / 'BOARD.md')
+# docs folder mounted read-only (MM_BOARD_FILE), never a copy built into the image, so a tasks.py write shows at once.
+TRACKER = Path(os.getenv('MM_BOARD_FILE') or ROOT.parent / 'docs' / 'BOARD.md')
 # T-2589 (owner 1 Nov 2026: "I have to keep asking for board update"): the host's deploy log, one row per deploy,
 # rollback, hotfix or collector deploy. In Docker the host folder local-data/deploy-smoke is mounted read-only
-# (MIA_DEPLOY_LOG_FILE, the same pattern as the board); in a checkout it is read in place. Never git in a container.
-DEPLOY_LOG = Path(os.getenv('MIA_DEPLOY_LOG_FILE') or ROOT.parent / 'local-data' / 'deploy-smoke' / 'deploy-log.tsv')
+# (MM_DEPLOY_LOG_FILE, the same pattern as the board); in a checkout it is read in place. Never git in a container.
+DEPLOY_LOG = Path(os.getenv('MM_DEPLOY_LOG_FILE') or ROOT.parent / 'local-data' / 'deploy-smoke' / 'deploy-log.tsv')
 
 
 def task_state(value: str) -> str:
@@ -189,7 +189,7 @@ SUMMARY = {'week_days': 7,       # the page's "finished this week" window (lib/d
            'releases': 10}       # T-2589: the newest releases (deploy-log rows) the summary sends
 # T-2476: the newest N rows of each section the summary read sends (needs you, being built, finished); the true counts
 # stay in `counts`, the full list is the All tickets read. Registry: ops.dev_board_summary_rows.
-SUMMARY_ROWS_ENV = 'MIA_DEV_BOARD_SUMMARY_ROWS'
+SUMMARY_ROWS_ENV = 'MM_DEV_BOARD_SUMMARY_ROWS'
 SUMMARY_ROWS_DEFAULT = 40
 
 

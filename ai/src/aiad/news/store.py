@@ -1,7 +1,7 @@
 """ai's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
 
-File: AIAD_NEWS_DB, else <ai data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
-Retention: stories not seen for AIAD_NEWS_RETENTION_DAYS (default 90, T-1067) are pruned after each run, except a
+File: AI_NEWS_DB, else <ai data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
+Retention: stories not seen for AI_NEWS_RETENTION_DAYS (default 90, T-1067) are pruned after each run, except a
 company's results and corporate actions (aiad.news.retention), and every prune is counted in news_retention_runs.
 core's server keeps
 its own old store (news.db) untouched as evidence until the owner verifies the move; its copy (T-1257,
@@ -26,7 +26,7 @@ MAX_SCAN_WINDOW = 40000   # T-3099: a page's window (30 days: about 14,300 stori
 
 
 def db_path() -> Path:
-    override = os.environ.get("AIAD_NEWS_DB", "").strip()
+    override = os.environ.get("AI_NEWS_DB", "").strip()
     if override:
         return Path(override)
     from aiad.storage.db import default_data_dir
@@ -35,7 +35,7 @@ def db_path() -> Path:
 
 def retention_days() -> int:
     try:
-        days = int(os.environ.get("AIAD_NEWS_RETENTION_DAYS", str(RETENTION_DAYS_DEFAULT)))
+        days = int(os.environ.get("AI_NEWS_RETENTION_DAYS", str(RETENTION_DAYS_DEFAULT)))
     except ValueError:
         return RETENTION_DAYS_DEFAULT
     return max(1, min(3650, days))

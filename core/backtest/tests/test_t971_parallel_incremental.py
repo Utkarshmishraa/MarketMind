@@ -251,7 +251,7 @@ def test_cli_run_streams_the_artifacts_and_reports_the_compute(tmp_path, data, m
     _, sessions = data
     root = tmp_path / "root"
     _root(root, sessions)
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(root))
     monkeypatch.setenv("BATCH_RESULT_FILE", str(tmp_path / "result.json"))
     assert cli.main(["run", "--workers", "2"]) == 0
     first = (root / "backtest" / "rejected_candidates.jsonl").read_bytes()

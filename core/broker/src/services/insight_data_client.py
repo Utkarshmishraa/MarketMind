@@ -60,7 +60,7 @@ def _gateway_get(path: str, client: Any = None, timeout: float = 15) -> dict:
 
 def account(name: str, client: Any = None, account: str | None = None) -> Any:
     """T-1554 / T-1555: one account read (holdings, trades, orders, profile, margins) through the market-data gateway,
-    used while MIA_KITE_GATEWAY_READS is on; the Kite ``data`` as Kite returned it. T-3396: ``account`` reads that Kite
+    used while MM_KITE_GATEWAY_READS is on; the Kite ``data`` as Kite returned it. T-3396: ``account`` reads that Kite
     account's own book on its own key and budget (never another account's key)."""
     query = f"?account={account}" if account else ""
     return _gateway_get(f"/api/account/{name}{query}", client).get("data")

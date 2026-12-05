@@ -1,5 +1,5 @@
 // T-1403 (T-1394 section 6.9, owner 22 Oct): the ONE label on every AI answer. It names the provider ("AI · qwen3:8b ·
-// local"; Claude / Codex only on machines that opt in via AIAD_ANALYSIS_PROVIDERS, named as they are), says "not advice",
+// local"; Claude / Codex only on machines that opt in via AI_ANALYSIS_PROVIDERS, named as they are), says "not advice",
 // and says plainly when the AI is off. Computed values (rules, indicators, risk maths) never carry it. Replaces AiChip:
 // the owner's 22 Oct layout decision names the model, superseding the 8 Oct "AI only" chip. Presentation only.
 export const NOT_ADVICE = 'not advice';

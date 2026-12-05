@@ -2,13 +2,13 @@
 
 Read-only: sizes come from file sizes and simple SQL counts; nothing is deleted or vacuumed here.
 Thresholds (environment of aiad-api):
-  AIAD_DISK_WARN_FREE_GB        warn when a store's filesystem has less free space than this (default 5)
-  AIAD_DISK_WARN_FREE_PERCENT   ... or less than this share free (default 10)
-  AIAD_DISK_HOST_PATH           under WSL: a path on the Windows drive that holds the WSL virtual disk (e.g. /mnt/c)
+  AI_DISK_WARN_FREE_GB        warn when a store's filesystem has less free space than this (default 5)
+  AI_DISK_WARN_FREE_PERCENT   ... or less than this share free (default 10)
+  AI_DISK_HOST_PATH           under WSL: a path on the Windows drive that holds the WSL virtual disk (e.g. /mnt/c)
 
 WSL virtual disk (T-221): a store on WSL's ext4 root lives in a VHDX whose size is a virtual ceiling (~1 TB), not
 the Windows drive behind it, so its "free" figure says nothing about when the disk really fills. Such filesystems
-are marked `virtual_disk`; the days-until-full projection then uses the free space of AIAD_DISK_HOST_PATH when it
+are marked `virtual_disk`; the days-until-full projection then uses the free space of AI_DISK_HOST_PATH when it
 is set (and warns when that drive is low), and is otherwise reported as unknown instead of a meaningless number.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ def thresholds() -> dict[str, float]:
             return max(0.0, float(os.environ.get(name, default)))
         except ValueError:
             return default
-    return {"free_gb": num("AIAD_DISK_WARN_FREE_GB", 5.0), "free_percent": num("AIAD_DISK_WARN_FREE_PERCENT", 10.0)}
+    return {"free_gb": num("AI_DISK_WARN_FREE_GB", 5.0), "free_percent": num("AI_DISK_WARN_FREE_PERCENT", 10.0)}
 
 
 def sqlite_bytes(path: Path) -> int | None:
@@ -86,7 +86,7 @@ def filesystem(path: Path, limits: dict[str, float] | None = None) -> dict[str, 
 
 
 VIRTUAL_DISK_NOTE = ("WSL virtual disk: free space is the virtual disk's ceiling, not the Windows drive behind it; "
-                     "set AIAD_DISK_HOST_PATH (e.g. /mnt/c) to project from the real drive")
+                     "set AI_DISK_HOST_PATH (e.g. /mnt/c) to project from the real drive")
 _WINDOWS_BACKED = {"9p", "v9fs", "drvfs", "virtiofs"}   # WSL mounts that are Windows drives themselves
 
 
@@ -123,7 +123,7 @@ def _device(path: Path) -> int | None:
 
 
 def _host_filesystem(limits: dict[str, float]) -> dict[str, Any] | None:
-    raw = os.environ.get("AIAD_DISK_HOST_PATH", "").strip()
+    raw = os.environ.get("AI_DISK_HOST_PATH", "").strip()
     if not raw:
         return None
     fs = filesystem(Path(raw), limits)

@@ -397,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config()
     root = data_root(config)
     if root is None:
-        print("no replay data root found (MIA_BACKTEST_DATA_DIR or config/backtest.yaml data.roots)", file=sys.stderr)
+        print("no replay data root found (MM_BACKTEST_DATA_DIR or config/backtest.yaml data.roots)", file=sys.stderr)
         return 2
     record = build(root, config)
     write(record, path(root, config), SOURCE_DATA_JOBS)

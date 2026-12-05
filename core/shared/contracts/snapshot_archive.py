@@ -2,7 +2,7 @@
 
 market-data owns the chain snapshot store and its schema. After the close its archive job exports each completed
 session's chain snapshots, chain rows and index snapshots into one folder per day (gzip JSON lines plus a manifest of
-row counts, sizes and SHA-256 checksums), in the jobs-owned archive volume (``MIA_ARCHIVE_DIR``). A research or archive
+row counts, sizes and SHA-256 checksums), in the jobs-owned archive volume (``MM_ARCHIVE_DIR``). A research or archive
 job that needs a session's chain reads that export here, never the live store: the folder's place and its verification
 are this one module (market_data.archive uses the same functions).
 
@@ -33,7 +33,7 @@ def data_dir() -> Path:
 
 
 def archive_dir() -> Path:
-    value = os.getenv("MIA_ARCHIVE_DIR", "").strip()
+    value = os.getenv("MM_ARCHIVE_DIR", "").strip()
     return Path(value) if value else data_dir() / "archive"
 
 

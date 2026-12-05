@@ -72,8 +72,8 @@ def test_same_requirement_files_and_pins():
     web = recipes()["web"]
     assert "COPY web/package.json web/package-lock.json ./" in web and "npm ci" in web and "npm install" not in web
     ai = recipes()["ai"].replace(" --root-user-action=ignore", "")   # the locked dependencies first, then the package itself without re-resolving them
-    assert "COPY requirements/runtime.lock.txt /tmp/aiad-runtime.lock.txt" in ai and "['project']['dependencies']" not in ai
-    assert "--no-deps --no-build-isolation /opt/aiad" in ai
+    assert "COPY requirements/runtime.lock.txt /tmp/ai-runtime.lock.txt" in ai and "['project']['dependencies']" not in ai
+    assert "--no-deps --no-build-isolation /opt/ai" in ai
     jobs = recipes()["jobs"].replace(" --root-user-action=ignore", "")   # T-2123: the same pins as the collector
     assert "-c /tmp/runtime.lock.txt -r /tmp/signal-engine.optional.txt" in jobs
     assert COMPOSE["services"]["jobs"]["build"] == COMPOSE["x-signal-stack-build"]

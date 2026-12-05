@@ -1,4 +1,4 @@
-"""T-1067 news as evidence, not an archive: the AI news store keeps 90 days of headlines (AIAD_NEWS_RETENTION_DAYS, the
+"""T-1067 news as evidence, not an archive: the AI news store keeps 90 days of headlines (AI_NEWS_RETENTION_DAYS, the
 store's existing setting) and a named company's results and corporate actions past that window; every prune is
 counted (rows before and after, removed, events kept) and stored, never silent. Old code: a 30-day window, every old
 story pruned (company events too) and only the removed count returned. SIMULATED stories, fixed clock."""
@@ -23,8 +23,8 @@ def story(key: str, title: str, symbols: list[str], seen: datetime) -> tuple:
 
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.delenv("AIAD_NEWS_RETENTION_DAYS", raising=False)
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.delenv("AI_NEWS_RETENTION_DAYS", raising=False)
     c = store.connect()
     old, recent = NOW - timedelta(days=120), NOW - timedelta(days=60)
     rows = [story("a" * 32, "Infosys Q2 results: net profit up 8%", ["INFY"], old),
@@ -40,9 +40,9 @@ def conn(tmp_path, monkeypatch):
 
 
 def test_the_window_is_90_days_by_default_through_the_existing_setting(monkeypatch):
-    monkeypatch.delenv("AIAD_NEWS_RETENTION_DAYS", raising=False)
+    monkeypatch.delenv("AI_NEWS_RETENTION_DAYS", raising=False)
     assert contracts.RETENTION_DAYS_DEFAULT == 90 and store.retention_days() == 90
-    monkeypatch.setenv("AIAD_NEWS_RETENTION_DAYS", "45")
+    monkeypatch.setenv("AI_NEWS_RETENTION_DAYS", "45")
     assert store.retention_days() == 45
 
 

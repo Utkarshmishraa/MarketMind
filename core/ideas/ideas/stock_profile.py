@@ -40,7 +40,7 @@ def cap_bucket_config(settings_path: Path = SETTINGS_PATH) -> list[dict]:
 
 
 def catalogue_dir() -> Path | None:
-    """``<data root>/catalogue`` using the backtest data root rules (MIA_BACKTEST_DATA_DIR, then configured roots)."""
+    """``<data root>/catalogue`` using the backtest data root rules (MM_BACKTEST_DATA_DIR, then configured roots)."""
     try:
         from backtest.core import data_root, load_config
         root = data_root(load_config())

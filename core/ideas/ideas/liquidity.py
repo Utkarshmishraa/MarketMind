@@ -49,7 +49,7 @@ from ideas.inbox import HELD_BACKTEST
 from shared.observability.supervisor import report_process
 from ideas.loopback_url import caller_headers
 
-_TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MIA_QUOTE_TAPE_DIR is set
+_TAPE = QuoteTape.from_env(DESK_TAPE_FILE)   # T-827: off unless MM_QUOTE_TAPE_DIR is set
 
 _log = logging.getLogger(__name__)
 CACHE: dict[str, tuple[float, dict | None]] = memory_policy.BoundedDict(memory_policy.LIQUIDITY_CACHE_MAX)   # T-3062
@@ -1320,7 +1320,7 @@ def _display_contract(item: dict, closed: bool = False) -> dict | None:
 # the close every card fell to UNAVAILABLE (and a card with a gate quote got no display quote at all). Outside the F&O
 # continuous session (shared.session, the answer the monitor and the Tracker use) every option idea card now gets state
 # MARKET_CLOSED with the contract's LAST stored premium and its own time: the newest live quote this process kept (in
-# memory), else the newest line of the recorded quote tape (MIA_QUOTE_TAPE_DIR: desk_quotes.ndjson and Insight's
+# memory), else the newest line of the recorded quote tape (MM_QUOTE_TAPE_DIR: desk_quotes.ndjson and Insight's
 # option_quotes.ndjson in the latest session folders). Nothing is fetched (no Kite, no Insight) while closed. Display
 # only, never a gate input.
 MARKET_CLOSED = "MARKET_CLOSED"

@@ -637,7 +637,7 @@ def main(argv: list[str] | None = None) -> int:
     bt = load_config()
     root = data_root(bt)
     if root is None or not root.is_dir():
-        print("no replay data root found (config/backtest.yaml data.roots or MIA_BACKTEST_DATA_DIR)", file=sys.stderr)
+        print("no replay data root found (config/backtest.yaml data.roots or MM_BACKTEST_DATA_DIR)", file=sys.stderr)
         return 2
     from shared.contracts.risk_rules import load_config as risk_config
     layers = ((risk_config()[0].get("backtest_gate") or {}).get("layers") or {})

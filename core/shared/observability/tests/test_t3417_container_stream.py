@@ -39,7 +39,7 @@ def _record(text):
 
 def test_a_manual_run_writes_each_log_record_and_printed_line_to_pid_1_exactly_once(proc, monkeypatch):
     fd, (out, err) = proc, _terminal(monkeypatch)
-    monkeypatch.setenv("MIA_LOG_FORMAT", "text")
+    monkeypatch.setenv("MM_LOG_FORMAT", "text")
     assert container_stream.mirror_to_container(str(fd), pid=4242, environ={}) == ["stdout", "stderr"]
     assert container_stream.mirror_to_container(str(fd), pid=4242, environ={}) == []   # idempotent: never twice
     JsonLineHandler("BATCH_SCHEDULER").emit(_record("backtest run started"))
@@ -98,7 +98,7 @@ def test_a_run_redirected_into_pid_1s_stdout_writes_each_line_once(tmp_path, mon
     both = open(fd / "1", "w", encoding="utf-8")
     monkeypatch.setattr(sys, "stdout", both)
     monkeypatch.setattr(sys, "stderr", both)
-    monkeypatch.setenv("MIA_LOG_FORMAT", "text")
+    monkeypatch.setenv("MM_LOG_FORMAT", "text")
     try:
         assert container_stream.mirror_to_container(str(fd), pid=4242, environ={}) == []
         JsonLineHandler("BATCH_SCHEDULER").emit(_record("batch plan"))

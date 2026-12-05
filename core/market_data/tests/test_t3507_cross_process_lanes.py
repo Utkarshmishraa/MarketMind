@@ -25,7 +25,7 @@ def limiter_dir(tmp_path, monkeypatch):
     for name in ("KITE_LIMITER_DIR", "KITE_LIMIT_QUOTE_PER_SECOND", "KITE_LIMIT_HISTORICAL_PER_SECOND",
                  "KITE_LIMIT_OTHER_PER_SECOND"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     return tmp_path
 
 

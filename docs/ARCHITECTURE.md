@@ -61,21 +61,21 @@ flowchart LR
 - **Web image inputs** (T-2311, 29 Oct night): the web build stage copies no `docs/` at all (the web reads the board
   only through the server API), so a board-only commit no longer rebuilds or restarts the web container.
 - **Live board** (T-2358, 30 Oct): no image carries `docs/BOARD.md`. The server mounts the checkout's `docs/` folder
-  read-only at `/opt/mia/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
-  reads `MIA_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
+  read-only at `/opt/core/board` (`MARKETMIND_BOARD_DIR`, set by Run-Docker; store `board-docs` in owners.yaml) and
+  reads `MM_BOARD_FILE`, so a `tasks.py` write shows on the Development page within its 30 s re-read, with no deploy.
 - **Live releases** (T-2589, 1 Nov): the server also mounts the host's `local-data/deploy-smoke` read-only at
-  `/opt/mia/deploy-log` (`MARKETMIND_DEPLOY_LOG_DIR`, set and created by Run-Docker; store `deploy-log`) and reads
-  `MIA_DEPLOY_LOG_FILE`: GET /development/summary serves the newest releases (one row per deploy, rollback or hotfix)
+  `/opt/core/deploy-log` (`MARKETMIND_DEPLOY_LOG_DIR`, set and created by Run-Docker; store `deploy-log`) and reads
+  `MM_DEPLOY_LOG_FILE`: GET /development/summary serves the newest releases (one row per deploy, rollback or hotfix)
   and today's activity. Each `deploy-log.tsv` row carries `commits <sha8,...>` (column 9: the commits since the previous
   passed release, from git on the host), so what shipped = the tickets whose notes name one of them; no git in a
   container. The folder holds deploy records, smoke results and test logs only, no secret.
 - **Research registry** (MVP 028, 12 Nov): ideas mounts the host's `local-data/research/registry` read-only at
-  `/opt/mia/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
+  `/opt/core/research-registry` (`MARKETMIND_RESEARCH_REGISTRY_DIR`, set and created by Run-Docker; store
   `research-registry`, owner jobs) and reads it through `MM_RESEARCH_REGISTRY`: System › Settings shows its strategies
   and experiments, labelled post-initial-tuning. Write-once JSON entries the research tools write; no secret.
 - **Model round results** (T-3650, 15 Nov): ai mounts the host's `local-data/models/eval` read-only at
-  `/var/lib/aiad-eval` (`MARKETMIND_MODEL_EVAL_DIR`, set and created by Run-Docker; store `model-eval`, owner ops) and
-  reads it through `AIAD_MODEL_EVAL_DIR`: GET /v1/model/rounds (`aiad.intelligence.model_rounds`, relayed by the server
+  `/var/lib/ai-eval` (`MARKETMIND_MODEL_EVAL_DIR`, set and created by Run-Docker; store `model-eval`, owner ops) and
+  reads it through `AI_MODEL_EVAL_DIR`: GET /v1/model/rounds (`aiad.intelligence.model_rounds`, relayed by the server
   at /ai/model/rounds) feeds the AI page's training-round cards. One `mm.ai_round.v1` file per fine-tune round (scores
   and settings, no weights, no secret), written by the training runs on the host.
 - **One single-flight rule** (T-1967 / T-2396, 30 Oct): `core/single_flight.py` (shared, owners.yaml) is the one helper for
@@ -105,7 +105,7 @@ flowchart LR
 
 Kept on purpose (no historical data moves, and the web app changes in R2): the Docker volume names
 (`orchestrator-state`, `tracker-state`, `insight-data-state`, `server-state`, `server-candles`, `replay-data`), the data
-folders and mount points (`/opt/mia/server/data`, `/opt/mia/orchestrator/data`, `/opt/mia/replay_lab/data`, and on a
+folders and mount points (`/opt/core/server/data`, `/opt/core/orchestrator/data`, `/opt/core/replay_lab/data`, and on a
 checkout `core/server/data`, `core/orchestrator/data`, `core/trade_tracker/data`, `core/replay_lab/data`,
 `core/insight_data/.cache`; one list: `core/shared/data_dirs.py`), the SQLite file names (`orchestrator.sqlite3`, ...), the
 secret file path (`SERVER_KITE_ENV_FILE`), every environment variable name (`ORCHESTRATOR_URL`, `SIGNAL_ENGINE_URL`, ...),
@@ -231,7 +231,7 @@ Volumes are listed in `deploy/docker/data-volumes.json`, stores in `core/config/
 ## 5. AI routing
 - **core:** no direct LLM calls in Orchestrator decision paths. Older server AI services are scheduled to move to ai
   (`AI_MIGRATION_PLAN.md`).
-- **ai:** local Qwen through Ollama. Cloud CLIs run only where `AIAD_ANALYSIS_PROVIDERS` opts in, with evidence only
+- **ai:** local Qwen through Ollama. Cloud CLIs run only where `AI_ANALYSIS_PROVIDERS` opts in, with evidence only
   and each answer labelled with its provider.
 - **Kite MCP:** the server's client is limited to a read-only tool allowlist; order tools are permanently excluded.
 
@@ -643,7 +643,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   last 2-3 months) and `MODELLED` (the underlying's candles with a configured synthetic contract; no IV changes, today's
   lot sizes). Stats per (symbol, family, side) after costs in `<data root>/backtest/stats.json`; the most recent 25 % of
   sessions is the holdout, never used to tune (T-052, T-187); the card and the gate read development numbers. Test
-  mode (`core/backtest/settings.yaml` `test_mode.enabled`; `MIA_TEST_MODE=0` forces it off) is refused while NSE is
+  mode (`core/backtest/settings.yaml` `test_mode.enabled`; `MM_TEST_MODE=0` forces it off) is refused while NSE is
   in session; replay runs write their own sandbox database and every message starts with "TEST / HISTORICAL REPLAY".
 - **Candles and corporate actions** (T-820): Kite re-adjusts an equity's past candles on an ex-date; indices are not
   adjusted. Every kept candle store re-reads an overlap (ideas daily bars 10 sessions, the 1-minute archive 7 days,

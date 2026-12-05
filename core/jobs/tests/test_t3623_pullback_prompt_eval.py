@@ -23,14 +23,14 @@ def ai(seen: list):
 
 
 def test_in_the_freeze_window_of_a_trading_day_nothing_runs(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     seen: list = []
     out = job.run(datetime(2026, 11, 9, 10, 0, tzinfo=IST), transport=ai(seen), anchors=FREEZE)   # a Monday session
     assert out["status"] == "HELD" and not seen
 
 
 def test_after_the_close_it_runs_the_test_set_and_reports_each_version(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "t")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "t")
     seen: list = []
     out = job.run(datetime(2026, 11, 9, 16, 30, tzinfo=IST), transport=ai(seen), anchors=FREEZE)
     assert seen == [("/v1/pullback/eval", {"off_market": True})]
@@ -39,8 +39,8 @@ def test_after_the_close_it_runs_the_test_set_and_reports_each_version(monkeypat
 
 
 def test_ai_off_is_not_a_failure(monkeypatch):
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)
-    monkeypatch.delenv("SCHEDULER_AIAD_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
+    monkeypatch.delenv("SCHEDULER_AI_TOKEN_FILE", raising=False)
     assert job.run(datetime(2026, 11, 15, 20, 0, tzinfo=IST), anchors=FREEZE)["status"] == "AI_OFF"
 
 

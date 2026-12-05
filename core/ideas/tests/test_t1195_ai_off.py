@@ -32,7 +32,7 @@ def test_off_only_when_no_connection_on_an_on_demand_host(monkeypatch, mode, exc
 
 def test_orchestrator_ai_calls_raise_the_off_text(monkeypatch):
     monkeypatch.delenv("MARKETMIND_AI_MODE", raising=False)
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-token")
 
     async def refused(coro, _deadline):
         coro.close()

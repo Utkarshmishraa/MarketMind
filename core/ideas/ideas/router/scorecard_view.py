@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 from fastapi import APIRouter, HTTPException, Query
 
-SCORECARD_ENV = "MIA_SCORECARD_DIR"   # = backtest.research.scorecard.SCORECARD_ENV (ideas does not import the research)
+SCORECARD_ENV = "MM_SCORECARD_DIR"   # = backtest.research.scorecard.SCORECARD_ENV (ideas does not import the research)
 SHOWN = ("alerts", "t1", "stopped", "time_positive", "time_negative", "open", "unknown", "paper_net", "base", "stress")
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 

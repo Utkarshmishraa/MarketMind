@@ -162,5 +162,5 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 
 The `jobs` container runs `python -m jobs.loop` (`deploy/docker/compose.yaml`): each due job is a child
 process on the schedule above, in this container only. Status and a forced run: `docker exec marketmind-prod-jobs sh -c
-"cd /opt/mia && python -m jobs.cli status"` (more in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50
+"cd /opt/core && python -m jobs.cli status"` (more in [`COMMANDS.md`](COMMANDS.md)); log: `docker logs --tail 50
 marketmind-prod-jobs`. The old units `mia-batches.service` / `mia-batches.timer` are deleted (T-1162 / T-1204).

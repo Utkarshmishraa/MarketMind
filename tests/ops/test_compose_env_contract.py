@@ -6,7 +6,7 @@ its own loopback, so a loopback default is never a working address in Docker: an
 
 How a service's code is found:
 - Python services: the module in the compose `command` (`uvicorn pkg.mod:app` or `python -m pkg.mod`) and every module
-  it imports, transitively (lazy imports inside functions count), resolved under /opt/mia and /opt/mia/broker
+  it imports, transitively (lazy imports inside functions count), resolved under /opt/core and /opt/core/broker
   (the image's PYTHONPATH). The jobs container also runs every `module:` of config/batches.yaml as `python -m`.
 - web: its tracked source (front-door route table included), not tests or Playwright configs.
 A module "reads" a variable when it holds the variable's name as a string literal (``os.getenv("X_URL")``, a
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "core"
 COMPOSE = ROOT / "deploy" / "docker" / "compose.yaml"
 BATCHES = CORE / "config" / "batches.yaml"
-PY_ROOTS = (CORE, CORE / "broker")                 # PYTHONPATH=/opt/mia:/opt/mia/broker in every Python image
+PY_ROOTS = (CORE, CORE / "broker")                 # PYTHONPATH=/opt/core:/opt/core/broker in every Python image
 URL_NAME = re.compile(r"[A-Z][A-Z0-9_]*_URL")
 # Variables whose built-in default is the right address in every container: the public Kite API host (not a service).
 PUBLIC_DEFAULTS = {"ZERODHA_API_BASE_URL": "public Kite Connect API host; the same in every container",

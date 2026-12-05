@@ -1,6 +1,6 @@
 """Nightly batch failures of 17 Oct 2026 (session 2026-10-16, 18 attempts each, INCIDENT on Operations).
 
-1. scoreboard: ``OSError: Read-only file system: '/opt/mia/replay_lab/reports'`` - reports were written into the
+1. scoreboard: ``OSError: Read-only file system: '/opt/core/replay_lab/reports'`` - reports were written into the
    code tree, which is read-only in the containers. One configured home (backtest.paths.reports_dir) now resolves
    to the writable data location.
 2. backtest_run: ``ValueError: No NFO catalogue snapshot for 360ONE was available by 2026-08-31T09:15`` - one
@@ -36,17 +36,17 @@ def _inside(path: Path, parent: Path) -> bool:
 # ── 1. reports home ─────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_reports_dir_follows_the_configured_data_dir_not_the_code_tree(tmp_path, monkeypatch):
-    monkeypatch.delenv("MIA_REPORTS_DIR", raising=False)
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "replay-data"))
+    monkeypatch.delenv("MM_REPORTS_DIR", raising=False)
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "replay-data"))
     assert paths.reports_dir() == tmp_path / "replay-data" / "reports"
     assert not _inside(paths.reports_dir(), LAB)
-    monkeypatch.setenv("MIA_REPORTS_DIR", str(tmp_path / "explicit"))
+    monkeypatch.setenv("MM_REPORTS_DIR", str(tmp_path / "explicit"))
     assert paths.reports_dir() == tmp_path / "explicit"
 
 
 def test_reports_dir_falls_back_to_the_checkout_only_without_any_configured_data_dir(monkeypatch):
-    monkeypatch.delenv("MIA_REPORTS_DIR", raising=False)
-    monkeypatch.delenv("MIA_BACKTEST_DATA_DIR", raising=False)
+    monkeypatch.delenv("MM_REPORTS_DIR", raising=False)
+    monkeypatch.delenv("MM_BACKTEST_DATA_DIR", raising=False)
     assert paths.reports_dir() == BACKTEST_REPORTS_DIR   # T-2508: the checkout's reports folder keeps its name
 
 
@@ -55,9 +55,9 @@ def test_scoreboard_writes_its_report_under_the_configured_data_dir(tmp_path, mo
     from backtest.tools import scoreboard
     data = tmp_path / "replay-data"
     data.mkdir()
-    monkeypatch.delenv("MIA_REPORTS_DIR", raising=False)
+    monkeypatch.delenv("MM_REPORTS_DIR", raising=False)
     monkeypatch.delenv("BATCH_RESULT_FILE", raising=False)
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(data))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(data))
     reference = tmp_path / "reference.json"
     reference.write_text("[]", encoding="utf-8")
     monkeypatch.setattr(scoreboard, "load_configs", lambda: {})
@@ -212,7 +212,7 @@ def test_backtest_run_reports_not_evaluated_in_the_summary_and_the_job_result(tm
         return [trade]
 
     written = {}
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     result_file = tmp_path / "result.json"
     monkeypatch.setenv("BATCH_RESULT_FILE", str(result_file))
     monkeypatch.setattr(engine, "run", fake_run)

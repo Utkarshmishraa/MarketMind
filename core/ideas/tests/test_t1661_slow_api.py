@@ -98,7 +98,7 @@ def test_request_telemetry_records_the_route_template_and_caller_class_never_the
     def history(symbol: str):
         return {"symbol": symbol}
     import os
-    os.environ["MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE"] = "1"
+    os.environ["MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE"] = "1"
     from shared.observability import settings
     settings.reload()
     try:
@@ -107,7 +107,7 @@ def test_request_telemetry_records_the_route_template_and_caller_class_never_the
             client.get("/api/market/history/BANKNIFTY", headers={"User-Agent": "Mozilla/5.0 (secret build)"})
             client.get("/api/market/history/X", headers={"X-MarketMind-Caller": "jobs"})
     finally:
-        os.environ.pop("MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE", None)
+        os.environ.pop("MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE", None)
         settings.reload()
     assert [r["route"] for r in sink.rows] == ["/api/market/history/{symbol}"] * 3
     assert [r["caller"] for r in sink.rows] == ["service", "browser", "jobs"]

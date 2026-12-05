@@ -81,4 +81,4 @@ def test_the_rebuild_workers_follow_the_one_rule():
     stale = next(j for j in rows if isinstance(j, dict) and j.get("name") == "backtest_stale_rebuild")
     assert "--workers" not in stale["args"]
     deploy = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
-    assert "MIA_BACKTEST_WORKERS=1" not in deploy
+    assert "MM_BACKTEST_WORKERS=1" not in deploy

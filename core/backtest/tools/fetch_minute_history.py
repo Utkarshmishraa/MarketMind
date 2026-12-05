@@ -668,7 +668,7 @@ if __name__ == "__main__":
     parser.add_argument("--only", help="T-3187: only these symbols of the set (A,B)")
     parser.add_argument("--dry-run", action="store_true", help="T-3187: print reads and minutes; no network, nothing written")
     parser.add_argument("--data", help="T-3187: data folder (default: the replay's)")
-    parser.add_argument("--runs", help="T-3187: Test-a-day runs folder (default: MIA_TEST_DAY_RUNS_DIR)")
+    parser.add_argument("--runs", help="T-3187: Test-a-day runs folder (default: MM_TEST_DAY_RUNS_DIR)")
     cli = parser.parse_args()
     if cli.set:
         sys.exit(backfill_cli(cli))

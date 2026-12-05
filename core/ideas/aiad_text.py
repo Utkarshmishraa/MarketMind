@@ -29,7 +29,7 @@ def _token() -> str:
 
 
 def _cfg() -> tuple[str, str]:
-    return (os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
+    return (os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/"), _token())
 
 
 # T-2451, one timeout chain: the time budget of each kind of answer, in this one place. ai receives it
@@ -90,7 +90,7 @@ def runtime_off() -> bool:
 async def _analyze(body: dict[str, Any], budget: int = GENERATE_BUDGET_S) -> dict[str, Any]:
     base, token = _cfg()
     if not token:
-        raise AiadUnavailable("AI service not configured (AIAD_CLIENT_TOKEN)")
+        raise AiadUnavailable("AI service not configured (AI_CLIENT_TOKEN)")
     from ideas import ai_demand
 
     # T-3495: the AI is used now: the host watchdog starts ai and Ollama when they rest, and keeps them while used
@@ -139,7 +139,7 @@ def _model(result: dict[str, Any]) -> str | None:
 
 def provider(result: dict[str, Any]) -> dict[str, Any]:
     """Who actually answered (review S8): the last model ai ran and where it ran (`local` = this machine's model,
-    `cloud` = a Claude/Codex CLI on a machine that opted in via AIAD_ANALYSIS_PROVIDERS). Never hard-coded."""
+    `cloud` = a Claude/Codex CLI on a machine that opted in via AI_ANALYSIS_PROVIDERS). Never hard-coded."""
     path = [p for p in result.get("model_path") or [] if isinstance(p, dict) and p.get("model_id")]
     last = path[-1] if path else {}
     location = last.get("location") if last.get("location") in ("local", "cloud") else "unknown"

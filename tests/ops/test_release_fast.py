@@ -88,7 +88,7 @@ def _tree(tmp_path: Path) -> Path:
 
 
 def _guards(tmp_path: Path, tree: Path, now: str, *args: str, **extra) -> subprocess.CompletedProcess:
-    env = _env(tmp_path, now, MIA_PY=sys.executable, GATE_CACHE=str(tmp_path / "cache"), GUARDS_JOBS="1",
+    env = _env(tmp_path, now, CORE_PY=sys.executable, GATE_CACHE=str(tmp_path / "cache"), GUARDS_JOBS="1",
                TMPDIR=str(tmp_path), GUARDS_SHM=str(tmp_path), GUARDS_TMP=str(tmp_path), HEAVY_TMP_MIN_FREE_MB="1",
                **extra)
     return subprocess.run([BASH, str(tree / "scripts" / "guards.sh"), *args], capture_output=True, text=True, env=env,

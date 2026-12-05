@@ -20,7 +20,7 @@ engine, live exits; the multiples marked are descriptive, "to calibrate", not ci
     E2  B0 only where neither is (the complement of E1)
 
 Candidates: target_exit_study extract (with the level and hourly closes, T-1228), both layers, never mixed. Daily EMAs:
-the backtest cache's daily bars (MIA_BACKTEST_DATA_DIR, read only). Scoring: backtest.tools.study_common
+the backtest cache's daily bars (MM_BACKTEST_DATA_DIR, read only). Scoring: backtest.tools.study_common
 (development only, held-out counted not run, paired differences vs B0 with Holm-adjusted p, walk-forward windows,
 and the B0 result of the trades each variant skips).
 

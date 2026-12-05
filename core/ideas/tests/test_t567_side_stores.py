@@ -21,7 +21,7 @@ from ideas.storage import Repository
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch, tmp_path):
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(tmp_path / 'archive'))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(tmp_path / 'archive'))
     settings.reload()
     yield
     settings.reload()
@@ -146,7 +146,7 @@ def _evidence_rows(repo, days):
 
 
 def test_retention_archives_then_prunes_old_evidence_and_keeps_it_immutable(tmp_path, monkeypatch):
-    monkeypatch.setenv('MIA_RETENTION_DECISION_EVIDENCE_DAYS', '30')
+    monkeypatch.setenv('MM_RETENTION_DECISION_EVIDENCE_DAYS', '30')
     settings.reload()
     repo = Repository(tmp_path / 'orchestrator.sqlite3')
     repo.initialize()
