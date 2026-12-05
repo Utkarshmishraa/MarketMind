@@ -463,7 +463,7 @@ Check 'the old read: a stderr line under ErrorAction Stop ends the run (what bro
 $read = $null; $threw = $false
 try { & { $ErrorActionPreference = 'Stop'; $script:read = Get-MmJobsLine -Container 'marketmind-prod-jobs' -Words @('python', '-m', 'jobs.cli', 'rebuild-wait') } } catch { $threw = $true }
 Check 'jobs read: a stderr line and a failed command never end the up' (-not $threw -and $read.Exit -eq 1 -and $read.Line -like '*line 1*')
-Check 'jobs read: plain words, the folder by -w, no shell and no quotes' ($global:ExecCalls[-1] -eq 'exec -w /opt/mia marketmind-prod-jobs python -m jobs.cli rebuild-wait')
+Check 'jobs read: plain words, the image folder by -w, no shell and no quotes' ($global:ExecCalls[-1] -eq 'exec -w /opt/core marketmind-prod-jobs python -m jobs.cli rebuild-wait')
 Check 'rebuild wait line: a failed read is said in plain words' ((Format-MmRebuildWaitLine -Line $read.Line -Exit $read.Exit) -eq 'Backtest: when the rebuild starts could not be read from the jobs service (exit 1); its log says it (docker logs of the jobs service).')
 $global:ExecStderr = ''; $global:ExecLines = @('2026-11-17 a log line', 'the rebuild starts at about 03:30 (no deploy for 2 hours)', '')
 $read = Get-MmJobsLine -Container 'marketmind-prod-jobs' -Words @('python', '-m', 'jobs.cli', 'rebuild-wait')
