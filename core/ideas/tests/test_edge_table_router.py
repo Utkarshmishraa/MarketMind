@@ -27,7 +27,8 @@ TABLE = {"schema": et.SCHEMA, "generated_at": "2026-11-19T20:00:00+00:00", "labe
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     edge_record._kept.clear()
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("MIA_BACKTEST_DATA_DIR", raising=False)
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     app = FastAPI()
     app.include_router(route.build_router())
     return TestClient(app), tmp_path

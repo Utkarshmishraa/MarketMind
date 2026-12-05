@@ -18,7 +18,7 @@ _kept: dict = {}   # file path -> ((mtime_ns, size), table): the table is re-rea
 
 
 def data_root() -> Path | None:
-    value = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    value = os.getenv("MM_BACKTEST_DATA_DIR", "").strip() or os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
     return Path(value) if value else None
 
 

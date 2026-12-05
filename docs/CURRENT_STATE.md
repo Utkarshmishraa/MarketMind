@@ -52,7 +52,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - … and 78 more (Development page)
 
-**Waits on the owner** (10; the Development page's Needs you rule):
+**Waits on the owner** (11; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -64,6 +64,7 @@
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4350 (todo): Owner decision: revise agent role and release ownership guidance
+- T-4351 (in progress): Align migrated MM environment contracts with runtime readers
 
 **In-session checks pending** (78; open tickets whose notes say Monday or in session):
 

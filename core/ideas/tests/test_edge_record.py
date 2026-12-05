@@ -35,8 +35,15 @@ def _item(family="ORB60", option_type="CE", **pay):
 @pytest.fixture()
 def root(tmp_path, monkeypatch):
     edge_record._kept.clear()
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("MIA_BACKTEST_DATA_DIR", raising=False)
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     return tmp_path
+
+
+def test_legacy_backtest_data_root_is_used_when_the_current_name_is_unset(monkeypatch, tmp_path):
+    monkeypatch.delenv("MM_BACKTEST_DATA_DIR", raising=False)
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    assert edge_record.data_root() == tmp_path
 
 
 def _write(root, table):

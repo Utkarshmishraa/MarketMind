@@ -357,6 +357,9 @@ def test_signal_engine_is_private_and_persists_its_spool_on_the_windows_host():
     assert mounts["/var/lib/core/insight-data"]["read_only"] is True
     assert mounts["/var/lib/core/insight-session"]["read_only"] is True
     assert service["environment"]["MM_SIGNAL_DATA_DIR"] == "/opt/core/replay_lab/data/market_minds"
+    assert service["environment"]["MM_SIGNAL_ENGINE"] == "${MM_SIGNAL_ENGINE:-${MIA_SIGNAL_ENGINE:-}}"
+    assert service["environment"]["MM_SIGNAL_ENGINE_CONFIG"] == \
+        "${MM_SIGNAL_ENGINE_CONFIG:-${MIA_SIGNAL_ENGINE_CONFIG:-}}"
     # T-2123 / T-2067: liveness; capture-down (/health 503) is an alert, never a restart
     assert service["healthcheck"]["test"][-1].endswith("127.0.0.1:8005/health/live', timeout=3)")
 

@@ -69,6 +69,8 @@ services:
       SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env
       INSIGHT_DATA_CACHE: /var/lib/core/insight-data
       MM_SIGNAL_DATA_DIR: /opt/core/replay_lab/data/market_minds
+      MM_SIGNAL_ENGINE: ${MM_SIGNAL_ENGINE:-${MIA_SIGNAL_ENGINE:-}}
+      MM_SIGNAL_ENGINE_CONFIG: ${MM_SIGNAL_ENGINE_CONFIG:-${MIA_SIGNAL_ENGINE_CONFIG:-}}
       INSIGHT_DATA_BASE_URL: http://market-data:8004
       SIGNAL_ENGINE_URL: http://collector:8005
       MM_ARCHIVE_OUTBOX: /var/lib/core/archive-outbox   # T-3028: the Kite archive days + external-drive receipts, read-only
