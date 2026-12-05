@@ -29,7 +29,7 @@ ROLES = (KiteAccount("primary", "Account A", "tracked"), KiteAccount("second", "
 
 @pytest.fixture
 def shared_dir(monkeypatch, tmp_path):
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "limiter"))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "limiter"))
     monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
     return tmp_path
 

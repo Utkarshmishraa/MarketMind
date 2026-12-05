@@ -19,7 +19,7 @@ SUMMARY = {"n": 5, "t1_rate": 0.4, "expectancy_rupees": 12.5, "not_a_card_field"
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path))
     config = load_config()
     path = lookup.stats_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -32,6 +32,17 @@ def root(tmp_path, monkeypatch):
                                    {"layer": "OTHER", "symbol": "AAA"}]}}), encoding="utf-8")
     lookup._written.clear()
     return tmp_path
+
+
+def test_data_root_prefers_current_name_and_falls_back_to_legacy_name(tmp_path, monkeypatch):
+    current = tmp_path / "current"
+    legacy = tmp_path / "legacy"
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(current))
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(legacy))
+    assert contract.data_root() == current
+
+    monkeypatch.delenv("MM_BACKTEST_DATA_DIR")
+    assert contract.data_root() == legacy
 
 
 def test_the_written_view_answers_what_the_in_process_lookup_answers(root):

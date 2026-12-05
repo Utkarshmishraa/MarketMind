@@ -7,6 +7,7 @@ streaming run (run_task_stream), no streamed Ask (answer_stream, POST /v1/ask/st
 httpx mock of Ollama) and SIMULATED facts."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import json
 from functools import partial
 
@@ -23,6 +24,7 @@ from tests.test_t2450_ask import DOC, FACTS, answer_with, auth, svc  # noqa: F40
 
 SAY = ("TATASTEEL last traded at 812.5 at 14:32 (Kite). Support is 801 and resistance is 826. "
        "September sales rose 9 per cent in the latest report. The trend is not available.")
+FIXED_NOW = datetime(2026, 10, 30, 9, 2, tzinfo=UTC)
 
 
 def pieces(text: str, size: int = 7) -> list[str]:
@@ -56,7 +58,7 @@ def stream_turn(conn, text, chats, question="How is TATASTEEL doing today?", **k
     stream = partial(runner.stream_desk, conn=conn, transport=transport, snap=snap(8))
     return list(ask.answer_stream(conn, "mia", question, FACTS, stream=lambda req: stream(req),
                                   run=lambda req: pytest.fail("the job path must not run when the stream answered"),
-                                  search=library_search, **kw))
+                                  search=library_search, now=kw.pop("now", FIXED_NOW), **kw))
 
 
 # ---- the streaming local run: the same gate and observation record ------------------------------------------------
@@ -156,7 +158,7 @@ def test_an_advice_question_gets_the_fixed_line_first(conn):
 
 
 def test_no_local_stream_uses_the_job_function(conn, monkeypatch):
-    monkeypatch.setenv("AIAD_ANALYSIS_PROVIDERS", "claude,local")       # cloud first: nothing is streamed
+    monkeypatch.setenv("AI_ANALYSIS_PROVIDERS", "claude,local")       # cloud first: nothing is streamed
     seen: list = []
     events = list(ask.answer_stream(conn, "mia", "How is TATASTEEL doing today?", FACTS,
                                     stream=lambda req: runner.stream_desk(req, conn), run=lambda req: answer_with(

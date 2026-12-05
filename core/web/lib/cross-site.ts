@@ -6,7 +6,7 @@
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export function allowedOrigins(env: Record<string, string | undefined> = process.env): Set<string> {
-  const extra = String(env.MIA_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+  const extra = String(env.MM_ALLOWED_ORIGINS || env.MIA_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
   return new Set(['http://localhost:3000', 'http://127.0.0.1:3000', ...extra]);
 }
 

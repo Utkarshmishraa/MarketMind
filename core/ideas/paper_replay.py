@@ -53,7 +53,7 @@ NOTE = ("REPLAY / SIMULATED: a candidate rule version replayed over recorded ses
         "the card's entry, stop and targets under the idea's recorded exit. Never mixed into LIVE scores. Decision "
         "support only: no order was or will be placed, modified or cancelled; no live rule changes.")
 REPO = Path(__file__).resolve().parents[2]
-# In the Docker image the code lives at /opt/mia and the build context ships the pre-registrations under core/docs/reviews
+# In the Docker image the code lives at /opt/core and the build context ships the pre-registrations under core/docs/reviews
 # (deploy/docker/context-paths.txt); in a checkout they are at the repository's docs/reviews.
 CORE = Path(__file__).resolve().parents[1]
 EXIT_CONFIG_ERROR = 2

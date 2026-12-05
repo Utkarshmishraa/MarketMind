@@ -1,7 +1,8 @@
-"""Logging/retention settings from core/config/logging.yaml (+ MIA_<SECTION>_<KEY> env overrides).
+"""Logging/retention settings from core/config/logging.yaml (+ MM_<SECTION>_<KEY> env overrides).
 
 No third-party dependency is required: PyYAML is used when present, otherwise a parser for the two-level
-subset the file uses. Defaults below keep the system working when the file is missing (fail safe: keep more).
+subset the file uses. Legacy MIA_ names remain fallback inputs during the platform rename. Defaults below keep the
+system working when the file is missing (fail safe: keep more).
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ DEFAULTS: dict[str, dict] = {
     'retention': {'operations_events_days': 7, 'operations_reports_days': 14,
                   'prune_interval_seconds': 3600, 'decision_evidence_days': 30},
     'telemetry_writer': {'flush_seconds': 5, 'flush_rows': 500, 'queue_max': 20000},   # T-567
-    'archive': {'root': '/var/lib/mia/orchestrator/archive'},
+    'archive': {'root': '/var/lib/core/orchestrator/archive'},
 }
 
 
@@ -48,7 +49,8 @@ def parse_simple_yaml(text: str) -> dict:
 
 
 def config_path() -> Path:
-    return Path(os.getenv('MIA_LOG_CONFIG') or Path(__file__).resolve().parents[2] / 'config' / 'logging.yaml')
+    return Path(os.getenv('MM_LOG_CONFIG') or os.getenv('MIA_LOG_CONFIG')
+                or Path(__file__).resolve().parents[2] / 'config' / 'logging.yaml')
 
 
 def load() -> dict:
@@ -67,7 +69,9 @@ def load() -> dict:
         pass
     for section, values in cfg.items():
         for key, current in list(values.items()):
-            raw = os.getenv(f'MIA_{section}_{key}'.upper())
+            raw = os.getenv(f'MM_{section}_{key}'.upper())
+            if raw is None or raw == '':
+                raw = os.getenv(f'MIA_{section}_{key}'.upper())
             if raw is None or raw == '':
                 continue
             try:

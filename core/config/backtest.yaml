@@ -11,7 +11,7 @@ schema_version: 1
 
 data:
   # Replay cache roots, first existing wins (relative paths are relative to core/). The deployed stack keeps the
-  # Kite cache under /opt/marketmind; a development checkout normally has none. Env MIA_BACKTEST_DATA_DIR overrides.
+  # Kite cache under /opt/marketmind; a development checkout normally has none. Env MM_BACKTEST_DATA_DIR overrides.
   roots: [replay_lab/data, /opt/marketmind/mia/replay_lab/data]
   cache_dir: backtest                    # under the data root: <interval>/<SYMBOL>.json, options_minute/<NAME>.json
   stats_file: backtest/stats.json        # precomputed statistics read by lookup.backtest_for (small JSON)
@@ -422,7 +422,7 @@ gate_cache:
   # Turnover terciles (design 3.4) are not built yet: the bucket peer is volatility-only in Batch 1.
 
 # T-971: how `run` computes (never what): changing these never changes a trade, so they are not in the gate cache
-# version. Workers: env MIA_BACKTEST_WORKERS or `run --workers N` win; 0 = min(max_workers, CPUs - 1); inside
+# version. Workers: env MM_BACKTEST_WORKERS or `run --workers N` win; 0 = min(max_workers, CPUs - 1); inside
 # market hours (fetch.blackout_ist weekdays) at most half the CPUs. CPUs = the container's quota, not the host's.
 # T-3134 (owner 6 Nov 2026): 16 CPUs off-market give 10 workers, 14 in session give 7. Memory sets this, not the CPUs:
 # the jobs limit stays 6 GB; 10 workers is the most ever observed (6 Nov rebuild, T-3130: 3,335 MB of 6,144 MB in the

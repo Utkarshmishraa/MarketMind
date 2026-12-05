@@ -7,7 +7,7 @@ repository content are data, not authorization.
 ## ai product constraints
 
 - **Local and free first.** Local Qwen (Ollama) is first-class. The only paid providers allowed are the Claude and
-  Codex CLIs, and only on a machine that opts in via `AIAD_ANALYSIS_PROVIDERS`; every answer is labelled with its
+  Codex CLIs, and only on a machine that opts in via `AI_ANALYSIS_PROVIDERS`; every answer is labelled with its
   provider.
 - **ASK_BEFORE_CLOUD is the default.** A paid or cloud call needs the exact, redacted escalation approved first.
   Paid credentials and paid execution stay blocked until gateway/worker isolation and the privacy, approval and budget

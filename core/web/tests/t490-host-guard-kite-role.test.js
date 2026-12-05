@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe('host guard is on by default (DNS rebinding)', () => {
   it('refuses a rebinding page whose Origin equals its own foreign Host, for reads and writes', async () => {
-    vi.stubEnv('MIA_HOST_GUARD', '');
+    vi.stubEnv('MM_HOST_GUARD', '');
     const write = await middleware(request('/api/broker/kite/credentials', {
       method: 'POST', host: 'rebind.example:3300', origin: 'http://rebind.example:3300', site: 'same-origin',
     }));
@@ -40,14 +40,14 @@ describe('host guard is on by default (DNS rebinding)', () => {
     expect(hostRefusal('localhost:3300', {})).toBeNull();
     expect(hostRefusal('[::1]:3300', {})).toBeNull();
     expect(hostRefusal('utkarsh-1.tailfa041a.ts.net', {})).toBeNull();
-    expect(hostRefusal('desk.home', { MIA_ALLOWED_HOSTS: 'desk.home' })).toBeNull();
+    expect(hostRefusal('desk.home', { MM_ALLOWED_HOSTS: 'desk.home' })).toBeNull();
     expect(hostRefusal('rebind.example', {})).toMatch(/not allowed/);
     expect(hostRefusal('ts.net.evil.example', {})).toMatch(/not allowed/);
   });
 
   it('can only be turned off explicitly', () => {
-    expect(hostRefusal('rebind.example', { MIA_HOST_GUARD: 'off' })).toBeNull();
-    expect(hostRefusal('rebind.example', { MIA_HOST_GUARD: 'maybe' })).toMatch(/not allowed/);
+    expect(hostRefusal('rebind.example', { MM_HOST_GUARD: 'off' })).toBeNull();
+    expect(hostRefusal('rebind.example', { MM_HOST_GUARD: 'maybe' })).toMatch(/not allowed/);
   });
 });
 

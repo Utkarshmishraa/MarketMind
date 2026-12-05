@@ -61,7 +61,7 @@
       // INFO = no flash, no sound, no banner. The exit is the user's own plan, never an instruction; nothing is blocked.
       PLAN_EXIT_REACHED:  {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Plan exit time reached, position still open: your plan says exit'},   // T-888: at most 12 words
       PLAN_EXIT_NEAR:     {severity: 'warn',     sound: 'coins',     banner: false, hold: false, stopRelated: true, label: 'Plan exit time near'},
-      // T-905 / SSOT-03 (D-24 "exits always sound"; alerts.yaml critical tier, T-502): an MIA idea you hold (ENTERED idea
+      // T-905 / SSOT-03 (D-24 "exits always sound"; alerts.yaml critical tier, T-502): a core idea you hold (ENTERED idea
       // <-> position link) closed at its time limit or before expiry. Same CRITICAL treatment as PLAN_EXIT_REACHED (coins:
       // exit as planned; banner until acknowledged; sounds in the quiet window). They had no mapping: no sound, no banner.
       TIME_EXIT:          {severity: 'critical', sound: 'coins',    banner: true,  hold: true,  stopRelated: true, label: 'Idea time exit reached, position still open: the idea says exit'},
@@ -76,8 +76,8 @@
       TRAIL_PROFIT:       {severity: 'good',     sound: 'coins',    banner: false, hold: false, label: 'Trailing stop moved: profit protected (your plan)'},
       POSITION_ADDED:     {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Position added (more quantity)'},
       USER_STOP_MOVED:    {severity: 'info',     sound: null,       banner: false, hold: false, label: 'You moved your stop'},
-      // T-2182 (T-2139): MIA's trailed / rule stop or invalidation crossed while YOUR plan / GTT stop is the stop in force.
-      // INFO (alerts.yaml: no tier): no sound, no banner, no badge; MIA's level is a reference, your stop still holds.
+      // T-2182 (T-2139): core's trailed / rule stop or invalidation crossed while YOUR plan / GTT stop is the stop in force.
+      // INFO (alerts.yaml: no tier): no sound, no banner, no badge; core's level is a reference, your stop still holds.
       // T-3194: a price through your stop that is not believed: one warning, no siren (the stop itself still sirens if real)
       STOP_PRICE_DOUBT:   {severity: 'warn',     sound: 'consider', banner: false, hold: false, stopRelated: true, label: 'Price not believable: the stop is not reported yet; check it on Kite'},
       MIA_STOP_REACHED:   {severity: 'info',     sound: null,       banner: false, hold: false, label: 'Rule trail reached (your stop still holds)'},
@@ -166,7 +166,7 @@
     return `Trail history:${levels}${movedAt ? ` at ${movedAt}` : ''}`;
   }
   // T-2050: the stop an approach / loss-at-stop alert measures is the stop IN FORCE (the Tracker's level_sources.in_force:
-  // your plan > your GTT > MIA rule), never a tighter MIA trail; a row without an in-force answer keeps its own stop.
+  // your plan > your GTT > core rule), never a tighter core trail; a row without an in-force answer keeps its own stop.
   const rowStop = row => (row && row.level_sources && row.level_sources.in_force ? num(stopInForce(row).stop) : num(row.current_stop ?? row.stop));
   function isLong(row) {
     const side = str(row.side).toUpperCase(), stop = rowStop(row), avg = num(row.avg_price);

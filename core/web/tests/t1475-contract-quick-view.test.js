@@ -66,7 +66,7 @@ describe('what the quick view shows', () => {
     expect(findIdea([{idea_id: 'I1', status: 'ACTIVE', symbol: 'X'}, {idea_id: 'I9', status: 'ACTIVE', symbol: 'KALYANKJIL'}], c, LEG, null).idea_id).toBe('I9');
     expect(findIdea([{idea_id: 'I2', status: 'EXPIRED', contract: {tradingsymbol: 'KALYANKJIL26OCT530PE'}}], quickContract({symbol: 'KALYANKJIL26OCT530PE'}), null, null)).toBeNull();
   });
-  it('MIA levels vs YOUR GTT, labelled as on the Charts page', () => {
+  it('core levels vs YOUR GTT, labelled as on the Charts page', () => {
     const {lines} = quickLevels({position: LEG, idea: null, symbol: c.symbol});
     const by = owner => lines.filter(l => l.owner === owner).map(l => l.title);
     expect(by('mia')).toEqual(['RULE STOP AT ENTRY 4.05', 'RULE T1 8.70', 'RULE T2 10.85']);

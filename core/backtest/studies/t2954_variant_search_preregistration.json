@@ -4,7 +4,7 @@
   "label": "RESEARCH ONLY. MODELLED option premium. Index only (NIFTY 50, NIFTY BANK). Nothing changes a live rule, card or setting; no Kite call; the backtest cache is read-only",
   "module": "backtest.tools.variant_search_study (reuses backtest.tools.strategy_matrix_study: data, signals, walk, Pricer, costs, metrics; and backtest.tools.owner_pattern_study: the development bar, the holdout bar, the paired comparison, H4 with-the-day; no new engine)",
   "data": {
-    "bars": "cached Kite 5-minute index bars of NIFTY 50 and NIFTY BANK (real) from the nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (MIA_BACKTEST_DATA_DIR, read-only); 15m bars only from complete 5-minute buckets; sessions with < 60 five-minute bars skipped (t2642 data)",
+    "bars": "cached Kite 5-minute index bars of NIFTY 50 and NIFTY BANK (real) from the nightly volume copy local-data/volume-backup/2026-11-04/replay-data/data (MM_BACKTEST_DATA_DIR, read-only); 15m bars only from complete 5-minute buckets; sessions with < 60 five-minute bars skipped (t2642 data)",
     "option_leg": "MODELLED Black-Scholes premium (VIX_PATH IV, dated lot, dated strike grid), 1 lot, never a real option price",
     "costs": "option_charges: 0.9 % of premium per side slippage + dated statutory charges of config/costs.yaml, on every leg (strategy_matrix_study.Pricer.cost)",
     "staged_signals": "the nightly backtest's MODELLED 5minute STAGED_BREAKOUT (CE) and STAGED_BREAKDOWN (PE) trades of NIFTY / BANKNIFTY in local-data/volume-backup/2026-11-04/replay-data/data/backtest/trades.jsonl (309,811,673 bytes, sha256 56ed77b2c3265a5b454b9d9e8c9e14b62526bfee9fbc290e47906a3471f54c49, written 2026-11-03 16:59); development run keeps only development sessions as the file is read",

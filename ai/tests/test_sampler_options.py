@@ -86,9 +86,9 @@ def test_runtime_options_reject_unknown_keys():
 
 def _seen_options(monkeypatch, value, runtime_options=None):
     if value is None:
-        monkeypatch.delenv("AIAD_NUM_THREAD", raising=False)
+        monkeypatch.delenv("AI_NUM_THREAD", raising=False)
     else:
-        monkeypatch.setenv("AIAD_NUM_THREAD", value)
+        monkeypatch.setenv("AI_NUM_THREAD", value)
     seen = {}
 
     def handler(request):
@@ -100,7 +100,7 @@ def _seen_options(monkeypatch, value, runtime_options=None):
 
 
 def test_num_thread_from_env_caps_cpu_threads_for_offloaded_layers(monkeypatch):
-    """User 8 Oct: the off-GPU part may use up to half the CPU; AIAD_NUM_THREAD goes on every request."""
+    """User 8 Oct: the off-GPU part may use up to half the CPU; AI_NUM_THREAD goes on every request."""
     assert _seen_options(monkeypatch, "6")["num_thread"] == 6
     assert "num_thread" not in _seen_options(monkeypatch, None)          # unset: Ollama's default
     for bad in ("", "0", "-2", "half"):

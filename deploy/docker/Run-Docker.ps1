@@ -279,7 +279,7 @@ if (-not (Test-Path -LiteralPath $miaContext)) {
         & (Join-Path $env:SystemRoot 'System32\tar.exe') -xf $archivePath -C $contextRoot
         $tarExit = $LASTEXITCODE
         # T-2508 R2: a commit from before the folder rename (a rollback or rebuild target) unpacks mia/ and aiad/; its
-        # context takes this compose file's folder names (its images keep their own /opt/mia and /opt/aiad code roots)
+        # context takes this compose file's folder names (its images keep their own /opt/core and /opt/ai code roots)
         foreach ($pair in @(@('mia', 'core'), @('aiad', 'ai'))) {
             $old = Join-Path $contextRoot $pair[0]; $new = Join-Path $contextRoot $pair[1]
             if ((Test-Path -LiteralPath $old) -and -not (Test-Path -LiteralPath $new)) { Rename-Item -LiteralPath $old -NewName $pair[1] }
@@ -385,9 +385,9 @@ $env:PERF_CAPTURE_ENABLED = if ($perfCapture -in @('1', 'true', 'yes', 'on')) { 
 # T-1392: the change-freeze window (deploy\ops.conf FREEZE_START / FREEZE_END, schedule anchors) for the in-app holds of
 # ideas and jobs (shared.session.change_freeze: the Test-a-day runner); empty = the whole trading day is held
 $opsConf = Read-MmOpsConf -Path (Join-Path $PSScriptRoot '..\ops.conf')
-$env:MIA_FREEZE_START = "$($opsConf['FREEZE_START'])".Trim()
-$env:MIA_FREEZE_END = "$($opsConf['FREEZE_END'])".Trim()
-$env:MIA_REBUILD_IN_SESSION_ON = "$($opsConf['REBUILD_IN_SESSION_ON'])".Trim()   # owner 18 Nov 2026: a dated in-session rebuild
+$env:MM_FREEZE_START = "$($opsConf['FREEZE_START'])".Trim()
+$env:MM_FREEZE_END = "$($opsConf['FREEZE_END'])".Trim()
+$env:MM_REBUILD_IN_SESSION_ON = "$($opsConf['REBUILD_IN_SESSION_ON'])".Trim()   # owner 18 Nov 2026: a dated in-session rebuild
 if (-not $StackEnv.kite_login) { $env:MARKETMIND_ROLE = 'dev' }   # T-490: the server refuses Kite login, keys and token exchange
 # T-2508: an up with no -Service is of the project's whole set (Get-MmUpArgs: it removes the project's orphans), also on
 # the dev stack, whose whole set is named below
@@ -464,8 +464,8 @@ if (Test-Path -LiteralPath $redirectFile) { $env:MARKETMIND_KITE_REDIRECT_URL = 
 # starts it - passes the same list; a value already set in the environment wins. Committee review 13 Nov 2026: a release
 # of the web app on the live machine is refused without the list (OwnerList.ps1).
 . (Join-Path $PSScriptRoot 'OwnerList.ps1')
-$env:MIA_OWNER_TAILSCALE_LOGINS = Get-MmOwnerLogins -DataRoot $dataRoot -Current $env:MIA_OWNER_TAILSCALE_LOGINS
-$ownerListRefusal = Get-MmOwnerListRefusal -Stack $Stack -Role $env:MARKETMIND_ROLE -Action $Action -Service $Service -Logins $env:MIA_OWNER_TAILSCALE_LOGINS
+$env:MM_OWNER_TAILSCALE_LOGINS = Get-MmOwnerLogins -DataRoot $dataRoot -Current $env:MM_OWNER_TAILSCALE_LOGINS
+$ownerListRefusal = Get-MmOwnerListRefusal -Stack $Stack -Role $env:MARKETMIND_ROLE -Action $Action -Service $Service -Logins $env:MM_OWNER_TAILSCALE_LOGINS
 if ($ownerListRefusal) { throw $ownerListRefusal }
 Push-Location $PSScriptRoot
 try {
@@ -721,13 +721,13 @@ try {
                 # (SIMULATED)) goes into the dev stack's own volumes; it writes nothing when any run request exists.
                 $devOrch = "$($env:MARKETMIND_NAME_PREFIX)-orchestrator-state"
                 $devJobs = "$($env:MARKETMIND_NAME_PREFIX)-jobs-state"
-                $sample = @(& docker run --rm --network none --user 10001:10001 -v "${devOrch}:/var/lib/mia/orchestrator" -v "${devJobs}:/var/lib/mia/jobs" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" python -m backtest.sandbox.sample_run --requests /var/lib/mia/orchestrator/test-day/requests --runs /var/lib/mia/jobs/test-day 2>&1)
+                $sample = @(& docker run --rm --network none --user 10001:10001 -v "${devOrch}:/var/lib/core/orchestrator" -v "${devJobs}:/var/lib/core/jobs" "marketmind/ideas:$($env:MARKETMIND_IMAGE_TAG)" python -m backtest.sandbox.sample_run --requests /var/lib/core/orchestrator/test-day/requests --runs /var/lib/core/jobs/test-day 2>&1)
                 if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample Test-a-day run not written: $($sample -join ' ')" -ForegroundColor Yellow }
                 else { Write-Host "Dev stack: $($sample -join ' ')" -ForegroundColor Cyan }
                 # T-2585: and a few closed SIMULATED trades for the Trades pages (trades.dev_sample, names end
                 # "(SIMULATED)"), into the dev stack's own tracker-state volume, only while that file holds no trade
                 $devTracker = "$($env:MARKETMIND_NAME_PREFIX)-tracker-state"
-                $trades = @(& docker run --rm --network none --user 10001:10001 -v "${devTracker}:/var/lib/mia/tracker" "marketmind/trades:$($env:MARKETMIND_IMAGE_TAG)" python -m trades.dev_sample --dev-stack --db /var/lib/mia/tracker/tracker.sqlite3 2>&1)
+                $trades = @(& docker run --rm --network none --user 10001:10001 -v "${devTracker}:/var/lib/core/tracker" "marketmind/trades:$($env:MARKETMIND_IMAGE_TAG)" python -m trades.dev_sample --dev-stack --db /var/lib/core/tracker/tracker.sqlite3 2>&1)
                 if ($LASTEXITCODE -ne 0) { Write-Host "WARN: T-2585 sample trades not written: $($trades -join ' ')" -ForegroundColor Yellow }
                 else { Write-Host "Dev stack: $($trades -join ' ')" -ForegroundColor Cyan }
             }

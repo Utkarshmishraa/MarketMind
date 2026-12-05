@@ -429,7 +429,7 @@ def write(report: dict, out_dir: Path, day: str) -> tuple[Path, Path]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="T-2645: backtest coverage per symbol x dataset x interval")
     parser.add_argument("--out", required=True, help="folder for <day>-backtest-coverage.json / .txt")
-    parser.add_argument("--root", help="data root (default: backtest.yaml data.roots / MIA_BACKTEST_DATA_DIR)")
+    parser.add_argument("--root", help="data root (default: backtest.yaml data.roots / MM_BACKTEST_DATA_DIR)")
     parser.add_argument("--symbols", help="comma-separated NSE symbols (default: every series the fetch covers)")
     parser.add_argument("--day", default=ist_today().isoformat(), help="file name date (default: today, IST)")
     parser.add_argument("--no-options", action="store_true")
@@ -438,7 +438,7 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config()
     root = Path(args.root) if args.root else data_root(config)
     if root is None or not Path(root).is_dir():
-        print("no replay data root found (--root, MIA_BACKTEST_DATA_DIR or backtest.yaml data.roots)", file=sys.stderr)
+        print("no replay data root found (--root, MM_BACKTEST_DATA_DIR or backtest.yaml data.roots)", file=sys.stderr)
         return 2
     symbols = [s.strip() for s in args.symbols.split(",")] if args.symbols else None
     report = build(Path(root), config, symbols, options=not args.no_options,

@@ -44,7 +44,7 @@ def _job_writes(ledger: Path) -> None:
 
 
 def _db(tmp_path, monkeypatch) -> Path:
-    monkeypatch.delenv("MIA_PAPER_LEDGER_DB", raising=False)
+    monkeypatch.delenv("MM_PAPER_LEDGER_DB", raising=False)
     db = tmp_path / "orchestrator.sqlite3"
     with PaperLedger(ledger_path(db)).connect():   # the ledger exists before tonight's job (paper_ledger tables)
         pass

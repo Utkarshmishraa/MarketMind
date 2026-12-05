@@ -26,7 +26,7 @@ def _mia(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     db = tmp_path / "aiad.sqlite3"
     conn = connect(db)
     migrate(conn)

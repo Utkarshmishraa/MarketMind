@@ -5,12 +5,12 @@
 Flow (each service writes only its own store, T-1640):
 
 1. ``submit`` (decisions, POST /api/ideas/test-day/runs) writes one request file ``<requests>/<run_id>.json`` in
-   the decisions-owned volume (MIA_TEST_DAY_REQUESTS_DIR). It refuses inside the change freeze
+   the decisions-owned volume (MM_TEST_DAY_REQUESTS_DIR). It refuses inside the change freeze
    (shared.session.change_freeze: deploy/ops.conf FREEZE_START / FREEZE_END on a trading day), a day without recorded
    data, and a second run while one waits or runs.
 2. The jobs loop (jobs.loop) sees a waiting request (read-only mount of that volume) and starts ``work``,
    which runs the day in two child processes in the run folder ``<runs>/<run_id>`` of the jobs-owned volume
-   (MIA_TEST_DAY_RUNS_DIR): ``backtest.sandbox.run_day`` (the live idea lanes on a simulated clock, fenced by the
+   (MM_TEST_DAY_RUNS_DIR): ``backtest.sandbox.run_day`` (the live idea lanes on a simulated clock, fenced by the
    sandbox guard, address space capped) then ``backtest.sandbox.report`` (REPORT.md + report.json). ``status.json``
    in the run folder says QUEUED -> RUNNING -> DONE / FAILED / REFUSED.
 3. The read side (decisions, read-only mount of the jobs volume): ``runs``, ``report`` and ``desk_at`` (the queue the
@@ -42,7 +42,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 LABEL = "TEST / HISTORICAL REPLAY (SIMULATED)"
-REQUESTS_ENV, RUNS_ENV = "MIA_TEST_DAY_REQUESTS_DIR", "MIA_TEST_DAY_RUNS_DIR"
+REQUESTS_ENV, RUNS_ENV = "MM_TEST_DAY_REQUESTS_DIR", "MM_TEST_DAY_RUNS_DIR"
 STATUS_FILE = "status.json"
 REQUEST_FILE = "request.json"   # T-3101: the chain's own runs (jobs cannot write the decisions-owned spool)
 SANDBOX_DB = "sandbox/orchestrator.sqlite3"   # backtest.sandbox.run_day SANDBOX_DB
@@ -451,7 +451,7 @@ def _execute(req: dict, now: datetime, runs: Path, runner=None) -> dict | None:
     runner = runner or _child
     py = sys.executable
     source = os.getenv("ORCHESTRATOR_DB_PATH", "").strip()
-    data = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    data = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
     run_cmd = [py, "-m", "backtest.sandbox.run_day", "--date", req["session"], "--out", str(out),
                "--memory-budget-mb", str(MEMORY_BUDGET_MB)]
     if source:

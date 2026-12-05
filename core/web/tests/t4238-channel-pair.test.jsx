@@ -78,11 +78,11 @@ const call = (pathname, {host = '127.0.0.1:4000', peer = PEER_LOCAL, login, head
   return new NextRequest(new URL(pathname, `${scheme}://${host}`), {method: 'POST', headers: h, body: '{}'});
 };
 
-afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
 
 describe('T-4238 pairing is an owner write like any other, with no exception', () => {
   it('a viewer, a backend container and a tester get 403; the owner reaches the write proxy', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     for (const who of [{peer: PEER_OTHER}, {peer: null}, {host: TS}, {host: TS, login: 'friend@example.com'}]) {
       const response = await middleware(call(PAIR, who));
       expect(response.status, JSON.stringify(who)).toBe(403);

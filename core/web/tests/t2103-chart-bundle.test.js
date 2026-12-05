@@ -84,7 +84,7 @@ describe('T-2103 the Charts page first bundle', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('the loader names only the library parts MIA draws with, and every part a chart uses is named', async () => {
+  it('the loader names only the library parts core draws with, and every part a chart uses is named', async () => {
     const {CHART_LIBRARY_EXPORTS, loadChartLibrary} = await import('../lib/chart-library.js');
     const comment = read(LOADER).match(/webpackExports:\s*\[([^\]]*)\]/);
     expect(comment, 'webpackExports magic comment').toBeTruthy();

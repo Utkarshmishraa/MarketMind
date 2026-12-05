@@ -257,7 +257,7 @@ try {
 $global:Refs = @{}; $global:Ctrs = @{}; $global:Hashes = @{}
 foreach ($s in $all) {
     $global:Refs["marketmind/${s}:prod"] = @{ Id = "idx-$s"; Platform = "plat-$s" }; $global:Refs["idx-$s-run"] = @{ Id = "idx-$s-run"; Platform = "plat-$s" }
-    $global:Ctrs["marketmind-prod-$s"] = @{ Image = "idx-$s-run"; Running = $true; Env = @('MIA_LOG_FORMAT=text', 'MARKETMIND_BUILD_SHA=aaaa1111'); Hash = "h-$s" }
+    $global:Ctrs["marketmind-prod-$s"] = @{ Image = "idx-$s-run"; Running = $true; Env = @('MM_LOG_FORMAT=text', 'MARKETMIND_BUILD_SHA=aaaa1111'); Hash = "h-$s" }
     $global:Hashes["$s@aaaa1111"] = "h-$s"; $global:Hashes["$s@bbbb2222"] = "h-$s-new-stamp"
 }
 $global:Refs['marketmind/web:prod'] = @{ Id = 'idx-web-new'; Platform = 'plat-web-new' }    # web rebuilt with new content
@@ -284,7 +284,7 @@ $global:Hashes = @{}
 $plan = Get-MmRestartPlan -Services @('ideas') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
 Check 'restart plan: a config hash compose cannot give = recreate (never keep on doubt)' ((@($plan.Recreate) -join ',') -eq 'ideas')
 $global:Hashes = @{ 'ideas@aaaa1111' = 'h-ideas' }
-$global:Ctrs['marketmind-prod-ideas'].Env = @('MIA_LOG_FORMAT=text')   # 24 Oct: the ai container carries no build stamp
+$global:Ctrs['marketmind-prod-ideas'].Env = @('MM_LOG_FORMAT=text')   # 24 Oct: the ai container carries no build stamp
 $env:MARKETMIND_BUILD_SHA = 'bbbb2222'
 $plan = Get-MmRestartPlan -Services @('ideas') -Prefix $prodName -Tag 'prod' -ComposeArgs @('compose')
 Check 'restart plan: a container with no build stamp is recreated and the deploy stamp survives (deploy of 14f9eebe stopped here)' ((@($plan.Recreate) -join ',') -eq 'ideas' -and $env:MARKETMIND_BUILD_SHA -eq 'bbbb2222')

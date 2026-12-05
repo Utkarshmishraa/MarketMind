@@ -30,7 +30,7 @@ from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR
 
 # T-2508: the data defaults stay under core/server/ (the data folder keeps its name; Docker mounts it at
-# /opt/mia/server/data), while the code lives in core/broker/ (Layout: core/broker / src / services / this file).
+# /opt/core/server/data), while the code lives in core/broker/ (Layout: core/broker / src / services / this file).
 _PROJECT_ROOT: Path = BROKER_DATA_DIR.parent
 _CODE_ROOT: Path = Path(__file__).resolve().parents[2]
 

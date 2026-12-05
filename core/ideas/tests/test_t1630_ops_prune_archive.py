@@ -20,8 +20,8 @@ NOW = datetime.now(timezone.utc)
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
     monkeypatch.setenv('MARKET_TELEMETRY_URL', 'http://127.0.0.1:9/never')
-    monkeypatch.delenv('MIA_ARCHIVE_ROOT', raising=False)
-    monkeypatch.delenv('MIA_RETENTION_OPERATIONS_EVENTS_DAYS', raising=False)
+    monkeypatch.delenv('MM_ARCHIVE_ROOT', raising=False)
+    monkeypatch.delenv('MM_RETENTION_OPERATIONS_EVENTS_DAYS', raising=False)
     settings.reload()
     yield
     settings.reload()
@@ -46,7 +46,7 @@ def _ages(repo):
 
 def test_prune_writes_the_verified_archive_then_deletes_only_events_older_than_retention(tmp_path, monkeypatch):
     root = tmp_path / 'orchestrator-state' / 'archive'
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(root))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(root))
     settings.reload()
     keep = int(settings.get('retention', 'operations_events_days'))
     assert keep == 7                                      # T-2972 (owner 6 Nov 2026): the shipped rule this test proves
@@ -72,7 +72,7 @@ def test_prune_writes_the_verified_archive_then_deletes_only_events_older_than_r
 def test_an_unwritable_archive_root_deletes_nothing_and_leaves_no_ok_record(tmp_path, monkeypatch):
     blocker = tmp_path / 'read-only-fs'
     blocker.write_text('x')                                # a file where the folder should be: mkdir fails
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(blocker / 'archive'))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(blocker / 'archive'))
     settings.reload()
     repo = _repo(tmp_path)
     result = Operations(repo, {}).prune(now=NOW)
@@ -82,7 +82,7 @@ def test_an_unwritable_archive_root_deletes_nothing_and_leaves_no_ok_record(tmp_
 
 def test_a_failed_day_is_recorded_with_its_day(tmp_path, monkeypatch):
     root = tmp_path / 'archive'
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(root))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(root))
     settings.reload()
     monkeypatch.setattr(arch, '_read_keys', lambda *a, **k: None)      # the written file "does not verify"
     repo = _repo(tmp_path, ages=(20, 2))
@@ -107,7 +107,7 @@ def test_system_storage_lists_the_archive_with_its_size_and_last_prune(tmp_path,
     stores = [s for s in catalogue['stores'] if s['id'] in ('operations-archive', 'operations-log')]
     volume = tmp_path / 'v' / 'orchestrator-state'
     volume.mkdir(parents=True)
-    monkeypatch.setenv('MIA_ARCHIVE_ROOT', str(volume / 'archive'))
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(volume / 'archive'))
     settings.reload()
     repo = _repo(volume)
     Operations(repo, {}).prune(now=NOW)

@@ -8,7 +8,7 @@ by the adapter, whether it agrees with the numeric reader or not; the AI predict
 Why a batch: the adapter is a LoRA on the full Qwen3-8B weights (transformers + peft, 4-bit), a second resident 8B model beside
 the Ollama models on the 12 GB GPU. So it never runs in the ai service: ``score`` runs off-market / after the close in the
 training venv on the host, over core's export of unscored snapshots; ``metrics`` writes the rolling live figures the AI page
-shows (``AIAD_MODEL_EVAL_DIR``/live/research_predictor.json), apart from the historical round results.
+shows (``AI_MODEL_EVAL_DIR``/live/research_predictor.json), apart from the historical round results.
 
     python -m aiad.intelligence.alert_research score --off-market --export <export.jsonl> --out <preds.jsonl>
     python -m aiad.intelligence.alert_research metrics --export <export.jsonl> --preds <preds.jsonl> --out <eval dir>/live/research_predictor.json

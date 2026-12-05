@@ -26,7 +26,7 @@ class Clock:
 
 
 def test_t3311_each_account_has_its_own_rate_budget(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     step = kite_limiter.interval("quote")
     clock = Clock()
 
@@ -43,7 +43,7 @@ def test_t3311_each_account_has_its_own_rate_budget(tmp_path, monkeypatch):
 
 
 def test_t3311_bad_account_id_never_names_a_file(tmp_path, monkeypatch):
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path))
     with pytest.raises(ValueError):
         kite_limiter.acquire_sync("quote", Clock().now, Clock().sleep, account="../x")
 

@@ -78,7 +78,7 @@ SECRET_PATTERNS = (".env", ".env.*", "*.env", "session.env", "*.key", "*.pem", "
 # session that Mirror-Archive.ps1 keeps on D: and verifies on the external drive itself (copying it nightly would only
 # repeat what is already on that drive twice)
 SKIPPED_DIRS = {"client-cache", "watchdog", "archive-outbox"}
-CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"   # /opt/mia/config in the image
+CATALOGUE = Path(__file__).resolve().parents[1] / "config" / "storage_stores.json"   # /opt/core/config in the image
 
 
 def cache_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:

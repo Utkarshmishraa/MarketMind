@@ -6,7 +6,7 @@ from src.services.development_workspace import SECTIONS, board_snapshot, board_s
 
 
 def local_development(request: Request):
-    enabled = os.getenv('MIA_DEVELOPMENT_BOARD_ENABLED', 'true').lower() == 'true'
+    enabled = os.getenv('MM_DEVELOPMENT_BOARD_ENABLED', 'true').lower() == 'true'
     production = any(os.getenv(key, '').lower() == 'production' for key in ('APP_ENV', 'ENVIRONMENT', 'SERVER_ENV'))
     try:
         address = ipaddress.ip_address(request.client.host if request.client else '')

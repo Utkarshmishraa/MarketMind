@@ -36,7 +36,7 @@ import shared.session
 
 _log = logging.getLogger(__name__)   # routed by shared.observability
 
-STATE_DIR_ENV = "MARKETMIND_STATE_DIR"   # the read-only watchdog folder (compose: /var/lib/mia/watchdog)
+STATE_DIR_ENV = "MARKETMIND_STATE_DIR"   # the read-only watchdog folder (compose: /var/lib/core/watchdog)
 DEFAULT_STATE_DIR = "/var/lib/marketmind"
 STATE_FILE = "state.json"                # deploy/docker/watchdog.py state: ``rest`` and ``start``
 AWAKE_FILE = "awake"                     # rest_cycle.AWAKE_FILE: the owner's ``mm start`` after a rest

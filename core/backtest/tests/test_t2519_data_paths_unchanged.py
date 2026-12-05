@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 CORE = Path(__file__).resolve().parents[2]
-OVERRIDES = ("MIA_BACKTEST_DATA_DIR", "MIA_MINUTE_HISTORY_DIR", "MIA_USER_STRATEGIES_DB", "MARKET_EVENTS_DIR",
-             "ORCHESTRATOR_DB_PATH", "MIA_SIGNAL_DATA_DIR", "INSIGHT_DATA_CACHE", "SERVER_KITE_ENV_FILE",
-             "BATCH_SCHEDULER_STATE", "MIA_NIFTY50_FILE")
+OVERRIDES = ("MM_BACKTEST_DATA_DIR", "MM_MINUTE_HISTORY_DIR", "MM_USER_STRATEGIES_DB", "MARKET_EVENTS_DIR",
+             "ORCHESTRATOR_DB_PATH", "MM_SIGNAL_DATA_DIR", "INSIGHT_DATA_CACHE", "SERVER_KITE_ENV_FILE",
+             "BATCH_SCHEDULER_STATE", "MM_NIFTY50_FILE")
 
 
 @pytest.fixture(autouse=True)
@@ -33,7 +33,7 @@ def test_module_level_env_defaults_unchanged():
     from backtest.tools import kite_archive
     from data_quality import reconcile_day
     from market_data import settle_reconcile
-    assert importlib.reload(kite_archive).DATA == Path("/opt/mia/replay_lab/data")
+    assert importlib.reload(kite_archive).DATA == Path("/opt/core/replay_lab/data")
     assert importlib.reload(reconcile_day).DATA == CORE / "replay_lab" / "data"
     assert importlib.reload(settle_reconcile).DATA == CORE / "replay_lab" / "data"
 

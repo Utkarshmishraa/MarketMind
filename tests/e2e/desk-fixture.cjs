@@ -342,7 +342,7 @@ function handle(req, res) {
       risk_inputs: {charges: 12, charges_scope: 'TODAY_ONLY'}, events: [], ...extra});
     return json(res, {as_of: iso(0), date: new Date(T0).toISOString().slice(0, 10), available: true, reason: null,
       plan_exit: {last_exit_ist: '15:15', enabled: true, source: 'config/early_exit.yaml time_stop.last_exit_ist', reason: null},
-      items: [leg('c647', 'SIMULATED NIFTY CONTRACT 25000 CE', {pnl_contract: 'TRACKER_PNL_CONTRACT_V1', pnl_status: 'CLOSED', charges_source: 'MIA_ESTIMATE_COSTS_YAML',
+      items: [leg('c647', 'SIMULATED NIFTY CONTRACT 25000 CE', {pnl_contract: 'TRACKER_PNL_CONTRACT_V1', pnl_status: 'CLOSED', charges_source: 'MM_ESTIMATE_COSTS_YAML',
         gross_since_entry: 260, gross_since_entry_basis: 'SINCE_ENTRY_FILLS_FIFO_V1', gross_since_entry_reason: null,
         charges_since_entry: 30, charges_since_entry_basis: 'EXECUTED_ORDERS', charges_since_entry_reason: null,
         net_since_entry: 230, net_since_entry_basis: 'net_since_entry = gross_since_entry - charges_since_entry (closed leg)', net_since_entry_reason: null,

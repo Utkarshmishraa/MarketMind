@@ -496,7 +496,7 @@ def main() -> None:
     parser.add_argument("--ideas-db", default=None,
                         help="replay: required (a Test-a-day run's sandbox database); live: the ideas store (its owner's path)")
     parser.add_argument("--reference", default=None,
-                        help="reference alerts JSON (default: $MIA_REFERENCE_ALERTS; none = comparison skipped, T-3505)")
+                        help="reference alerts JSON (default: $MM_REFERENCE_ALERTS; none = comparison skipped, T-3505)")
     parser.add_argument("--out", default=str(reports_dir()), help="default: backtest.paths.reports_dir()")
     args = parser.parse_args()
     sessions = sorted(date.fromisoformat(s).isoformat() for s in args.sessions)

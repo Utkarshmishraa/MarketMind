@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMANDS = ROOT / "docs" / "COMMANDS.md"
-LINKING_DOCS = ["CLAUDE.md", "AGENTS.md", "README.md", "docs/CODEX_PROMPT.md"]   # T-2529: the owner guide is README, the Codex brief CODEX_PROMPT
+LINKING_DOCS = ["owner.md", "AGENTS.md", "README.md"]   # T-2529: the owner guide is the root guidance document
 
 
 def test_the_command_list_is_dated_and_every_script_it_names_exists():

@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-# T-1917 / committee review 13 Nov 2026 (security P2, action 14): the owner's Tailscale login(s), MIA_OWNER_TAILSCALE_LOGINS,
+# T-1917 / committee review 13 Nov 2026 (security P2, action 14): the owner's Tailscale login(s), MM_OWNER_TAILSCALE_LOGINS,
 # live in a machine-only file (local-data\docker\owner-tailscale-logins, never in git), so every deploy - whatever shell
 # starts it - passes the same list; a value already set in the environment wins. The web app treats an empty list as
 # "no Tailscale login is the owner" (owner = this PC only, core/web/lib/host-guard.mjs); a release of the web app on the
@@ -22,7 +22,7 @@ function Get-MmOwnerListRefusal {
     if (@($Service).Count -gt 0 -and 'web' -notin @($Service)) { return $null }
     $names = @("$Logins".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if ($names.Count -gt 0) { return $null }
-    return ("Committee review 13 Nov 2026: no owner list. local-data\docker\owner-tailscale-logins (or MIA_OWNER_TAILSCALE_LOGINS) " +
+    return ("Committee review 13 Nov 2026: no owner list. local-data\docker\owner-tailscale-logins (or MM_OWNER_TAILSCALE_LOGINS) " +
             "is missing or empty, so no phone login would be the owner. Write the owner's Tailscale login(s) there " +
             "(comma list; docs/OPERATIONS.md 'Owner vs testers') and deploy again.")
 }

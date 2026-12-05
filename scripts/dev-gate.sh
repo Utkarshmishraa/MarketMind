@@ -14,7 +14,7 @@ fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMMIT="${1:-HEAD}"
 BASE="${2:-}"
-MIA_PY="${MIA_PY:-/opt/marketmind/mia/.venv/bin/python}"
+CORE_PY="${CORE_PY:-/opt/marketmind/mia/.venv/bin/python}"
 G=(git -c safe.directory='*' -C "$REPO")
 
 sha="$("${G[@]}" rev-parse "$COMMIT")" || { echo "Unknown commit $COMMIT"; exit 2; }
@@ -45,24 +45,24 @@ ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-60}"
 # T-4049 (17 Nov 2026: three pushes blocked by this budget while a backtest rebuild loaded the machine): the lane is
 # judged on its wall time AT REST (scripts/lane_budget.py): a fixed calibration run beside it says how much slower the
 # machine is now; code that got slower still fails (the calibration never contains the lane's code).
-lane_cal() { "$MIA_PY" "$WORK/src/scripts/lane_budget.py" calibrate --procs "${GUARDS_JOBS:-6}" 2>/dev/null || echo 0; }
+lane_cal() { "$CORE_PY" "$WORK/src/scripts/lane_budget.py" calibrate --procs "${GUARDS_JOBS:-6}" 2>/dev/null || echo 0; }
 cal_before="$(lane_cal)"
 arch_started="$(date +%s)"
 guards_log="$WORK/guards.log"
 # T-2104: the archive has no history, so the branch record (diff since the merge base with main) is read here
 arch_rec="$(mktemp /tmp/arch-docs.XXXXXX)"
-"$MIA_PY" "$WORK/src/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$sha" --out "$arch_rec" \
+"$CORE_PY" "$WORK/src/scripts/arch_docs_check.py" record --repo "$REPO" --commit "$sha" --out "$arch_rec" \
   || { echo "[FAIL] architecture docs record"; failed+=("architecture docs record"); }
 # T-2312: the tree's guards run once (the release gate of the same tree and branch record already ran them)
 guards_key="$(source "$WORK/src/scripts/heavy-run.sh" && heavy_guards_key "$("${G[@]}" rev-parse "$sha^{tree}")" "$arch_rec")"
-if GUARDS_TREE_KEY="$guards_key" MM_ARCH_DIFF="$arch_rec" MIA_PY="$MIA_PY" bash "$WORK/src/scripts/guards.sh" "$WORK/src" "${sha:0:8}" >"$guards_log" 2>&1; then
+if GUARDS_TREE_KEY="$guards_key" MM_ARCH_DIFF="$arch_rec" CORE_PY="$CORE_PY" bash "$WORK/src/scripts/guards.sh" "$WORK/src" "${sha:0:8}" >"$guards_log" 2>&1; then
   echo "[PASS] architecture lane — $(grep -E '^\[PASS\] guards' "$guards_log" | sed 's/^\[PASS\] guards — //')"
 else echo "[FAIL] architecture lane"; tail -60 "$guards_log"; failed+=("architecture lane"); fi
 rm -f "$arch_rec"
 arch_seconds=$(( $(date +%s) - arch_started ))
 # every run calibrates before and after the lane (so the machine's at-rest record keeps learning) and prints one verdict;
 # a judge that cannot run, or no calibration (0), is the strict wall rule
-if ! "$MIA_PY" "$WORK/src/scripts/lane_budget.py" judge --name "architecture lane" --wall "$arch_seconds" \
+if ! "$CORE_PY" "$WORK/src/scripts/lane_budget.py" judge --name "architecture lane" --wall "$arch_seconds" \
      --budget "$ARCH_LANE_BUDGET_S" --procs "${GUARDS_JOBS:-6}" --calibration "$cal_before" --calibration "$(lane_cal)"; then
   if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
     echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")
@@ -71,7 +71,7 @@ fi
 if [ ${#failed[@]} -gt 0 ]; then echo "DEV GATE FAILED for ${sha:0:7}: ${failed[*]} — do not push."; exit 1; fi
 
 # T-1136 (20 Oct: a broken scripts/mm.ps1 was committed) and the rest: the one syntax check (scripts/syntax-check.sh)
-if MIA_PY="$MIA_PY" bash "$WORK/src/scripts/syntax-check.sh" "$WORK/src" "$WORK/changed.txt"; then
+if CORE_PY="$CORE_PY" bash "$WORK/src/scripts/syntax-check.sh" "$WORK/src" "$WORK/changed.txt"; then
   echo "DEV GATE PASSED for ${sha:0:7} (syntax only) — the change-impact release gate (mm gate) runs before a deploy."; exit 0
 fi
 echo "DEV GATE FAILED for ${sha:0:7}: syntax errors — do not push."; exit 1

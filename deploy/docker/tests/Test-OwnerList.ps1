@@ -1,5 +1,5 @@
 # Committee review 13 Nov 2026 (security P2, action 14): a release of the web app on the live machine is refused without the
-# owner list (local-data\docker\owner-tailscale-logins or MIA_OWNER_TAILSCALE_LOGINS); the dev stack, a non-live machine,
+# owner list (local-data\docker\owner-tailscale-logins or MM_OWNER_TAILSCALE_LOGINS); the dev stack, a non-live machine,
 # a release that leaves web alone and every other action are not. Old code: no such check (Run-Docker read the file if it
 # was there and went on with an empty list, which made every signed-in Tailscale login the owner).
 # Run: powershell -ExecutionPolicy Bypass -File deploy\docker\tests\Test-OwnerList.ps1

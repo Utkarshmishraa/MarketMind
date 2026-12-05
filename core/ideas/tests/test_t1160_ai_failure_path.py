@@ -25,8 +25,8 @@ HEALTHY = {"status": "ok", "data_quality": {"level": "LIVE_FRESH"}, "model_path"
 
 @pytest.fixture(autouse=True)
 def _aiad_on(monkeypatch):
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-test-token")
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-test-token")
+    monkeypatch.delenv("AI_CLIENT_TOKEN_FILE", raising=False)
     av._recent.clear()
     yield
     av.shutdown()
@@ -76,11 +76,14 @@ def _timeout(*_a, **_k):
 def test_same_inputs_same_deterministic_result_only_the_advisory_row_differs(tmp_path, monkeypatch, mode, call, expected):
     baseline_store = IdeaStore(tmp_path / "baseline.sqlite3", "LIVE")
     baseline_store.initialize()
-    monkeypatch.delenv("AIAD_CLIENT_TOKEN")                  # ai not used at all (no token): the reference result
+    monkeypatch.delenv("AI_CLIENT_TOKEN", raising=False)
+    monkeypatch.delenv("AI_CLIENT_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("AIAD_CLIENT_TOKEN", raising=False)     # ai not used at all (no token): the reference result
+    monkeypatch.delenv("AIAD_CLIENT_TOKEN_FILE", raising=False)
     _pass(baseline_store, _idea(1))
     baseline = _deterministic(baseline_store, "sim-1")
     assert baseline["inbox"], "the pass must create an inbox row for the comparison to mean anything"
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "SIMULATED-test-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "SIMULATED-test-token")
 
     store = IdeaStore(tmp_path / f"{mode}.sqlite3", "LIVE")
     store.initialize()

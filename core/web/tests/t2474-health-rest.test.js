@@ -9,7 +9,7 @@ import BOARD_LIVE from './fixtures/t1623-board-live-24-oct.json';
 // 'Act now · Down: Live signals' while the collector rested on purpose, and 'AI · Fine · Ready' while the night rest had
 // stopped the local model runtime (Ask: "no installed local model with the required capabilities (text)"). SIMULATED
 // board bodies shaped like the live one: the decisions board now marks a collector the rest cycle stopped (`resting`,
-// only off-market by market_schedule) and says the whole night rest (header.night_rest); AIAD names its runtime.
+// only off-market by market_schedule) and says the whole night rest (header.night_rest); ai names its runtime.
 const clone = x => JSON.parse(JSON.stringify(x));
 const NIGHT = {collector: true, stack: true, session: '2026-10-30', should_run: false};
 const SESSION = {collector: false, stack: false, session: null, should_run: true};
@@ -63,7 +63,7 @@ describe('T-2474 AI page (was Health) AI: never Ready without a reachable model 
     expect(aiReadiness({board: off}).text).toBe('AI model off overnight; it starts with the morning start.');
   });
 
-  it('a payload without runtime reachability (older AIAD) or without a text model is never Ready', () => {
+  it('a payload without runtime reachability (older ai) or without a text model is never Ready', () => {
     const old = board({runtime: {state: 'READY', loaded: []}});
     delete old.ai.runtime.runtime_reachable;
     delete old.ai.runtime.text_ready;

@@ -4,7 +4,7 @@ Nothing is deleted from a hot store before its rows/files are written to a compr
 exists, and the file has been re-read and matched against what is about to be deleted. Idempotent: re-running
 finds nothing new (or only late arrivals, which go to a numbered second file for that day).
 
-Layout (default root /var/lib/mia/orchestrator/archive, T-1630, configurable in core/config/logging.yaml):
+Layout (default root /var/lib/core/orchestrator/archive, T-1630, configurable in core/config/logging.yaml):
     <root>/<yyyy>/<mm>/ops-events-<yyyy-mm-dd>[.N].jsonl.gz     (+ .sha256)
     <root>/<yyyy>/<mm>/ops-reports-<yyyy-mm-dd>[.N].jsonl.gz    (+ .sha256)
     <root>/<yyyy>/<mm>/decision-evidence-<yyyy-mm-dd>[.N].jsonl.gz (+ .sha256)

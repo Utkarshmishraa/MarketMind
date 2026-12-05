@@ -3,7 +3,7 @@
 At the first check of a session (the IST trading date) a hash and a copy of core/config/*.yaml go into the
 orchestrator DB (`config_snapshots`, idempotent, never deleted). A later check whose hash differs records a new row
 and emits one CONFIG_CHANGED_MID_SESSION event (once per distinct change). Read-only: nothing here changes a
-setting or a decision. Checks are throttled (MIA_CONFIG_SNAPSHOT_CHECK_SECONDS, default 30).
+setting or a decision. Checks are throttled (MM_CONFIG_SNAPSHOT_CHECK_SECONDS, default 30).
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ class ConfigSnapshot:
         self._connect, self._emit, self._dir = connect, emit, Path(config_dir)
         self._clock = clock or (lambda: datetime.now(IST))
         self._throttle = throttle_seconds if throttle_seconds is not None else float(
-            os.getenv("MIA_CONFIG_SNAPSHOT_CHECK_SECONDS", "30") or 30)
+            os.getenv("MM_CONFIG_SNAPSHOT_CHECK_SECONDS", "30") or 30)
         self._last_check = -1e18
         self._ready = False
 

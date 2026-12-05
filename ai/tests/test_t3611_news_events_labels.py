@@ -17,7 +17,7 @@ MAP = list(sources.STATIC_KEYWORD_MAP)
 
 @pytest.fixture(autouse=True)
 def _static_names(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(tmp_path / "no-universe.json"))   # the static list, fixed
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(tmp_path / "no-universe.json"))   # the static list, fixed
 
 
 def _items(c, at):

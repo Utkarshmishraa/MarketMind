@@ -445,7 +445,7 @@ def test_cli_detach(tmp_path, monkeypatch):
 
     from aiad.cli import main
 
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "data"))
     root = tmp_path / "repo"
     root.mkdir()
     (root / "a.py").write_bytes(b"x = 1\n")

@@ -10,7 +10,7 @@ The local copy (machine role dev) runs no news writer: its stored headlines say 
 local copy", never live.
 
 Every answer carries `freshness` {status, source, reason, asOf, contract}. The call to the AI app is bounded
-(NEWS_AIAD_TIMEOUT_SECONDS, default 2.5 s), so no screen or decision ever waits on it. Nothing here writes news.db.
+(NEWS_AI_TIMEOUT_SECONDS, default 2.5 s), so no screen or decision ever waits on it. Nothing here writes news.db.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ _WHY = "Reported information; no trade recommendation."
 
 def _timeout() -> float:
     try:
-        return max(0.5, min(10.0, float(os.getenv("NEWS_AIAD_TIMEOUT_SECONDS", "2.5"))))
+        return max(0.5, min(10.0, float(os.getenv("NEWS_AI_TIMEOUT_SECONDS", "2.5"))))
     except ValueError:
         return 2.5
 
@@ -219,7 +219,7 @@ def _load_page(key: tuple) -> dict:
 PAGE_FRESH_SECONDS = 30.0
 # T-2388 / T-2299 (live 29-30 Oct: /news p95 0.8-0.9 s, web-server 0.9 s): the News page and the Desk open a page
 # minutes apart, so most reads came after the 120 s window and waited for ai's answer. ai ingests news once per run
-# (AIAD_NEWS_INTERVAL_SECONDS, default 900 s: ai/src/aiad/news/job.py), so a page up to one run old is served at once
+# (AI_NEWS_INTERVAL_SECONDS, default 900 s: ai/src/aiad/news/job.py), so a page up to one run old is served at once
 # while one background read replaces it; it keeps ai's own freshness label (asOf = ai's fetch time).
 PAGE_STALE_SECONDS = 900.0
 # T-2598 (live 1 Nov, Sunday: broker /news p95 962 ms, p50 145 ms; timed live, the first read after a 17-minute quiet

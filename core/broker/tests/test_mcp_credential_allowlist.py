@@ -23,7 +23,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(bcs, "_CONFIG_PATH", tmp_path / "broker_accounts.json")
     monkeypatch.setenv("ZERODHA_API_KEY", FAKE_KEY)
     monkeypatch.setenv("ZERODHA_ACCESS_TOKEN", FAKE_TOKEN)
-    monkeypatch.delenv("MIA_MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("MM_MCP_ALLOWED_HOSTS", raising=False)
 
     class _Facade:
         broker_config_service = bcs
@@ -121,7 +121,7 @@ def test_default_and_names_accepted(env):
 def test_env_allowlist_extension(monkeypatch):
     with pytest.raises(ValueError):
         bcs.validate_mcp_server("https://mcp.internal.example/sse")
-    monkeypatch.setenv("MIA_MCP_ALLOWED_HOSTS", "mcp.internal.example, other.example:8443")
+    monkeypatch.setenv("MM_MCP_ALLOWED_HOSTS", "mcp.internal.example, other.example:8443")
     assert bcs.validate_mcp_server("https://mcp.internal.example/sse")
     assert bcs.validate_mcp_server("https://other.example:8443/sse")
     with pytest.raises(ValueError):

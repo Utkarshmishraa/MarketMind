@@ -192,7 +192,7 @@ def server(tmp_path_factory):
 
     mp = pytest.MonkeyPatch()
     for key, value in {"IDEAS_WORKER_ENABLED": "false", "CONTRACT_FACTS_WORKER_ENABLED": "false",
-                       "APPROVAL_INBOX_URL": "", "AIAD_CLIENT_TOKEN": ""}.items():
+                       "APPROVAL_INBOX_URL": "", "AI_CLIENT_TOKEN": ""}.items():
         mp.setenv(key, value)
 
     async def fake_batch(self):   # no probes of the live services on this machine

@@ -55,7 +55,7 @@ ROWS = [
 
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
+    monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
     monkeypatch.setattr(archive, "SAMPLE_EVERY", 1)   # every row is a parity sample in these fixtures
     c = store.connect()
     yield c

@@ -82,7 +82,7 @@ const NO_ANSWERS = {value: 'No answers', change: 'measured', unit: undefined, nu
 const answerTime = (v: unknown) => ((num(v) ?? 0) < 0.05 ? NO_ANSWERS : null);
 // the one failure cause short enough for a tile; the drawer gives the words of any cause
 const CAUSE_TILE: Record<string, string> = {model_down: 'model down'};
-/** T-3040: the most frequent reason calls failed, from AIAD's 7-day request record (by_task[].by_reason); null without one.
+/** T-3040: the most frequent reason calls failed, from ai's 7-day request record (by_task[].by_reason); null without one.
  * Requests made while the AI was off are no failure (errors.ai_off_requests is said apart). */
 function mainFailure(ai: OpsBoardAi | undefined | null) {
   const totals = new Map<string, number>();
@@ -185,8 +185,8 @@ const byTaskRows = (rows: unknown[], value: (r: Rec) => string, tone?: (r: Rec) 
 // task ids in plain words: the one display-name map (lib/plain-words.ts taskName; UI refinement A5 / X10)
 export const plainTask = (task: string): string => taskName(task);
 
-/** T-2142: "What it does" from AIAD's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
- * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while AIAD had 1,929 requests). */
+/** T-2142: "What it does" from ai's own 7-day request record (ai.requests.by_task: {task, count, by_status}). It read
+ * the server's in-memory usage, empty after every server restart (live 29 Oct: no row while ai had 1,929 requests). */
 const FAILED_STATUSES = new Set(['error', 'unavailable', 'rejected']);
 const SHOWN_REASONS = 3;
 /** T-2177: why the failed calls got no answer (by_reason: code -> count, most first), in words from the one map. */
@@ -440,13 +440,13 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
 }
 
 /** News › Knowledge cards. */
-/** Plain words for AIAD's knowledge source types. AIAD sends `sourceTypes: [{sourceType, count}]`
+/** Plain words for ai's knowledge source types. ai sends `sourceTypes: [{sourceType, count}]`
  * (ai/knowledge/store.py); the card read `type` / `name`, so live it showed 14,343 and 4,521 with no label (23 Oct). */
 const SOURCE_TYPE_WORDS: Record<string, string> = {
   news: 'News', market_event: 'Market events', orchestrator_evidence: 'Idea evidence', evidence: 'Idea evidence',
   research: 'Research notes', report: 'Reports', daily_report: 'Daily reports', document: 'Documents', note: 'Notes',
   // T-2143: what the live library holds (29 Oct: market_news, news, orchestrator_decision, orchestrator_review).
-  // T-2493: AIAD now writes and reads one 'news' name; documents stored earlier as market_news are the same news: one label
+  // T-2493: ai now writes and reads one 'news' name; documents stored earlier as market_news are the same news: one label
   market_news: 'News', orchestrator_decision: 'Idea decisions', orchestrator_review: 'Idea reviews',
   orchestrator_daily_report: 'Session reports',
 };

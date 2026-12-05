@@ -1,7 +1,7 @@
 """T-3223: a dry run over the stored open option ideas of earlier sessions: what the slow pass's own-levels walk
 (IdeaStore.own_levels_open ``before``, ideas/own_levels.py) will do with each, from the stored record alone.
 
-    docker exec marketmind-prod-ideas sh -c "cd /opt/mia && python -m ideas.ideas.stale_open_ideas"
+    docker exec marketmind-prod-ideas sh -c "cd /opt/core && python -m ideas.ideas.stale_open_ideas"
 
 One line per idea: the symbol, family, contract, the session it opened, its last stored event and the end the walk will
 give it by the one lifecycle (lifecycle.plan_exit): flat by the plan exit of its entry session (the close of the last

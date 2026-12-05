@@ -115,7 +115,7 @@ def test_freeze_window_release_gate_refuses_a_direct_call(tmp_path, now, args, w
 
 def test_freeze_window_release_gate_has_no_copy_of_the_window():
     gate = (ROOT / "scripts" / "release-gate.sh").read_text(encoding="utf-8")
-    top = gate.split("MIA_PY=", 1)[0]
+    top = gate.split("CORE_PY=", 1)[0]
     assert 'python3 "$REPO/scripts/market_hours_guard.py" "release gate' in top           # before any work
     assert 'if [ "$GATE_AREA" = all ] || [ "$GATE_AREA" = client ]; then' in top           # python/ops stay allowed
     assert 'python3 "$REPO/scripts/market_hours_guard.py" --held && GATE_MARKET_HOURS=1' in gate

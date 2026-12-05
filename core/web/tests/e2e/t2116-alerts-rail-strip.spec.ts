@@ -2,12 +2,11 @@ import {test, expect, type Page} from './support/test';
 import {LAYOUT} from '../../lib/ui-layout.js';
 import {ALERTS_VIEW, SHELL_NOW, mockShell, openAlerts} from './support/shell-fixtures';
 
-// T-2116 / T-2117 (owner 29 Oct 2026): SIMULATED backends (support/shell-fixtures: 3 open alerts, 1 of them CRITICAL),
+// T-2116 / T-2117 (owner 29 Oct 2026): SIMULATED backends (support/shell-fixtures: 2 need attention, 3 rail rows, 1 CRITICAL),
 // fixed clock. The right alerts rail is CLOSED on load on every page and width; the header's alert icon shows the count
-// (critical highlighted) and opens it; the icon again, Esc and a click outside close it; a waiting critical is still
-// shown (the critical notice). The index prices are one thin strip directly under the header, never in the rail. The
-// page menu is compact and never pushes the first content card below 300 px on a phone. Desk, Trades and Charts share
-// the one rail (same component, same box). Fails on the old shell: the rail was always open with the Market panel in it.
+// (critical highlighted) and opens it; the icon again, Esc and a click outside close it. The index prices are one thin
+// strip directly under the header, never in the rail. The page menu is compact and never pushes the first content card
+// below 300 px on a phone. Desk, Trades and Charts share the one rail (same component, same box).
 const SIZES = [[384, 800], [LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h], [LAYOUT.viewports.desktop.w, LAYOUT.viewports.desktop.h]] as const;
 const rail = (page: Page) => page.getByTestId('shell-rail');
 const button = (page: Page) => page.getByTestId('alerts-button');
@@ -20,23 +19,12 @@ for (const [w, h] of SIZES) {
     await page.goto('/research');
     await expect(page.getByTestId('market-panel').locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
     // closed on load, but the box is live inside it (alerts are read: the icon carries the count, critical highlighted)
-    await expect(button(page).getByTestId('alerts-button-count')).toHaveText('3', {timeout: 30_000});
+    await expect(button(page).getByTestId('alerts-button-count')).toHaveText('2', {timeout: 30_000});
     await expect(button(page)).toHaveAttribute('data-tone', 'crit');
     await expect(button(page).getByTestId('alerts-button-critical')).toHaveText('1');
     await expect(button(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(rail(page)).toBeHidden();
     await expect(page.getByTestId('alert-box')).toBeHidden();
-    // a waiting critical is never hidden by the closed rail
-    await expect(page.getByTestId('critical-notice')).toBeVisible();
-    await expect(page.getByTestId('critical-notice')).toContainText('Critical alert');
-    // T-2160: it lies over the Market strip, never over the page (over the page top it blocked drawer heads and card titles)
-    const over = await page.evaluate(() => {
-      const n = document.querySelector('[data-testid="critical-notice"]')!.getBoundingClientRect();
-      const box = document.querySelector('.app-content')!.getBoundingClientRect();
-      return {noticeBottom: n.bottom, pageTop: box.top};
-    });
-    expect(over.noticeBottom, 'the notice ends where the page starts').toBeLessThanOrEqual(over.pageTop + 1);
-
     // the strip: directly under the header, the full content width, thin; nothing of it in the rail
     const f = await page.evaluate(() => {
       const hdr = document.querySelector('[data-testid="shell-header"]')!.getBoundingClientRect();
@@ -57,7 +45,6 @@ for (const [w, h] of SIZES) {
     await expect(rail(page)).toBeVisible();
     await expect(page.getByTestId('alert-box')).toBeVisible();
     await expect(page.getByTestId('alert-list').locator('[data-alert]')).toHaveCount(3);
-    await expect(page.getByTestId('critical-notice')).toHaveCount(0);
     const railBox = (await rail(page).boundingBox())!;
     const want = w <= LAYOUT.bp.phone.maxWidth ? w : w >= 1600 ? LAYOUT.bp['1600'].box : LAYOUT.bp['1366'].box;
     expect(Math.abs(railBox.width - want), 'rail width').toBeLessThanOrEqual(1);
@@ -78,20 +65,26 @@ for (const [w, h] of SIZES) {
     // nothing remembers it open: a reload starts closed
     await button(page).click();
     await page.reload();
-    await expect(button(page).getByTestId('alerts-button-count')).toHaveText('3', {timeout: 30_000});
+    await expect(button(page).getByTestId('alerts-button-count')).toHaveText('2', {timeout: 30_000});
     await expect(rail(page)).toBeHidden();
   });
 }
 
 test('T-2764 / T-2767 the index row: on a narrow screen it wraps inside the strip, never moves and is drawn once', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
-  // no waiting alert: a waiting critical's notice lies over this strip by design (T-2160)
+  // no waiting alert, so the closed rail and index strip are tested without alert content
   await mockShell(page, {alerts: {...ALERTS_VIEW, alerts: [], alerts_derived: [], active: []}});
   await page.setViewportSize({width: 384, height: 800});
   await page.emulateMedia({reducedMotion: 'no-preference'});   // the suite's default is reduce (playwright.config.ts)
   await page.goto('/research');
   const ticker = page.getByTestId('index-ticker');
-  await expect(page.locator('[data-testid="market-panel"] tr[data-index]')).toHaveCount(5, {timeout: 30_000});
+  const visibleRows = page.locator('[data-testid="market-panel"] tr[data-index]').filter({visible: true});
+  await expect(visibleRows).toHaveCount(3, {timeout: 30_000});
+  const more = page.getByTestId('market-more');
+  await expect(more).toHaveAttribute('aria-label', 'Show 2 more index prices');
+  await more.click();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(visibleRows).toHaveCount(5);
   await expect(ticker.locator('table')).toHaveCount(1);
   await expect(ticker.locator('[class*="tickerTrack"]')).toHaveCSS('animation-name', 'none');
   const fits = await ticker.evaluate((el) => el.scrollWidth <= el.clientWidth + 1);

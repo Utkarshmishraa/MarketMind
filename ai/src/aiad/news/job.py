@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from aiad.news import collector, drishti, filing_match, health, history, official, releases, sources, store, universe
 
 _run_lock = threading.Lock()
-_rotation = collector.Rotation(active=int(os.environ.get("AIAD_NEWS_ACTIVE_SOURCES", "24") or 24))
+_rotation = collector.Rotation(active=int(os.environ.get("AI_NEWS_ACTIVE_SOURCES", "24") or 24))
 _stop = threading.Event()
 _started = False
 _start_lock = threading.Lock()
@@ -41,7 +41,7 @@ def interval_seconds() -> int:
     feeds are public publisher RSS (never Kite, never a broker credential), so the market's hours do not limit them.
     Only the night rest (the whole stack stops) pauses it."""
     try:
-        return max(MIN_INTERVAL_SECONDS, int(os.environ.get("AIAD_NEWS_INTERVAL_SECONDS", str(DEFAULT_INTERVAL_SECONDS))))
+        return max(MIN_INTERVAL_SECONDS, int(os.environ.get("AI_NEWS_INTERVAL_SECONDS", str(DEFAULT_INTERVAL_SECONDS))))
     except ValueError:
         return DEFAULT_INTERVAL_SECONDS
 
@@ -90,8 +90,8 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 # T-3609: the official feeds (aiad.news.official) join every batch they are due in (their cadence)
                 batch = _rotation.select(sources.build_sources()) + official.due(health.last_fetches(conn), now)
                 got = collector.collect(batch, **({"fetch": fetch} if fetch else {}),
-                                        workers=int(os.environ.get("AIAD_NEWS_FETCH_WORKERS", "6") or 6),
-                                        timeout=int(os.environ.get("AIAD_NEWS_SOURCE_TIMEOUT_SECONDS", "4") or 4))
+                                        workers=int(os.environ.get("AI_NEWS_FETCH_WORKERS", "6") or 6),
+                                        timeout=int(os.environ.get("AI_NEWS_SOURCE_TIMEOUT_SECONDS", "4") or 4))
                 stories = [(collector.build_story(c), collector.member_keys(c)) for c in got["clusters"] if c]
                 # T-4118: Drishti news next to the feeds (OFF by default; its cadence and the credit guard decide), each
                 # item a story of its own after the feeds' stories, so the same link from a feed is stored once

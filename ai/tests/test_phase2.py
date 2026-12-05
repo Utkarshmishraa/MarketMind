@@ -233,17 +233,17 @@ def _cold_models():
 
 @pytest.mark.parametrize("vram", [12, 8, 6, None])
 def test_t3646_pick_model_uses_only_the_configured_model(monkeypatch, vram):
-    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    monkeypatch.delenv("AI_PREFERRED_LOCAL_MODEL", raising=False)
     models = _cold_models()
     models[1].resident = True   # a loaded experimental tag never takes over
     assert pick_model(models, snap=snap(vram)).id == "qwen3:8b"
-    monkeypatch.setenv("AIAD_PREFERRED_LOCAL_MODEL", "qwen3:14b")
+    monkeypatch.setenv("AI_PREFERRED_LOCAL_MODEL", "qwen3:14b")
     assert pick_model(models, snap=snap(vram)).id == "qwen3:14b"
     assert pick_model(models, "qwen3-8b-mm-lora:experimental").id == "qwen3-8b-mm-lora:experimental"  # named by caller
 
 
 def test_t3646_pick_model_missing_configured_model_is_none_never_another(monkeypatch):
-    monkeypatch.delenv("AIAD_PREFERRED_LOCAL_MODEL", raising=False)
+    monkeypatch.delenv("AI_PREFERRED_LOCAL_MODEL", raising=False)
     others = [m for m in _cold_models() if m.id != "qwen3:8b"]
     assert pick_model(others, snap=snap(12)) is None
     cloud = model()
@@ -256,12 +256,12 @@ def test_keep_alive_comes_from_env_only_when_not_given(monkeypatch, tmp_path):
     from aiad.providers.ollama_provider import _build_body
     kw = dict(max_tokens=8, num_ctx=None, json_mode=False, runtime_options=None, stream=False)
     # No session end told in this data dir (else the session keep-alive applies and the test depends on the clock).
-    monkeypatch.setenv("AIAD_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.delenv("AIAD_KEEP_ALIVE", raising=False)
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("AI_KEEP_ALIVE", raising=False)
     assert _build_body("m", [], **kw)["keep_alive"] == DEFAULT_IDLE_KEEP_ALIVE   # always bounded, never Ollama-unset
-    monkeypatch.setenv("AIAD_KEEP_ALIVE", "2h")
+    monkeypatch.setenv("AI_KEEP_ALIVE", "2h")
     assert _build_body("m", [], **kw)["keep_alive"] == "2h"
-    monkeypatch.setenv("AIAD_KEEP_ALIVE", "-1")                                   # never stay loaded forever
+    monkeypatch.setenv("AI_KEEP_ALIVE", "-1")                                   # never stay loaded forever
     assert _build_body("m", [], **kw)["keep_alive"] == DEFAULT_IDLE_KEEP_ALIVE
     assert _build_body("m", [], **{**kw, "runtime_options": {"keep_alive": "5m"}})["keep_alive"] == "5m"
 

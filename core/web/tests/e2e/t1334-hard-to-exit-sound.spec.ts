@@ -26,7 +26,7 @@ const card = (id: string, over: Record<string, unknown> = {}) => ({
   event_at: new Date(NOW - 30000).toISOString(),
   payload: { symbol: 'IEX', event_type: 'IDEA', price: 2.8, idea_id: `i-${id}`, contract, detail: { stop: 2.35, targets: [3.1] } },
   risk_gate: { verdict: 'PASS', checks: [] }, liquidity: { verdict: 'OK', bid: 2.3, ask: 2.31 }, ...over });
-const ideaAlert = (id: string, text: string) => ({ event_id: id, alert_key: `k-${id}`, event_type: 'IDEA', category: 'OPTION_IDEA', tier: 'action',
+const ideaAlert = (id: string, text: string) => ({ event_id: id, alert_key: `k-${id}`, event_type: 'NEW_IDEA', category: 'OPTION_IDEA', tier: 'action',
   event_at: new Date(NOW - 30000).toISOString(), idea_id: `i-${id}`, tradingsymbol: contract.tradingsymbol, verification: { ready: false, text } });
 
 test('an idea alert rings once, hard to exit or not; a row with no alert makes no sound', async ({ page }) => {

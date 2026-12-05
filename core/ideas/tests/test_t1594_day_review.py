@@ -121,14 +121,14 @@ def test_t1800_each_card_says_where_its_bars_come_from_and_our_recording_is_labe
     part = root / "market_minds/bars_1m/symbol=X/date=2026-10-06/part.parquet"
     part.parent.mkdir(parents=True)
     part.write_bytes(b"")
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(root))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(root))
     dr.invalidate()
     body = dr.view(s, ledger, marks, DAY, costs_cfg=load_costs(), now=AFTER_CLOSE)
     assert body["bar_sources"]["status"] == "OK"
     assert body["bar_sources"]["symbols"]["X"] == {"source": "RECORDED_LIVE",
                                                   "words": "recorded live, not exchange history"}
     assert {c["bar_source"] for c in body["cards"]} == {"RECORDED_LIVE"}
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "absent"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "absent"))
     dr.invalidate()
     body = dr.view(s, ledger, marks, DAY, costs_cfg=load_costs(), now=AFTER_CLOSE)
     assert body["bar_sources"]["status"] == "UNAVAILABLE" and {c["bar_source"] for c in body["cards"]} == {None}

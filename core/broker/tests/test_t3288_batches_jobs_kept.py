@@ -24,7 +24,7 @@ def test_jobs_reads_are_kept_and_a_stale_answer_is_served_while_one_read_replace
             gate.wait(5)   # the AI service is slow (starting after the night rest)
         return httpx.Response(200, json={"jobs": [{"id": "aiad-news", "status": "OK", "run": len(calls)}]},
                               request=httpx.Request(method, "http://ai" + path))
-    monkeypatch.setenv("AIAD_CLIENT_TOKEN", "test-token")
+    monkeypatch.setenv("AI_CLIENT_TOKEN", "test-token")
     monkeypatch.setattr(ai_gateway, "request", fake)
     monkeypatch.setattr(knowledge_client, "_JOBS", None)
 

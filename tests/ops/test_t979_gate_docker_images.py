@@ -35,7 +35,7 @@ COMPOSE = """x-python: &python
     dockerfile_inline: |
       FROM python:3.11-slim
       COPY requirements/runtime.lock.txt /tmp/runtime.lock.txt
-      COPY . /opt/mia
+      COPY . /opt/core
 services:
   server:
     <<: *python
@@ -46,9 +46,9 @@ services:
         FROM node:22 AS build
         COPY --chown=node:node web/ ./
         COPY needed.js \\
-             /opt/mia/needed.js
+             /opt/core/needed.js
         FROM node:22
-        COPY --from=build /opt/mia/web /opt/mia/web
+        COPY --from=build /opt/core/web /opt/core/web
   backend:
     image: none
 """
@@ -97,7 +97,7 @@ def fixture(tmp_path):
 def run_job(fx, commit, name):
     gate_root = fx["tmp"] / name
     gate_root.mkdir()
-    env = {**os.environ, "GATE_SCRIPT": str(GATE_PATH), "MIA_PY": sys.executable,
+    env = {**os.environ, "GATE_SCRIPT": str(GATE_PATH), "CORE_PY": sys.executable,
            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
     result = subprocess.run([BASH, str(fx["harness"]), str(fx["repo"]), commit, str(gate_root)], capture_output=True,
                             text=True, env=env, timeout=120)
@@ -169,7 +169,7 @@ def test_the_retired_ai_web_page_is_gone_from_the_stack_and_the_ai_session_route
     # retired, and the ai service no longer opens its browser-session routes to a compose service name.
     compose = (ROOT / "deploy" / "docker" / "compose.yaml").read_text(encoding="utf-8")
     assert "\n  ai-web:\n" not in compose and "3100" not in compose
-    assert "AIAD_SESSION_SERVICE_HOST" not in compose
+    assert "AI_SESSION_SERVICE_HOST" not in compose
     assert not (ROOT / "ai" / "apps").exists()
     for script in ("run-docker.sh", "Run-Docker.ps1", "context-paths.txt"):
         assert "ai/apps/web" not in (ROOT / "deploy" / "docker" / script).read_text(encoding="utf-8"), script

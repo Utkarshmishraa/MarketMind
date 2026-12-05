@@ -31,7 +31,7 @@ from shared.contracts import evening_stream_list
 from shared.contracts.minute_universe import NON_FNO_KIND, SECTOR_INDICES, fno_underlyings
 from shared.data_dirs import BACKTEST_DATA_DIR   # T-2519: the one list of the data folders
 
-DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
+DATA = Path(os.getenv("MM_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
 
 
 def kite_bars(history_dir: Path, session: date) -> dict:
@@ -282,7 +282,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--session", required=True, type=date.fromisoformat)
     ap.add_argument("--history-dir", default=str(DATA / "minute_history" / "minute"))
-    ap.add_argument("--store-root", default=os.getenv("MIA_SIGNAL_DATA_DIR") or str(DATA / "market_minds"))
+    ap.add_argument("--store-root", default=os.getenv("MM_SIGNAL_DATA_DIR") or str(DATA / "market_minds"))
     ap.add_argument("--out-dir", default=str(DATA / "reconcile"))
     ap.add_argument("--sla-only", action="store_true",
                     help="T-3737: write only the per-root data-quality row (sla-<session>.json) from the stored bars")

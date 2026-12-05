@@ -31,7 +31,7 @@ def _settings(tmp_path):
 
 
 def test_status_is_unavailable_with_a_reason_while_the_market_is_live(tmp_path, monkeypatch):
-    monkeypatch.delenv("MIA_TEST_MODE", raising=False)
+    monkeypatch.delenv("MM_TEST_MODE", raising=False)
     path = _settings(tmp_path)
     for live in (MarketSession.PRE_MARKET, MarketSession.ACTIVE, MarketSession.CLOSING_AUCTION, MarketSession.UNKNOWN):
         st = test_mode.status(path=path, session_engine=_Engine(live))
@@ -61,7 +61,7 @@ RETIRED_REPLAY_ROUTES = ("/api/ideas/inbox?mode=replay&view=queue&limit=5", "/ap
 
 
 def test_test_routes_refuse_during_the_session(tmp_path, monkeypatch):
-    monkeypatch.delenv("MIA_TEST_MODE", raising=False)
+    monkeypatch.delenv("MM_TEST_MODE", raising=False)
     with _client(tmp_path, monkeypatch, MarketSession.ACTIVE) as c:
         assert c.get("/api/ideas/test-mode").json()["available"] is False
         for method, url, body in TEST_ROUTES:
@@ -74,7 +74,7 @@ def test_test_routes_refuse_during_the_session(tmp_path, monkeypatch):
 
 
 def test_the_retired_replay_store_is_never_served_outside_market_hours(tmp_path, monkeypatch):
-    monkeypatch.delenv("MIA_TEST_MODE", raising=False)
+    monkeypatch.delenv("MM_TEST_MODE", raising=False)
     with _client(tmp_path, monkeypatch, MarketSession.CLOSED) as c:
         status = c.get("/api/ideas/test-mode").json()
         assert status["available"] is True and status["label"] == "TEST / HISTORICAL REPLAY" and "database" not in status

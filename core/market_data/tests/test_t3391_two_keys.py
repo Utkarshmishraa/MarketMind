@@ -58,7 +58,7 @@ class Kite:
 @pytest.fixture
 def keys(monkeypatch, tmp_path):
     monkeypatch.setattr(kite_session, "ACCOUNTS", ROLES)
-    monkeypatch.setenv("MIA_KITE_LIMITER_DIR", str(tmp_path / "kite-limiter"))   # T-3441: the key rests live here
+    monkeypatch.setenv("MM_KITE_LIMITER_DIR", str(tmp_path / "kite-limiter"))   # T-3441: the key rests live here
     held = {"primary": ("keyO", "tokO"), "second": ("keyM", "tokM")}
 
     def creds(account=None):

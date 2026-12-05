@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config()
     root = data_root(config)
     if root is None:
-        print(json.dumps({"error": "no backtest data root (set MIA_BACKTEST_DATA_DIR): the model needs the daily cache"}))
+        print(json.dumps({"error": "no backtest data root (set MM_BACKTEST_DATA_DIR): the model needs the daily cache"}))
         return 1
     cache = Cache(root, config)
     store = Store(Path(args.db) if args.db else default_paths()[1])

@@ -42,8 +42,8 @@ DAILY_DIR = "settings_daily"
 NOTICE = "Settings are changed through the validated route, not here."
 # Environment variables the Orchestrator process can see. Others belong to other services and are shown as not visible.
 ORCHESTRATOR_ENV_PREFIXES = ("ORCHESTRATOR_", "NIFTY_CONTEXT_", "IDEAS_WORKER_",
-                             "CANDLE_", "MIA_HOST_GUARD", "MIA_ALLOWED_", "MIA_TEST_MODE", "ZERODHA_",
-                             "MIA_SIGNAL_ENGINE_OVERRIDE")
+                             "CANDLE_", "MM_HOST_GUARD", "MIA_ALLOWED_", "MM_TEST_MODE", "ZERODHA_",
+                             "MM_SIGNAL_ENGINE_OVERRIDE")
 # S-030..032 / T-363: what the CODE does with a setting. Derived from the registry field, never from a build-time map.
 #   ENFORCED     code reads the value and acts on it (blocks, limits, schedules or delivers)
 #   ADVISORY     read only to warn, label, order or display; nothing is blocked by it

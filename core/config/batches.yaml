@@ -168,7 +168,7 @@ loop:
 #   critical           T-2098: the night rest (deploy/docker/rest_cycle.py) stops the stack only when every critical
 #                      job of the session is SUCCESS (the backtest fetch and run, the archives); otherwise it stays up
 #   collector          T-2344: the job reads the collector's (live-signals) data of the session: its observed signals,
-#                      live 1-minute bars or tick tape (MIA_SIGNAL_DATA_DIR). The collector rests (its own project
+#                      live 1-minute bars or tick tape (MM_SIGNAL_DATA_DIR). The collector rests (its own project
 #                      stops, deploy/docker/rest_cycle.py) once every collector job of the session is SUCCESS and its
 #                      own end of day (tick compaction, spool .compacted marker) is done; the app stack still rests
 #                      after the whole chain. The backtests read stored files only and need no running collector.
@@ -757,7 +757,7 @@ jobs:
     # are still active"): the options lane's session scorecard (backtest.research.scorecard): alerts fired; T1 hit,
     # stopped, time exit + / -, still open (the paper ledger's rows); the result after costs under the base and stress
     # execution models on the contracts' 1-minute bars; split by scenario, regime and family. One JSON per session in
-    # jobs-state (MIA_SCORECARD_DIR; Backtest > Paper reads it); the registry row only where MM_RESEARCH_REGISTRY is set
+    # jobs-state (MM_SCORECARD_DIR; Backtest > Paper reads it); the registry row only where MM_RESEARCH_REGISTRY is set
     # (the jobs container has no registry mount: owner decision, local-data/reviews/2026-11-12-tuning.md). After paper_ledger and
     # backtest_fetch (the session's rows and bars are stored by then). Reads only; seconds; no Kite, never an order.
     # Owner 12 Nov 2026, second step of the same run: the paper priority list (backtest.research.priority; rule alerts.yaml
@@ -920,7 +920,7 @@ jobs:
   - name: test_day_run
     # T-3101 (owner 6 Nov 2026: "are you not running it daily?": it never was; only the Run this day button started one):
     # the session as a whole recorded day through the live idea lanes (backtest.sandbox.day_runs daily -> run_day, one
-    # low-priority child; SIMULATED / TEST, its own folder under MIA_TEST_DAY_RUNS_DIR), then at most one recent recorded
+    # low-priority child; SIMULATED / TEST, its own folder under MM_TEST_DAY_RUNS_DIR), then at most one recent recorded
     # day that has no run yet. About 25 min per day (T-1595). Recorded data only, no Kite, never an order. A failed or
     # refused day fails this job, so the chain summary and Backtest > Test a day both say it.
     module: backtest.sandbox.day_runs

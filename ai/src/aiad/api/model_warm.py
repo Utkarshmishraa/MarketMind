@@ -2,7 +2,7 @@
 
 The board's Start AI button asks ai (through core's server and its ai client token) to load the local model now.
 ``ModelWarmer`` runs ``aiad.core.warm.warm`` (the same load as ``ai-router warm`` / ``mm ai on``: bounded keep-alive,
-the model stays until the told session end (T-2459; the idle AIAD_KEEP_ALIVE when no end was told), then Ollama
+the model stays until the told session end (T-2459; the idle AI_KEEP_ALIVE when no end was told), then Ollama
 unloads it by itself) on one background thread, so the request answers at once and the board shows Loading until Ollama reports the
 model. State words: loaded | idle | loading | unavailable, with the time of the check.
 
@@ -22,7 +22,7 @@ import httpx
 from aiad.providers.ollama_discovery import DEFAULT_ENDPOINT
 
 WARM_MIN_INTERVAL_S = 60.0
-# T-1271: written by `mm ai off` (deploy/docker/AiMode.ps1) in the host folder mounted here as AIAD_DATA_DIR; the host
+# T-1271: written by `mm ai off` (deploy/docker/AiMode.ps1) in the host folder mounted here as AI_DATA_DIR; the host
 # watchdog leaves the model unloaded while it names today. Start AI is the owner turning AI back on, so it clears it.
 MANUAL_OFF_NAME = "ai-manual-off"
 

@@ -52,7 +52,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - … and 78 more (Development page)
 
-**Waits on the owner** (9; the Development page's Needs you rule):
+**Waits on the owner** (11; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -63,8 +63,10 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
+- T-4350 (todo): Owner decision: revise agent role and release ownership guidance
+- T-4351 (in progress): Align migrated MM environment contracts with runtime readers
 
-**In-session checks pending** (77; open tickets whose notes say Monday or in session):
+**In-session checks pending** (78; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -91,7 +93,7 @@
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 52 more (Development page)
+- … and 53 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
@@ -263,7 +265,7 @@ in git history (`git show 543472879:<path>`, `docs/PROCESS.md` section 10):
 
 ---
 
-## 7. Rules (full reasons in `docs/DECISIONS.md` and `CLAUDE.md`)
+## 7. Rules (full reasons in `docs/DECISIONS.md` and `owner.md`)
 
 - **Trading safety:** MarketMind never places, changes or cancels a broker order. AI never approves, sizes or executes a
   trade.

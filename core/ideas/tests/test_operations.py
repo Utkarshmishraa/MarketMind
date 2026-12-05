@@ -28,7 +28,7 @@ def test_central_records_are_redacted_versioned_and_summarized(tmp_path):
 
 
 def test_request_middleware_preserves_response_and_does_not_capture_accounts(monkeypatch):
-    monkeypatch.setenv('MIA_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '1')   # T-251: fast GETs are sampled by default
+    monkeypatch.setenv('MM_LOGGING_REQUEST_SUCCESS_GET_SAMPLE', '1')   # T-251: fast GETs are sampled by default
     from shared.observability import settings; settings.reload()
     class Sink:
         dropped = 0

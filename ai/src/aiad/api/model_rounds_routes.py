@@ -1,5 +1,5 @@
 """The AI page's training rounds route (T-3650): GET /v1/model/rounds reads the host's round results folder (read-only,
-``AIAD_MODEL_EVAL_DIR``) through ``aiad.intelligence.model_rounds``. Read-only; no route here trains, loads or serves a model."""
+``AI_MODEL_EVAL_DIR``) through ``aiad.intelligence.model_rounds``. Read-only; no route here trains, loads or serves a model."""
 from __future__ import annotations
 
 from collections.abc import Callable

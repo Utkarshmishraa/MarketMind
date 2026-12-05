@@ -62,7 +62,7 @@ def negative_store(path):
     for symbol in ("Y", "Z"):
         store.upsert_daily_bars(symbol, daily(2600, -2))
     import os
-    if os.getenv("MIA_BACKTEST_DATA_DIR"):
+    if os.getenv("MM_BACKTEST_DATA_DIR"):
         publish(DECISION, store=store, bars={"INDIA VIX": VIX})
     return store
 

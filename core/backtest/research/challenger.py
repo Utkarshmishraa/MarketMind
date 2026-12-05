@@ -224,15 +224,15 @@ def main(argv=None, *, tune: Callable | None = None, yielding: Callable[..., str
     parser = argparse.ArgumentParser(description="The options lane's nightly challenger (SIMULATED; nothing applied).")
     parser.add_argument("--session", required=True)
     parser.add_argument("--csv", help="a lane_matrix table (default: the newest in <out>/matrix)")
-    parser.add_argument("--data-dir", help="the replay data root (default MIA_BACKTEST_DATA_DIR)")
-    parser.add_argument("--out", help="the scorecard folder (default $MIA_SCORECARD_DIR)")
+    parser.add_argument("--data-dir", help="the replay data root (default MM_BACKTEST_DATA_DIR)")
+    parser.add_argument("--out", help="the scorecard folder (default $MM_SCORECARD_DIR)")
     parser.add_argument("--register", action="store_true", help="add the night's rows to the research registry")
     args = parser.parse_args(argv)
     from shared.contracts import batch_result as job_result
-    data_dir = args.data_dir or os.getenv("MIA_BACKTEST_DATA_DIR")
-    out_dir = args.out or os.getenv("MIA_SCORECARD_DIR")
+    data_dir = args.data_dir or os.getenv("MM_BACKTEST_DATA_DIR")
+    out_dir = args.out or os.getenv("MM_SCORECARD_DIR")
     if not data_dir or not out_dir:
-        print("CONFIG: --data-dir / MIA_BACKTEST_DATA_DIR and --out / MIA_SCORECARD_DIR are required", file=sys.stderr)
+        print("CONFIG: --data-dir / MM_BACKTEST_DATA_DIR and --out / MM_SCORECARD_DIR are required", file=sys.stderr)
         return 2
     if hasattr(os, "nice"):
         os.nice(10)   # below the live services: CPU work beside the stack

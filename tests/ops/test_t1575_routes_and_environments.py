@@ -29,10 +29,10 @@ STACK_NAME = re.compile(r"""['"]marketmind-(?:prod|dev|local)['"]""")
 CODE_GLOBS = ["deploy/docker/*.ps1", "deploy/docker/*.sh", "deploy/docker/*.py", "scripts/*.ps1", "scripts/*.sh",
               "scripts/*.py", "scripts/*.cjs"]
 # Live docs a person follows to open or run the app (history, reviews, designs and the board are records, not guides).
-# T-2529: the folded docs' facts now live in README.md, docs/OPERATIONS.md, docs/ARCHITECTURE.md, docs/CODEX_PROMPT.md
+# T-2529: the folded docs' facts now live in README.md, docs/OPERATIONS.md, docs/ARCHITECTURE.md, owner.md
 # and docs/MIGRATION_CHECKLIST.md, which this list checks instead.
-LIVE_DOCS = ["README.md", "AGENTS.md", "CLAUDE.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
-             "docs/OPERATIONS.md", "docs/CODEX_PROMPT.md", "docs/MIGRATION_CHECKLIST.md", "docs/DECISIONS.md",
+LIVE_DOCS = ["README.md", "AGENTS.md", "owner.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
+             "docs/OPERATIONS.md", "docs/MIGRATION_CHECKLIST.md", "docs/DECISIONS.md",
              "docs/AI_MIGRATION_PLAN.md", "core/AGENTS.md",
              "core/CLAUDE.md", "ai/AGENTS.md", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
              "docs/architecture/routes-and-environments.md",

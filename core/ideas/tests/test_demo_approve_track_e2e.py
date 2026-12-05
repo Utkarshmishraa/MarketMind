@@ -275,7 +275,7 @@ def test_personal_position_can_adopt_one_exact_pending_idea_after_fresh_gates(de
     # T-3004: the recorded gate version is the jobs-written verdict manifest's (ideas computes none in-process)
     import json
     from shared.contracts import backtest_verdict as bv
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "bt"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "bt"))
     bv.folder(tmp_path / "bt").mkdir(parents=True)
     (bv.folder(tmp_path / "bt") / bv.MANIFEST).write_text(json.dumps({"files": {}, "config_version": "gate-v-test"}))
     response = c.post("/api/ideas/links/adopt?mode=live", json={

@@ -34,7 +34,7 @@ describe('Ask MarketMind panel model', () => {
     expect(s.turns[0].sentences).toEqual(['It last traded at 812.5.']);
     s = askReducer(askReducer(s, {type: 'sentence', sentence: ANSWER.sentences[1]}), {type: 'done'});
     expect(s.turns[0]).toMatchObject({answerState: 'ready', sentences: ANSWER.sentences});
-    // a follow-up keeps the conversation (history is in AIAD's database, only the id is here)
+    // a follow-up keeps the conversation (history is in ai's database, only the id is here)
     expect(askBody('And its news?', null, s.conversationId)).toEqual({question: 'And its news?', conversation_id: 'a'.repeat(32)});
   });
 
@@ -101,7 +101,7 @@ describe('T-2475 live findings', () => {
     const technical = 'generation unavailable: no installed local model with the required capabilities (text); LOCAL_ONLY forbids cloud escalation';
     expect(plainReason(technical)).toBe(AI_OFF_PLAIN);
     expect(plainReason('AI is off: start it on System')).toBe(AI_OFF_PLAIN);
-    expect(plainReason('the AI is not set up on this machine (no AIAD client token)')).toBe(AI_OFF_PLAIN);
+    expect(plainReason('the AI is not set up on this machine (no ai client token)')).toBe(AI_OFF_PLAIN);
     expect(plainReason('something odd')).toBe(AI_FAILED_PLAIN);
     expect(plainReason(undefined)).toBe(AI_FAILED_PLAIN);
     expect(AI_OFF_PLAIN).not.toMatch(/LOCAL_ONLY|capabilities/);

@@ -67,8 +67,8 @@ def resolve(path: str | Path, base: Path = MIA_ROOT) -> Path:
 
 
 def data_root(config: dict) -> Path | None:
-    """MIA_BACKTEST_DATA_DIR, else the first configured replay cache root that exists (None when none does)."""
-    override = os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
+    """MM_BACKTEST_DATA_DIR (or its legacy MIA name), else the first configured replay cache root that exists."""
+    override = (os.getenv("MM_BACKTEST_DATA_DIR") or os.getenv("MIA_BACKTEST_DATA_DIR") or "").strip()
     if override:
         return Path(override)
     for root in (config.get("data") or {}).get("roots") or []:

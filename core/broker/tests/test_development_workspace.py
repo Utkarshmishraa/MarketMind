@@ -32,7 +32,7 @@ def test_tracker_reads_scoped_rows_without_counting_review_as_done():
 
 def test_local_board_access_and_remote_denial(monkeypatch):
     from src.controllers import development_controller as controller
-    monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED','true')
+    monkeypatch.setenv('MM_DEVELOPMENT_BOARD_ENABLED','true')
     monkeypatch.setattr(controller,'board_snapshot',lambda:{'items':[],'read_only':True})
     app=FastAPI();app.include_router(router)
     app.state.test_client=('127.0.0.1',1234)
@@ -51,7 +51,7 @@ def test_local_board_access_and_remote_denial(monkeypatch):
     app.state.test_client=('192.0.2.1',1234)
     with TestClient(app) as client:
         assert client.get('/development/board',headers={'x-forwarded-for':'127.0.0.1'}).status_code == 404
-    monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED','false')
+    monkeypatch.setenv('MM_DEVELOPMENT_BOARD_ENABLED','false')
     app.state.test_client=('127.0.0.1',1234)
     with TestClient(app) as client:
         assert client.get('/development/board').status_code == 404
@@ -59,7 +59,7 @@ def test_local_board_access_and_remote_denial(monkeypatch):
 
 def test_docker_backend_bridge_can_read_workspace_but_other_guards_still_apply(monkeypatch):
     from src.controllers import development_controller as controller
-    monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED', 'true')
+    monkeypatch.setenv('MM_DEVELOPMENT_BOARD_ENABLED', 'true')
     monkeypatch.setenv('MARKETMIND_DOCKER_NETWORK', '1')
     monkeypatch.delenv('APP_ENV', raising=False)
     monkeypatch.setattr(controller, 'board_snapshot', lambda: {'items': [], 'read_only': True})
@@ -74,7 +74,7 @@ def test_docker_backend_bridge_can_read_workspace_but_other_guards_still_apply(m
         monkeypatch.setenv('APP_ENV', 'production')
         assert client.get('/development/board').status_code == 404
         monkeypatch.delenv('APP_ENV')
-        monkeypatch.setenv('MIA_DEVELOPMENT_BOARD_ENABLED', 'false')
+        monkeypatch.setenv('MM_DEVELOPMENT_BOARD_ENABLED', 'false')
         assert client.get('/development/board').status_code == 404
 
 
@@ -141,7 +141,7 @@ def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
     assert 'aiad-knowledge-intake' in ids and 'knowledge-intake' not in ids
     aiad = [job for job in development_workspace.batch_snapshot()['jobs'] if job['source'].startswith('AI service')]
     assert aiad and all(job['href'] == '/ai' for job in aiad)   # T-1277: never the retired :3100 web app
-    monkeypatch.delenv('AIAD_CLIENT_TOKEN')
+    monkeypatch.delenv('AI_CLIENT_TOKEN')
     jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}
     assert jobs['aiad-jobs']['status'] == 'UNAVAILABLE' and 'news-ingestion' not in jobs   # T-1257: no server writer
 
@@ -202,14 +202,14 @@ def test_every_ticket_row_of_the_real_board_is_counted():
 
 
 def test_board_is_read_live_from_mia_board_file(tmp_path, monkeypatch):
-    # T-2358 (owner 30 Oct: the Development page lagged every build): the board path comes from MIA_BOARD_FILE (the
+    # T-2358 (owner 30 Oct: the Development page lagged every build): the board path comes from MM_BOARD_FILE (the
     # read-only docs bind in Docker) and a rewrite of that file shows on the next read, with no rebuild or restart
     import importlib
     from src.services import development_workspace as workspace
     board = tmp_path / 'BOARD.md'
     head = '| ID | Requirement / task | Owner | Reviewer | Status | Scope / acceptance |\n|---|---|---|---|---|---|\n'
     board.write_text(head + '| T-001 | First | Claude | Claude | TODO | Source |\n', encoding='utf-8')
-    monkeypatch.setenv('MIA_BOARD_FILE', str(board))
+    monkeypatch.setenv('MM_BOARD_FILE', str(board))
     workspace = importlib.reload(workspace)
     try:
         assert workspace.TRACKER == board
@@ -220,5 +220,5 @@ def test_board_is_read_live_from_mia_board_file(tmp_path, monkeypatch):
         replacement.replace(board)
         assert workspace.board_snapshot()['counts'] == {'DONE': 1, 'TODO': 1}
     finally:
-        monkeypatch.delenv('MIA_BOARD_FILE')
+        monkeypatch.delenv('MM_BOARD_FILE')
         importlib.reload(workspace)

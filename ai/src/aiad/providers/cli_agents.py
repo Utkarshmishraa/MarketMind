@@ -9,10 +9,10 @@ network tools granted by ai. A rate/usage-limit answer is reported as RATE_LIMIT
 provider in the order can answer instead.
 
 Configuration (environment of aiad-api, e.g. /etc/aiad/aiad.env):
-  AIAD_ANALYSIS_PROVIDERS   order, e.g. "claude,codex,local" (default "local" = cloud off)
-  AIAD_CLAUDE_CMD           default "claude"   (args: -p --output-format json; prompt on stdin)
-  AIAD_CODEX_CMD            default "codex"    (args: exec --skip-git-repo-check --sandbox read-only -)
-  AIAD_CLOUD_TIMEOUT        seconds per call, default 150
+  AI_ANALYSIS_PROVIDERS   order, e.g. "claude,codex,local" (default "local" = cloud off)
+  AI_CLAUDE_CMD           default "claude"   (args: -p --output-format json; prompt on stdin)
+  AI_CODEX_CMD            default "codex"    (args: exec --skip-git-repo-check --sandbox read-only -)
+  AI_CLOUD_TIMEOUT        seconds per call, default 150
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class CloudAnswer:
 
 
 def provider_order() -> list[str]:
-    raw = os.environ.get("AIAD_ANALYSIS_PROVIDERS", "local")
+    raw = os.environ.get("AI_ANALYSIS_PROVIDERS", "local")
     order = [p.strip().lower() for p in raw.split(",") if p.strip().lower() in KNOWN]
     return order or ["local"]
 
@@ -50,10 +50,10 @@ def cloud_enabled() -> bool:
 
 def _command(provider: str) -> list[str] | None:
     if provider == "claude":
-        exe = shutil.which(os.environ.get("AIAD_CLAUDE_CMD", "claude"))
+        exe = shutil.which(os.environ.get("AI_CLAUDE_CMD", "claude"))
         return [exe, "-p", "--output-format", "json"] if exe else None
     if provider == "codex":
-        exe = shutil.which(os.environ.get("AIAD_CODEX_CMD", "codex"))
+        exe = shutil.which(os.environ.get("AI_CODEX_CMD", "codex"))
         return [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"] if exe else None
     return None
 
@@ -83,7 +83,7 @@ def ask(provider: str, prompt: str, timeout: float | None = None) -> CloudAnswer
     cmd = _command(provider)
     if cmd is None:
         return CloudAnswer(provider, None, "UNAVAILABLE", f"{provider} command-line tool not installed for this user", 0.0)
-    limit = float(timeout or os.environ.get("AIAD_CLOUD_TIMEOUT", "150"))
+    limit = float(timeout or os.environ.get("AI_CLOUD_TIMEOUT", "150"))
     with tempfile.TemporaryDirectory(prefix="aiad-cloud-") as workdir:
         try:
             proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=limit, cwd=workdir,

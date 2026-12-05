@@ -25,7 +25,7 @@ def test_the_shared_test_knowledge_store_never_lives_in_a_tests_own_folder(tmp_p
     """T-4135: conftest's per-test knowledge store sits outside tmp_path, so a store opened by any code (or by a
     background thread of an earlier test, e.g. test_t3207's queued pullback read looking up news) never lands among the
     files a test lists, as it did in the export test under the gate's load."""
-    store = Path(os.environ["AIAD_KNOWLEDGE_DB"])
+    store = Path(os.environ["AI_KNOWLEDGE_DB"])
     assert tmp_path not in store.parents and store.parent.name.startswith("knowledge")
 
 

@@ -30,7 +30,7 @@ import shared.session
 from shared.contracts.ai_client import client_token
 from shared.contracts.session_date import IST
 
-TOKEN_FILE_ENV = "SCHEDULER_AIAD_TOKEN_FILE"
+TOKEN_FILE_ENV = "SCHEDULER_AI_TOKEN_FILE"
 CATCH_UP_DAYS = 7          # a model this many calendar days older than the last session is retrained whatever the day
 EXIT_CONFIG_ERROR = 2
 
@@ -67,7 +67,7 @@ def trained_through(summary: dict | None, schedule=None) -> date | None:
 
 async def run(db: Path, now: datetime, *, force: bool = False, transport: httpx.AsyncBaseTransport | None = None,
               schedule=None) -> dict[str, Any]:
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     token = client_token(TOKEN_FILE_ENV)
     if not token:
         return {"status": "AI_OFF"}

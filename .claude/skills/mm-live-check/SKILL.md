@@ -5,7 +5,7 @@ description: Verify a MarketMind change on the live app (http://127.0.0.1:4000) 
 
 # Live check with evidence
 
-DONE needs a recorded live check on the live machine (CLAUDE.md). Tests or code review alone mean IN REVIEW.
+DONE needs a recorded live check on the live machine (owner.md). Tests or code review alone mean IN REVIEW.
 
 ## Steps
 1. Read the ticket's acceptance (`python -X utf8 scripts/tasks.py show T-xxxx`): the FUNCTIONAL check (works, right
@@ -21,6 +21,6 @@ DONE needs a recorded live check on the live machine (CLAUDE.md). Tests or code 
 6. Needs a market session (live ticks, alerts firing): say so in the board row and leave the ticket
    IN REVIEW.
 7. FAIL: the ticket stays open with the observation in its row. A defect seen before gets RECURRING and a separate
-   investigation (CLAUDE.md), never a second local patch.
+   investigation (owner.md), never a second local patch.
 
 Report to the owner in plain words (what now works, what does not), not ticket IDs.

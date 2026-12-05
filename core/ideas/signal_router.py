@@ -65,7 +65,7 @@ PAPER_LINE = ("PAPER: being tested on paper (T-3021): never alerts, never Ready 
               "after 30 paper ideas")
 PAPER_ONLY_LINE = ("PAPER ONLY: no edge yet (owner 19 Nov 2026); measured on paper, never alerts; promoted back only "
                    "when a variant passes the gate")
-CONFIG_ENV = "MIA_SIGNAL_ENGINE_CONFIG"
+CONFIG_ENV = "MM_SIGNAL_ENGINE_CONFIG"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "signal_engine.yaml"
 ENGINE_URL_ENV = "SIGNAL_ENGINE_URL"
 RATE_ENV = "SIGNAL_POST_RATE_PER_MIN"

@@ -9,7 +9,7 @@
 # host-ingress: compose.yaml's backend network is internal (no published ports); host-ingress is the bridge the web
 # port already uses (no masquerade, so no new egress).
 x-debug-env: &debug-env
-  PYTHONPATH: /opt/mia:/opt/mia/broker:/opt/debugpy
+  PYTHONPATH: /opt/core:/opt/core/broker:/opt/debugpy
 
 x-debug-volume: &debug-volume
   type: volume

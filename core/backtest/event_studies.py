@@ -5,7 +5,7 @@ It wires the stores into the pre-registered study (backtest/studies/t3611_event_
 
 * snapshots: for every stored NIFTY 50 5-minute bar start of each session AFTER the registered day (forward only, like the
   research library's forward record: no development history exists, news history starts with live capture), one read of
-  the AI news store's known-before answer (GET {AIAD_URL}/v1/news/known_before?at=T; the reports first seen by T as they
+  the AI news store's known-before answer (GET {AI_URL}/v1/news/known_before?at=T; the reports first seen by T as they
   were then). The answers are kept in ``snapshots.jsonl`` beside the output, so a re-run reads a moment once;
 * releases: market_events RELEASE_PUBLISHED rows (the issuer's announcement as first seen: known_at);
 * bars: the backtest store's 5-minute bars of the event's instrument (rr.Data);
@@ -48,7 +48,7 @@ def _reader():
     token = client_token()
     if not token:
         raise RuntimeError("no AI client token: the news store cannot be read")
-    base = os.getenv("AIAD_URL", "http://127.0.0.1:8766").strip().rstrip("/")
+    base = os.getenv("AI_URL", "http://127.0.0.1:8766").strip().rstrip("/")
     client = httpx.Client(timeout=READ_TIMEOUT_S)
 
     def read(at: datetime, lookback_hours: int) -> dict:

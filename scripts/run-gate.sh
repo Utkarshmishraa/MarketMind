@@ -124,6 +124,7 @@ stop_gate() {
 trap stop_gate TERM INT HUP
 if [ "$MODE" = impact ]; then
   echo "mode: change-impact gate (scripts/impact-gate.sh)" >>"$log"
+  export MM_IMPACT_DETAIL_DIR="$REPO/local-data/gate-logs/$sha/details"
   "${scope[@]}" bash scripts/impact-gate.sh "$ref" ${IMPACT_BASE:+--base "$IMPACT_BASE"} >>"$log" 2>&1 9>&- &
 else
   echo "mode: full suite (scripts/release-gate.sh)" >>"$log"

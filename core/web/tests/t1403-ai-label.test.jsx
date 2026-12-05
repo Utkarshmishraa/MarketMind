@@ -17,7 +17,7 @@ describe('AiLabel', () => {
     expect(NOT_ADVICE).toBe('not advice');
   });
   it('says AI is off plainly', () => {
-    const html = renderToStaticMarkup(<AiLabel off reason="AIAD is not running" />);
+    const html = renderToStaticMarkup(<AiLabel off reason="ai is not running" />);
     expect(html).toContain('AI is off (on demand)');
     expect(html).toContain('data-ai-label="off"');
   });

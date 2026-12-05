@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// T-1208: the e2e runners' Orchestrator for SERVER-rendered pages. Dashboard, Charts, Trades and System read MIA's config
+// T-1208: the e2e runners' Orchestrator for SERVER-rendered pages. Dashboard, Charts, Trades and System read core's config
 // from GET /api/ideas/config-context while they render on the server, where Playwright's routes cannot reach. This
 // stub answers that one read with the generated fixture (tests/fixtures/config-context.json, the same body the browser
 // safety net serves) and drops every other connection unanswered, like the dead backend port it replaces (no market

@@ -6,7 +6,7 @@ import { DashboardPrint } from './dashboard-print.jsx';
 import { fetchStaged, STAGED_MS } from '../components/dashboard/useDashboard.js';
 import { configContext } from './support/config-context.js';
 
-// T-552 (one screen, visuals over text) and T-547 (loading, not UNAVAILABLE, before the first answer). Config is MIA's
+// T-552 (one screen, visuals over text) and T-547 (loading, not UNAVAILABLE, before the first answer). Config is core's
 // real config (the Orchestrator's config/context answer, T-1208); market and desk payloads are SIMULATED.
 const { schedule, calendar, staleSeconds } = configContext();
 const config = { schedule, calendar, staleSeconds, rules: {} };

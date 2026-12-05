@@ -73,7 +73,7 @@ def production_find(symbol: str, now: datetime, question: str) -> list[dict]:
 
 
 def test_the_library_meets_the_floors_on_the_real_question_set(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "eval.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "eval.sqlite3"))
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))
     assert 15 <= len(data["questions"]) <= 30
     load_library(data, monkeypatch)

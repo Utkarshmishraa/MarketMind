@@ -114,7 +114,7 @@ describe('System › AI', () => {
         by_reason: {answer_failed_checks: 8, answer_withheld: 17, model_busy: 1, answer_too_long: 1, model_timeout: 1}},
       {task: 'market/answer_question', count: 1111, by_status: {ok: 1097, unavailable: 14}, by_reason: {model_busy: 14}},
       {task: 'knowledge/intake', count: 690, by_status: {ok: 690}, by_reason: {}},
-      {task: 'text/generate', count: 5, by_status: {ok: 4, error: 1}}]};     // an older AIAD without by_reason
+      {task: 'text/generate', count: 5, by_status: {ok: 4, error: 1}}]};     // an older ai without by_reason
     const rows = byId(systemAiCards({...on, requests})).tasks.rows;
     // T-2532: the row's value is the short count; the reasons are its sentence (tooltip and drawer)
     // T-3578: withheld (the output rules stopped the wording) is counted apart from errors where the record gives reasons

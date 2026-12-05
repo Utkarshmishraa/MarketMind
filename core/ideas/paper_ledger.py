@@ -40,7 +40,7 @@ The held-idea counterfactual track (T-1588) is written by the same run to its ow
 Idempotent per session: a run replaces that session's rows in one transaction, so a rerun gives the same rows.
 Resumable: a run for session S also rebuilds earlier sessions whose rows were still OPEN (carried ideas settle later).
 Own SQLite file ``<db stem>-paper-ledger.sqlite3``: next to the trading database, except for the live trading database
-when ``MIA_PAPER_LEDGER_DB`` names its place (T-1640, deployed: the jobs-owned volume, which the jobs batches write and
+when ``MM_PAPER_LEDGER_DB`` names its place (T-1640, deployed: the jobs-owned volume, which the jobs batches write and
 the decisions pages read read-only). Connections through shared.observability.sqlite_pool (WAL + busy_timeout), as
 Repository.connect().
 
@@ -130,11 +130,11 @@ LINK_COLUMNS = (("taken", "INTEGER"), ("take_basis", "TEXT"), ("position_id", "T
 LEDGER_COLUMNS = COLUMNS + tuple(name for name, _ in LINK_COLUMNS)
 
 
-LEDGER_ENV = "MIA_PAPER_LEDGER_DB"   # T-1640: the live ledger's place (the jobs-owned volume)
+LEDGER_ENV = "MM_PAPER_LEDGER_DB"   # T-1640: the live ledger's place (the jobs-owned volume)
 
 
 def ledger_path(trading_db: "str | Path") -> Path:
-    """The paper-ledger file of ``trading_db``: ``$MIA_PAPER_LEDGER_DB`` when ``trading_db`` is the live trading database
+    """The paper-ledger file of ``trading_db``: ``$MM_PAPER_LEDGER_DB`` when ``trading_db`` is the live trading database
     (``$ORCHESTRATOR_DB_PATH``; T-1640: jobs writes it in its own volume, decisions reads it read-only), otherwise
     ``<folder>/<stem>-paper-ledger.sqlite3`` next to it (ideas.side_stores naming rule: tests, copies, tools)."""
     import os
@@ -758,7 +758,7 @@ def main(argv=None) -> int:
                                                    "orchestrator/data/orchestrator.sqlite3)")
     parser.add_argument("--ledger", default=None, help="default: <db stem>-paper-ledger.sqlite3 next to --db")
     parser.add_argument("--tapes", nargs="*", default=None,
-                        help="quote tape roots (<root>/<session>/...); default MIA_QUOTE_TAPE_DIR")
+                        help="quote tape roots (<root>/<session>/...); default MM_QUOTE_TAPE_DIR")
     parser.add_argument("--no-refresh-open", action="store_true", help="do not re-settle earlier OPEN sessions")
     args = parser.parse_args(argv)
     session = date.fromisoformat(args.session)

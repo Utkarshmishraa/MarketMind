@@ -19,14 +19,14 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || '.next',
   experimental: {
     // Next's default proxy timeout is 30 s; some the server reads (news refresh, scans) take longer.
-    proxyTimeout: Number(process.env.MIA_PROXY_TIMEOUT_MS || 120000),
+    proxyTimeout: Number(process.env.MM_PROXY_TIMEOUT_MS || 120000),
     // T-1697: Next's CSS chunking (production client build) merges the CSS modules of DIFFERENT pages into one file until
     // it is 30 KB, so every page downloaded the Development board's, System's, Options' and Backtest's styles (16.5 KB
     // gzip, live 24 Oct). Off, each page loads its own CSS modules only, the same split `next dev` always uses. T-903:
     // Next 15 has this switch (Next 14 had none, so the webpack hook removed the plugin by its class name).
     cssChunking: false,
   },
-  // T-290 / FT-36: no other site may frame MIA (the MIA embed of the dashboard is same-origin).
+  // T-290 / FT-36: no other site may frame core (the core embed of the dashboard is same-origin).
   // T-2498: no plugins, no <base> or form posts to another origin, no MIME sniffing, the tailnet address never leaves in
   // a Referer to a news site, and no camera / microphone / location (nothing uses them; the clipboard stays allowed).
   async headers() {

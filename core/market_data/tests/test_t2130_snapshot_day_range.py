@@ -120,7 +120,7 @@ def test_prune_deletes_whole_sessions_before_the_hot_window(store, monkeypatch, 
     from market_data import archive
     from market_data.tests.test_t3028_hot_window import mirrored_day
     monkeypatch.setattr(archive, "archive_required", lambda: False)
-    monkeypatch.setenv("MIA_ARCHIVE_OUTBOX", str(tmp_path / "outbox"))
+    monkeypatch.setenv("MM_ARCHIVE_OUTBOX", str(tmp_path / "outbox"))
     mirrored_day(tmp_path / "outbox", "2026-10-27", {"oi_chain": 80, "index_snapshots": 40})
     deleted = store.prune(datetime.fromisoformat("2026-10-29T09:20:00+05:30"))
     conn = sqlite3.connect(store.path)

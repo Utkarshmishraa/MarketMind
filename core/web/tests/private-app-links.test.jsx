@@ -1,4 +1,4 @@
-// Private app links: loopback is local to this PC. T-1225: the separate AIAD web app is retired, so every AI and
+// Private app links: loopback is local to this PC. T-1225: the separate ai web app is retired, so every AI and
 // knowledge link is a same-origin page of this app (T-3409: /ai).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -25,7 +25,7 @@ describe('lib/app-access', () => {
     expect(onThisPc(null)).toBe(false);   // server render: never assume this PC
   });
 
-  it('trusts the private app hostname for full MIA access', () => {
+  it('trusts the private app hostname for full core access', () => {
     expect(isTrustedAppLocation(PC)).toBe(true);
     expect(isTrustedAppLocation(TAILNET)).toBe(true);
     expect(isTrustedAppLocation(loc('https://untrusted.example/'))).toBe(false);
@@ -41,7 +41,7 @@ describe('canonical local page routes', () => {
 });
 
 describe('knowledge links in browser components (T-1225)', () => {
-  it('research drawer links the in-app News & knowledge page, never a loopback or :3100 AIAD page', () => {
+  it('research drawer links the in-app News & knowledge page, never a loopback or :3100 ai page', () => {
     const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" />);
     for (const html of [panel]) {
       expect(html).not.toMatch(LOOPBACK_URL);
@@ -52,7 +52,7 @@ describe('knowledge links in browser components (T-1225)', () => {
 });
 
 // Guard: browser code (components/, app/ pages; app/api route handlers are server-side and correctly use 127.0.0.1)
-// must not contain a literal loopback URL, and every AIAD Knowledge link must sit behind an on-this-PC check.
+// must not contain a literal loopback URL, and every ai Knowledge link must sit behind an on-this-PC check.
 function sources(dir, skip = []) {
   const out = [];
   for (const name of readdirSync(dir)) {
@@ -76,7 +76,7 @@ describe('guard: no loopback URLs in browser code', () => {
     expect(files.filter(f => literal.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
   });
 
-  it('links no separate AIAD web page (T-1225: port 3100 and lib/aiad are retired)', () => {
+  it('links no separate ai web page (T-1225: port 3100 and lib/aiad are retired)', () => {
     expect(files.filter(f => /:3100\b|lib\/aiad['"]/.test(readFileSync(f, 'utf8'))).map(rel)).toEqual([]);
   });
 });

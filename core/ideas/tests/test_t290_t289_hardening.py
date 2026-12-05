@@ -47,11 +47,11 @@ def test_clock_parsing_and_status():
     assert sg.clock_status("Tue, 06 Oct 2026 04:00:00 GMT", runner=never, env={})["status"] == "WARN"
     assert sg.clock_status(runner=never, env={})["status"] == "UNKNOWN"
     chrony = lambda args: "System time : 5.0 seconds fast of NTP time" if args[0] == "chronyc" else None  # noqa: E731
-    assert sg.clock_status(runner=chrony, env={"MIA_CLOCK_WARN_SECONDS": "2"})["status"] == "WARN"
-    assert sg.clock_status(runner=chrony, env={"MIA_CLOCK_WARN_SECONDS": "10"})["status"] == "OK"
+    assert sg.clock_status(runner=chrony, env={"MM_CLOCK_WARN_SECONDS": "2"})["status"] == "WARN"
+    assert sg.clock_status(runner=chrony, env={"MM_CLOCK_WARN_SECONDS": "10"})["status"] == "OK"
     nosync = lambda args: "no" if args[0] == "timedatectl" else None  # noqa: E731
     assert sg.clock_status(runner=nosync, env={})["status"] == "WARN"
-    assert sg.clock_warn_seconds({"MIA_CLOCK_WARN_SECONDS": "bad"}) == 2.0
+    assert sg.clock_warn_seconds({"MM_CLOCK_WARN_SECONDS": "bad"}) == 2.0
 
 
 class _Ctx:

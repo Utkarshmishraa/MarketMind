@@ -47,7 +47,7 @@ function viewProps(view, extra = {}) {
 }
 
 describe('T-2340 the toolbar model: one independent switch per line, pane and level', () => {
-  it('offers every indicator, every level group (the idea group rides on MIA levels) and every show group exactly once', () => {
+  it('offers every indicator, every level group (the idea group rides on core levels) and every show group exactly once', () => {
     const keys = TOOLBAR_GROUPS.flatMap(g => g.items.map(b => `${b.kind}:${b.id}`));
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.filter(k => k.startsWith('ind:')).map(k => k.slice(4)).sort()).toEqual(CHART_INDICATORS.map(i => i.id).sort());

@@ -112,5 +112,5 @@ def test_the_three_tiers_are_written_once_and_the_dev_gate_keeps_its_architectur
     for guard in ("tests/ops/architecture", "core/ideas/tests/test_settings_registry.py",
                   "core/ideas/tests/test_t400_no_test_limits.py", "tests/ops/test_t1530_one_set_per_concept.py"):
         assert guard in manifest, guard
-    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "mm-live-check" in claude and "visual-regression baseline" not in claude
+    owner_guide = (ROOT / "owner.md").read_text(encoding="utf-8")
+    assert "mm-live-check" in owner_guide and "visual-regression baseline" not in owner_guide

@@ -664,7 +664,7 @@ def run(args) -> dict:
     code_commit = provenance.code_commit()
 
     gate_db = data_dir / "backtest" / "gate.sqlite3"
-    os.environ["MIA_BACKTEST_DATA_DIR"] = str(data_dir)   # the gate cache of the recorded day (read-only)
+    os.environ["MM_BACKTEST_DATA_DIR"] = str(data_dir)   # the gate cache of the recorded day (read-only)
     from ideas.paper_ledger import ledger_path
     ledger = Path(args.watchlist_ledger).resolve() if getattr(args, "watchlist_ledger", None) else ledger_path(source_db)
     ledger = ledger if ledger.is_file() else None   # the evening lists the options lane reads (absent: said in its block)

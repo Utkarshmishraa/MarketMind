@@ -181,9 +181,9 @@ sources:
     enabled: true
     # The actual release time: the issuer's own announcement as the AI news collector first saw it (Fed "Federal
     # Reserve issues FOMC statement", ECB "Monetary policy decisions", RBI "Monetary Policy Statement";
-    # ai/src/aiad/news/releases.py), read from GET {AIAD_URL}/v1/news/releases with the AI client token. The AI
+    # ai/src/aiad/news/releases.py), read from GET {AI_URL}/v1/news/releases with the AI client token. The AI
     # service off = UNAVAILABLE, last good copy kept. US CPI / NFP / GDP have no announcement feed yet: no actual time.
-    source_url: "http://127.0.0.1:8766/v1/news/releases"   # AIAD_URL replaces the base inside the stack
+    source_url: "http://127.0.0.1:8766/v1/news/releases"   # AI_URL replaces the base inside the stack
     lookback_days: 60
     timeout_seconds: 10
 

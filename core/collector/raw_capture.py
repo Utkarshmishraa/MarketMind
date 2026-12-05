@@ -402,7 +402,7 @@ def _disk_free_mb(path: Path) -> Optional[float]:
 # raw spool takes the SMALLER of the two. A missing, unreadable or stale file (older than HOST_DISK_MAX_AGE_S) is
 # ignored: the container's own view decides, as before. Only the raw capture uses this, never the tick spool or bars.
 HOST_DISK_FILE_ENV = "MARKETMIND_HOST_DISK_FILE"
-HOST_DISK_FILE = Path("/var/lib/mia/archive-outbox/host-disk.json")
+HOST_DISK_FILE = Path("/var/lib/core/archive-outbox/host-disk.json")
 HOST_DISK_MAX_AGE_S = 1800.0
 
 

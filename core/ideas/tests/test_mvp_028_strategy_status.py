@@ -311,6 +311,15 @@ def test_the_strategies_part_is_a_local_part_of_its_own_view(store, monkeypatch)
     assert answer["parts"]["strategies"]["body"] == {"schema": st.SCHEMA, "store": True}
 
 
+def test_strategies_prefers_the_current_backtest_root_and_keeps_the_legacy_fallback(monkeypatch, tmp_path):
+    current, legacy = tmp_path / "current", tmp_path / "legacy"
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(current))
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(legacy))
+    assert st._backtest_root() == current
+    monkeypatch.delenv("MM_BACKTEST_DATA_DIR")
+    assert st._backtest_root() == legacy
+
+
 def test_t3579_the_collector_block_carries_the_rotation_window_only_when_one_runs():
     cov = {"intended": 5000, "subscribed": 4500, "received": 4300, "not_subscribed": 500, "subscribed_pct": 90.0,
            "rotation": {"today": 435, "pool": 30000, "subscribed": 430, "seen": 400, "never_rotated": 29000,

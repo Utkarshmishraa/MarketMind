@@ -17,7 +17,7 @@ import { plainCode } from '@/lib/plain-words';
 // Original option_chart.js (OPTION PINESCRIPT CHART): index, CALLS / PUTS, ATM ± 2 strike pills (strike, tag, LTP,
 // OTT state), the contract status banner (premium, OTT line, distance from OTT, OI and change, build-up, option ADX),
 // the 5-minute candle chart with OTT / MAVG lines and buy / exit markers, the ADX & DMI panel and the ATM ± 2 table.
-// MIA's service returns the candles but no option OTT / MAVG / ADX series or markers (indicators {}, signals []), so
+// core's service returns the candles but no option OTT / MAVG / ADX series or markers (indicators {}, signals []), so
 // those parts say so instead of drawing invented lines; the OTT state per strike comes from the ATM signals payload.
 
 export function strikePills(active, optionType) {

@@ -133,16 +133,17 @@ def quiet_probe(method: str, path: str, status: int, over: bool) -> bool:
 
 
 # T-4220 / T-4132 (live 19 Nov 2026: "broker, trades and market-data request lines are still raw HTTP access lines";
-# market-data 3,806 lines in 15 minutes; ideas would add the busiest app): MIA_HTTP_LINES chooses which answers say a
+# market-data 3,806 lines in 15 minutes; ideas would add the busiest app): MM_HTTP_LINES chooses which answers say a
 # console line. "all" (the code default: development, tests) = every one; "notable" (the Docker stack sets it) = only what
 # a reader acts on: a write (POST, PUT, PATCH, DELETE), a 4xx or 5xx answer, one over its budget. A fast successful read
 # is no line: the heartbeat ("Working: answered 749 requests in the last 15 min (9 slow, 0 failed)") counts it.
-HTTP_LINES_ENV = "MIA_HTTP_LINES"
+HTTP_LINES_ENV = "MM_HTTP_LINES"
+_LEGACY_HTTP_LINES_ENV = "MIA_HTTP_LINES"
 
 
 def says_line(method: str, status: int, over: bool, mode: str | None = None) -> bool:
-    """Whether this answer writes a console line under ``mode`` (default: the MIA_HTTP_LINES environment, "all")."""
-    mode = (os.environ.get(HTTP_LINES_ENV, "") if mode is None else mode).strip().lower()
+    """Whether this answer writes a console line under ``mode`` (default: MM_HTTP_LINES, then legacy MIA_HTTP_LINES)."""
+    mode = ((os.environ.get(HTTP_LINES_ENV) or os.environ.get(_LEGACY_HTTP_LINES_ENV, "")) if mode is None else mode).strip().lower()
     if mode != "notable":
         return True
     return method not in ("GET", "HEAD", "OPTIONS") or status >= 400 or over

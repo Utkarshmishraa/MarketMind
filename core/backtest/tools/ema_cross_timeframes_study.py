@@ -1274,7 +1274,7 @@ def main(argv: list[str] | None = None) -> int:
         write_report(args.work, args.out, args.txt, args.summary)
         print(f"wrote {args.out}")
         return 0
-    os.environ["MIA_BACKTEST_DATA_DIR"] = str(args.data / "replay-data" / "data")
+    os.environ["MM_BACKTEST_DATA_DIR"] = str(args.data / "replay-data" / "data")
     args.work.mkdir(parents=True, exist_ok=True)
     if args.layer == "a":
         run_layer_a(args.data, args.work)

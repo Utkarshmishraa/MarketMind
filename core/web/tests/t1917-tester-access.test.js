@@ -17,11 +17,11 @@ const request = (path, { method = 'GET', host = TS, login } = {}) => {
 };
 
 describe('accessRole', () => {
-  const env = { MIA_OWNER_TAILSCALE_LOGINS: ` ${OWNER.toUpperCase()} , second@example.com` };
+  const env = { MM_OWNER_TAILSCALE_LOGINS: ` ${OWNER.toUpperCase()} , second@example.com` };
   it('reads the owner list case-insensitively; empty or unset is null', () => {
     expect([...ownerLogins(env)]).toEqual([OWNER, 'second@example.com']);
     expect(ownerLogins({})).toBeNull();
-    expect(ownerLogins({ MIA_OWNER_TAILSCALE_LOGINS: ' , ' })).toBeNull();
+    expect(ownerLogins({ MM_OWNER_TAILSCALE_LOGINS: ' , ' })).toBeNull();
   });
   it('owner = this PC or a listed login; tester = another tailnet login; viewer otherwise', () => {
     expect(accessRole(headers('127.0.0.1:4000'), env)).toBe('owner');
@@ -33,7 +33,7 @@ describe('accessRole', () => {
     expect(trustedWriter(headers(TS, 'friend@example.com'), env)).toBe(false);
   });
   it('list unset or empty: fails closed, no tailnet login is the owner, this PC still is (committee review 13 Nov)', () => {
-    for (const env of [{}, { MIA_OWNER_TAILSCALE_LOGINS: '' }, { MIA_OWNER_TAILSCALE_LOGINS: ' , ' }]) {
+    for (const env of [{}, { MM_OWNER_TAILSCALE_LOGINS: '' }, { MM_OWNER_TAILSCALE_LOGINS: ' , ' }]) {
       expect(accessRole(headers(TS, 'friend@example.com'), env)).toBe('tester');   // old code: 'owner'
       expect(trustedWriter(headers(TS, 'friend@example.com'), env)).toBe(false);
       expect(accessRole(headers(TS), env)).toBe('viewer');
@@ -53,9 +53,9 @@ describe('tester pages (owner 16 Nov 2026: every page but System)', () => {
 });
 
 describe('/api/shell/machine', () => {
-  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+  afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
   it('returns the role from the request headers, never the login', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     const { GET } = await import('../app/api/shell/machine/route.js');
     const tester = await (await GET(request('/api/shell/machine', { login: 'friend@example.com' }))).json();
     expect(tester).toMatchObject({ access: 'tester', readOnly: true });
@@ -65,7 +65,7 @@ describe('/api/shell/machine', () => {
 });
 
 describe('middleware for a tester', () => {
-  afterEach(() => { delete process.env.MIA_OWNER_TAILSCALE_LOGINS; });
+  afterEach(() => { delete process.env.MM_OWNER_TAILSCALE_LOGINS; });
   const tester = { login: 'friend@example.com' };
 
   it('refuses the System pages with a plain page (any spelling), serves every other page', async () => {
@@ -112,10 +112,10 @@ describe('middleware for a tester', () => {
   });
 
   it('the owner login keeps every page and writes; an unset list refuses every tailnet login (fail closed)', async () => {
-    process.env.MIA_OWNER_TAILSCALE_LOGINS = OWNER;
+    process.env.MM_OWNER_TAILSCALE_LOGINS = OWNER;
     expect((await middleware(request('/system', { login: OWNER }))).status).toBe(200);
     expect((await middleware(request('/api/ideas/inbox/1/approve', { login: OWNER, method: 'POST' }))).status).toBe(200);
-    delete process.env.MIA_OWNER_TAILSCALE_LOGINS;
+    delete process.env.MM_OWNER_TAILSCALE_LOGINS;
     for (const who of [tester, { login: OWNER }]) {   // old code: both 200 (every signed-in login was the owner)
       expect((await middleware(request('/system', who))).status).toBe(403);
       expect((await middleware(request('/api/ideas/inbox/1/approve', { ...who, method: 'POST' }))).status).toBe(403);

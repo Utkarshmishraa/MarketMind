@@ -1,4 +1,4 @@
-"""T-3591 test helper: publish the nightly backtest verdict file into a test data root (MIA_BACKTEST_DATA_DIR).
+"""T-3591 test helper: publish the nightly backtest verdict file into a test data root (MM_BACKTEST_DATA_DIR).
 
 The live path reads the verdict the jobs step wrote (``backtest.core.live_verdict``); a test that saves ideas with a
 verdict first runs that writer on its own gate cache and bars, exactly as the night does. SIMULATED data only; no

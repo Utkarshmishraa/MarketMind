@@ -27,7 +27,7 @@ import shared.session
 from market_data.history_days import IST, bar_open, read_day_pieces
 from shared.data_dirs import BACKTEST_DATA_DIR, MARKET_DATA_CACHE_DIR   # T-2519: the one list of the data folders
 
-DATA = Path(os.getenv("MIA_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
+DATA = Path(os.getenv("MM_BACKTEST_DATA_DIR") or BACKTEST_DATA_DIR)
 MAX_EXAMPLES = 20        # revised bars listed in the report (the counts cover all of them)
 ONE_MINUTE = timedelta(minutes=1)
 
@@ -117,7 +117,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--session", type=date.fromisoformat, required=True)
     ap.add_argument("--cache-dir", default=os.getenv("INSIGHT_DATA_CACHE") or str(MARKET_DATA_CACHE_DIR))
-    ap.add_argument("--history-dir", default=str(Path(os.getenv("MIA_MINUTE_HISTORY_DIR") or DATA / "minute_history")
+    ap.add_argument("--history-dir", default=str(Path(os.getenv("MM_MINUTE_HISTORY_DIR") or DATA / "minute_history")
                                                  / "minute"))
     ap.add_argument("--out-dir", default=str(DATA / "reconcile"))
     args = ap.parse_args(argv)

@@ -149,8 +149,8 @@ def test_a_span_stopped_by_the_blackout_resumes_with_only_the_rest(tmp_path):
 def test_the_fetch_refuses_in_the_change_freeze(tmp_path, monkeypatch):
     """Old code refused only in the fetch blackout (from 08:45 on a session day): at 08:20, inside the change freeze
     (08:15-15:45, deploy/ops.conf), it asked Kite."""
-    monkeypatch.setenv("MIA_FREEZE_START", "08:15")
-    monkeypatch.setenv("MIA_FREEZE_END", "15:45")
+    monkeypatch.setenv("MM_FREEZE_START", "08:15")
+    monkeypatch.setenv("MM_FREEZE_END", "15:45")
     store(tmp_path)
     moment = datetime(2024, 11, 5, 8, 20, tzinfo=IST)
     assert not bt_data.in_blackout(moment, config())

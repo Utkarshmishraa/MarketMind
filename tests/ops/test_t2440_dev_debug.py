@@ -79,4 +79,4 @@ def test_vscode_has_one_attach_entry_per_debug_port():
     for name, spec in debug.items():
         (entry,) = [c for n, c in attach.items() if n.startswith(f"Attach to {name} (local copy")]
         assert entry["connect"] == {"host": "127.0.0.1", "port": int(spec["ports"][0].split(":")[1])}
-        assert entry["pathMappings"] == [{"localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/mia"}]
+        assert entry["pathMappings"] == [{"localRoot": "${workspaceFolder}/core", "remoteRoot": "/opt/core"}]

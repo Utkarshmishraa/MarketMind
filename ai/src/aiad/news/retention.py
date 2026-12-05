@@ -1,7 +1,7 @@
 """T-1067 (owner 19 Oct 2026: "it's a trading platform, not a news platform, but it should use news as evidence"): what
 the AI news store keeps past its window.
 
-The window is the store's existing setting, AIAD_NEWS_RETENTION_DAYS (default 90 days, contracts.RETENTION_DAYS_DEFAULT):
+The window is the store's existing setting, AI_NEWS_RETENTION_DAYS (default 90 days, contracts.RETENTION_DAYS_DEFAULT):
 a story not seen for that long is pruned, except a company event, which stays as evidence for the company it names:
 
   RESULTS            a named company's results (quarterly / annual results, earnings, profit, revenue, guidance)

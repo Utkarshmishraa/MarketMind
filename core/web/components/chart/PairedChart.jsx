@@ -8,7 +8,7 @@
 // - ONE time window and ONE crosshair (lib/chart-time-sync.js): scroll / zoom on either moves both, hovering one shows the same time
 //   on the other;
 // - the same bar times on both panes (pairing.withWhitespace), so a sparse option's candles stand under the underlying's;
-// - levels from ONE rule (pairing.paneLevels, passed in per role): MIA levels vs YOUR GTT / own stop on the contract, the
+// - levels from ONE rule (pairing.paneLevels, passed in per role): core levels vs YOUR GTT / own stop on the contract, the
 //   idea's invalidation / trigger and your invalidation on the underlying.
 // A pane is either handed in (`panes[role]`: the Charts page's main chart as `node`, or candles the caller already reads)
 // or reads its own history here (Kite candles via the server, the Kite stream for the forming bar). Read-only.

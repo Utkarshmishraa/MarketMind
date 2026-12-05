@@ -915,7 +915,7 @@ def square_off_charge(source: dict, charge_cfg: dict | None) -> dict | None:
 PNL_CONTRACT_VERSION = "TRACKER_PNL_CONTRACT_V1"
 PNL_CONTRACT_FIELDS = ("gross_since_entry", "charges_since_entry", "net_since_entry", "pnl_today", "charges_today",
                        "net_today")
-CHARGES_SOURCE = ("MIA_ESTIMATE_COSTS_YAML: config/costs.yaml rates (zerodha.com/charges) on the leg's executed order "
+CHARGES_SOURCE = ("MM_ESTIMATE_COSTS_YAML: config/costs.yaml rates (zerodha.com/charges) on the leg's executed order "
                   "values, plus Zerodha's square-off charge for a broker exit (config/broker_rules.yaml); not the "
                   "broker contract note")
 GROSS_SINCE_ENTRY_BASIS = ("SINCE_ENTRY_FILLS_FIFO_V1: realised (FIFO from fills, incl. a carried leg's earlier-session "

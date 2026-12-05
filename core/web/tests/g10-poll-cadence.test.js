@@ -18,7 +18,7 @@ import {testModeRead} from '../hooks/useTestMode';
 
 const require = createRequire(import.meta.url);
 const REVIEW = require('../lib/desk-logic/desk-review.js');
-const {schedule} = configContext();   // the Orchestrator's config/context answer over MIA's real files
+const {schedule} = configContext();   // the Orchestrator's config/context answer over core's real files
 const NIGHT = {mode: 'CLOSED', label: 'Closed', session: 'POST_MARKET', trading_day: true};
 const LIVE = {mode: 'LIVE', label: 'In session', session: 'ACTIVE', trading_day: true, closes_in_seconds: 3600};
 const OPEN_POS = {items: [{id: 'p1', status: 'OPEN', quantity: 65}], sync: {market: 'OUTSIDE_SESSION_HOURS'}};

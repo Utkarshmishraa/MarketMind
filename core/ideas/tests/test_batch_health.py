@@ -162,7 +162,7 @@ def test_minute_history_scan_runs_again_only_when_an_archive_file_changes(monkey
     from datetime import date
 
     (tmp_path / "NIFTY_50.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("MIA_MINUTE_HISTORY_DIR", str(tmp_path))
+    monkeypatch.setenv("MM_MINUTE_HISTORY_DIR", str(tmp_path))
     calls = []
     result = {"session": "2026-10-12", "state": "SYNCED", "files_with_session": 235, "files_total": 235}
     monkeypatch.setattr(batch_health, "_scan_minute_history_coverage",

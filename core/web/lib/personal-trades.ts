@@ -1,5 +1,5 @@
 // Personal trades (user, 5 Oct 2026): the user's own Kite positions and closed trades, tracked by the Trade Tracker.
-// Read-only towards the broker: the browser only talks to MIA services through the same-origin proxy, never to Kite,
+// Read-only towards the broker: the browser only talks to core services through the same-origin proxy, never to Kite,
 // and nothing here places, modifies or cancels an order. Unknown values render as "—", never 0.
 import { ideasBaseUrl, serverBaseUrl, trackerBaseUrl } from './backend-transport';
 import { formatNumber } from './ui-core/intl-cache.js';

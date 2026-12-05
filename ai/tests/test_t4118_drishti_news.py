@@ -40,7 +40,7 @@ def news_row(**over) -> dict:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.setenv("AIAD_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
+    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     for name in ("AIAD_NEWS_DRISHTI", "AIAD_NEWS_DRISHTI_EVERY_DAYS", "AIAD_NEWS_DRISHTI_PAGES"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sources, "build_sources", lambda: list(FEEDS))

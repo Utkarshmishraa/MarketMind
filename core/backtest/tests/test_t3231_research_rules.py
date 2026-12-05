@@ -245,10 +245,10 @@ def test_backtest_tuning_read_carries_the_library(tmp_path, data, monkeypatch):
     """GET /api/ideas/research-loop's research_rules block is the library's view of the replay data root (ideas/research_loop.py)."""
     from ideas import research_loop
     _night(tmp_path, data, _registry(tmp_path, [_row()]))
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "root"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "root"))
     block = research_loop._research_rules()
     assert block["state"] == "OK" and block["rules"][0]["name"] == "TOY_BREAK" and block["fired"]
-    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(tmp_path / "empty"))
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(tmp_path / "empty"))
     assert research_loop._research_rules()["state"] == "UNAVAILABLE"
 
 
