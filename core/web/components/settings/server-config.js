@@ -1,5 +1,6 @@
 // the Kite redirect URL, READ from configuration (never typed into
-// the code): MARKETMIND_KITE_REDIRECT_URL in the client's environment, else the same key in /etc/marketmind/marketmind.conf. Not set is shown as
+// the code): MARKETMIND_KITE_REDIRECT_URL in the client's environment, else the same key in /etc/marketmind/marketmind.conf.
+// The old MIA_KITE_REDIRECT_URL config entry is a fallback. Not set is shown as
 // NOT CONFIGURED, never guessed. It is the web server's environment, not core/config, so it stays here (the
 // schedule and facts come from the Orchestrator's config/context read). Nothing secret is read: mia.conf is scanned for
 // this one key.
@@ -28,11 +29,18 @@ export function kiteRedirect({env = process.env, miaConf = null} = {}) {
     return url ? {url, key: REDIRECT_KEY, source: `${REDIRECT_KEY} (environment)`, problem: null}
       : {url: null, key: REDIRECT_KEY, source: `${REDIRECT_KEY} (environment)`, problem: 'set but not an http(s) URL ending in /kite-callback'};
   }
-  const m = new RegExp(`^\\s*${REDIRECT_KEY}=["']?([^"'\\s#]+)`, 'm').exec(String(miaConf || ''));
+  const conf = String(miaConf || '');
+  let key = REDIRECT_KEY;
+  let m = new RegExp(`^\\s*${key}=["']?([^"'\\s#]+)`, 'm').exec(conf);
+  if (!m) {
+    key = 'MIA_KITE_REDIRECT_URL';
+    m = new RegExp(`^\\s*${key}=["']?([^"'\\s#]+)`, 'm').exec(conf);
+  }
   if (m) {
     const url = validRedirect(m[1]);
-    return url ? {url, key: REDIRECT_KEY, source: `${REDIRECT_KEY} in /etc/marketmind/marketmind.conf`, problem: null}
-      : {url: null, key: REDIRECT_KEY, source: `${REDIRECT_KEY} in /etc/marketmind/marketmind.conf`, problem: 'set but not an http(s) URL ending in /kite-callback'};
+    const source = `${key} in /etc/marketmind/marketmind.conf`;
+    return url ? {url, key: REDIRECT_KEY, source, problem: null}
+      : {url: null, key: REDIRECT_KEY, source, problem: 'set but not an http(s) URL ending in /kite-callback'};
   }
   return {url: null, key: REDIRECT_KEY, source: 'not set', problem: null};
 }

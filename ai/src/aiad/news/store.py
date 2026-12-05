@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)   # routed through shared logging by the servi
 
 
 def db_path() -> Path:
-    override = os.environ.get("AI_NEWS_DB", "").strip()
+    override = (os.environ.get("AI_NEWS_DB") or os.environ.get("AIAD_NEWS_DB") or "").strip()
     if override:
         return Path(override)
     from aiad.storage.db import default_data_dir

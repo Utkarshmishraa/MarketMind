@@ -136,7 +136,7 @@ def other_names(nfo_rows: list[dict], nse_rows: list[dict]) -> list[str]:
 
 
 def path() -> Path:
-    override = os.environ.get("AI_NEWS_UNIVERSE_FILE", "").strip()
+    override = (os.environ.get("AI_NEWS_UNIVERSE_FILE") or os.environ.get("AIAD_NEWS_UNIVERSE_FILE") or "").strip()
     if override:
         return Path(override)
     from aiad.storage.db import default_data_dir

@@ -72,7 +72,6 @@ export const CODES = {
   // machine settings named in fix instructions
   MARKETMIND_KITE_REDIRECT_URL: 'the Kite redirect address setting',
   MARKETMIND_ROLE: 'the machine role setting',
-  MARKETMIND_ROLE: 'the machine role setting',
   MM_DEVELOPMENT_BOARD_ENABLED: 'the development board switch',
   // field and job names
   time_facts: 'time facts',

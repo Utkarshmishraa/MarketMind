@@ -94,7 +94,7 @@ def test_role_order_matches_mm_policy(tmp_path):
     listed = tmp_path / "live-machines.txt"
     listed.write_text("# comment\nLIVE-PC\n", encoding="utf-8")
     assert mr.machine_role(env={"MARKETMIND_ROLE": "LIVE"}, mia_conf=conf, live_machines=listed, hostname="x")[0] == "live"
-    conf.write_text("OTHER=1\nMIA_ROLE=dev\n", encoding="utf-8")
+    conf.write_text("OTHER=1\nMARKETMIND_ROLE=dev\n", encoding="utf-8")
     assert mr.machine_role(env={}, mia_conf=conf, live_machines=listed, hostname="live-pc")[0] == "dev"   # conf beats host
     assert mr.machine_role(env={"MARKETMIND_ROLE": "live"}, mia_conf=conf, live_machines=listed)[0] == "live"   # env first
     conf.unlink()

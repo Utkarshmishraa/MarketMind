@@ -132,7 +132,7 @@ def test_t3837_a_failed_rebuild_is_said_in_words_and_marks_the_list_stale(tmp_pa
     import urllib.error
 
     target = tmp_path / "news_universe.json"
-    monkeypatch.setenv("AIAD_NEWS_UNIVERSE_FILE", str(target))
+    monkeypatch.setenv("AI_NEWS_UNIVERSE_FILE", str(target))
     assert universe.freshness(NOW)["status"] == "BUILT_IN" and "about 50" in universe.freshness(NOW)["note"]
     universe.refresh(NOW, fetch=lambda ex: NFO if ex == "NFO" else NSE)
     assert universe.freshness(NOW + timedelta(hours=3)) | {"built_at": None} == {

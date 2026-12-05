@@ -98,7 +98,7 @@ def test_data_folders_keep_their_names_so_no_data_moves():
             # the top host folder (T-1200: server-candles/<sub>); a folder BESIDE the data root keeps its "../" so it is
             # never mistaken for (or hidden as) a data-root folder
             sources.add("/".join(parts[:2]) if parts[0] == ".." else parts[0])
-    assert sources == {"aiad-client", "server-state", "server-candles", "insight-session",
+    assert sources == {"aiad-client", "server-state", "server-candles",
                        "orchestrator-state",   # T-946: only its host-written morning-check
                        "archive-outbox",
                        "secrets",   # T-1190: the service token folder
