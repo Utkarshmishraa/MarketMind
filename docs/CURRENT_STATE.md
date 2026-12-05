@@ -68,7 +68,7 @@
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4350 (in review): Owner decision: revise agent role and release ownership guidance
 - T-4351 (in review): Align migrated MM environment contracts with runtime readers
-- T-4352 (in progress): Backtest rebuild requests fail from the jobs image
+- T-4352 (in review): Backtest rebuild requests fail from the jobs image
 
 **In-session checks pending** (78; open tickets whose notes say Monday or in session):
 
