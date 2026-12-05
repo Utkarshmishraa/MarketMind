@@ -1,6 +1,6 @@
 import { expect, test } from './support/test';
 
-test('root redirects to the canonical Dashboard without hydration mismatch errors', async ({ page }) => {
+test('root redirects to Home without hydration mismatch errors', async ({ page }) => {
   const reactErrors = [];
   page.on('console', (message) => {
     if (message.type() === 'error' && /hydration|#418|#425/i.test(message.text())) {
@@ -11,7 +11,7 @@ test('root redirects to the canonical Dashboard without hydration mismatch error
     if (/hydration|#418|#425/i.test(error.message)) reactErrors.push(error.message);
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page).toHaveURL(/\/dashboard(?:\?|$)/);
-  await expect(page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: 'Dashboard', exact: true})).toBeVisible();
+  await expect(page).toHaveURL(/\/home(?:\?|$)/);
+  await expect(page.getByRole('navigation', {name: 'Pages'}).getByRole('link', {name: 'Home', exact: true})).toBeVisible();
   expect(reactErrors, reactErrors.join('\n')).toEqual([]);
 });

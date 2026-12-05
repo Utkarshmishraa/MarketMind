@@ -224,7 +224,7 @@
     },
     {
      "id": "DASH-30",
-     "sel": "nav[aria-label=\"Dashboard sections\"]"
+     "sel": "nav[aria-label=\"Home sections\"]"
     },
     {
      "id": "DASH-12",

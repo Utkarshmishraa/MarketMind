@@ -25,6 +25,10 @@ tests and every post-deploy check run. Lines start `[FAST]`. Guards: `tests/ops/
 
 ## Start here: one entry point, `scripts/mm.ps1` (owner, 20 Oct 2026)
 
+The change-impact gate keeps each attempt's task logs, exit codes, and elapsed seconds under
+`local-data/gate-logs/<sha8>/details/run.*`. Browser and Windows script diagnostics are included.
+The existing gate-log retention policy also applies to these details.
+
 Every routine job goes through this runner, from any shell. It picks the right shell for each job and carries the fixes
 for the traps below, so agents stop mixing Git Bash, PowerShell and WSL by hand.
 

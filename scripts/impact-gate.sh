@@ -76,7 +76,17 @@ done
 W="$(mktemp -d "$WB/impact-gate.XXXXXX")" || { echo "impact-gate.sh: no work dir"; exit 2; }
 WT="$(mktemp -d "${TMPDIR:-/dev/shm}/impact-gate-tmp.XXXXXX")" || { rm -rf "$W"; echo "impact-gate.sh: no temp dir"; exit 2; }
 kill_tree() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$p"; kill -TERM "$p" 2>/dev/null; done; }
-trap 'kill_tree $$; rm -rf "$W" "$WT"' EXIT
+retain_details() {
+  [ -n "${MM_IMPACT_DETAIL_DIR:-}" ] && [ -d "$W/res" ] || return 0
+  local dest
+  mkdir -p "$MM_IMPACT_DETAIL_DIR" || return 1
+  dest="$(mktemp -d "$MM_IMPACT_DETAIL_DIR/run.XXXXXX")" || return 1
+  # Retain text diagnostics and per-task timings, without copying browser traces or build artifacts.
+  (cd "$W/res" && find . -maxdepth 2 -type f \( -name '*.log' -o -name '*.secs' -o -name '*.rc' \) \
+    -exec cp --parents -t "$dest" {} +) || return 1
+  echo "Task details kept in $dest"
+}
+trap 'kill_tree $$; retain_details || echo "WARN: could not retain all task details"; rm -rf "$W" "$WT"' EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM HUP
 S="$W/src"; mkdir -p "$S" "$W/res"
 export TMPDIR="$WT"
