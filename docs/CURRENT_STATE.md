@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
-| broker | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| ai | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| broker | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
 | collector | `2d5ec916` | 5 Dec 14:03 IST | deploy collector 2d5ec916, check passed |
-| ideas | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
-| jobs | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
-| market-data | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
-| trades | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
-| web | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| ideas | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| jobs | `4c0cd7e1` | 5 Dec 14:21 IST | deploy/gate of 4c0cd7e1, check passed |
+| market-data | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| trades | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| web | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Dec 14:21 IST · `4c0cd7e1` · deployed (jobs), check passed · jobs at 4c0cd7e1; no ticket names this commit
+- 5 Dec 14:19 IST · `4c0cd7e1` · deployed, check passed · T-4349, T-4350, T-4351, T-4352
 - 5 Dec 14:03 IST · `2d5ec916` · collector deployed, check passed · collector at 2d5ec916; no ticket names this commit
 - 5 Dec 14:00 IST · `2d5ec916` · deployed, check passed · T-4346
 - 5 Dec 03:30 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
-- 5 Dec 03:24 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
-- 5 Dec 01:37 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
@@ -55,7 +55,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - … and 78 more (Development page)
 
-**Waits on the owner** (12; the Development page's Needs you rule):
+**Waits on the owner** (9; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -66,9 +66,6 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
-- T-4350 (in review): Owner decision: revise agent role and release ownership guidance
-- T-4351 (in review): Align migrated MM environment contracts with runtime readers
-- T-4352 (in review): Backtest rebuild requests fail from the jobs image
 
 **In-session checks pending** (78; open tickets whose notes say Monday or in session):
 
