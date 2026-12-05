@@ -518,21 +518,21 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
     the name 'ai'; Ollama is the host's (GPU); the client token is a machine-only file, never in the compose file."""
     config = load_compose()
     services, networks = config["services"], config["networks"]
-    aiad = services["ai"]
-    assert "ports" not in aiad and "expose" not in aiad
-    assert set(aiad["networks"]) == {"backend", "ollama-egress"} and networks["backend"]["internal"] is True
-    env = aiad["environment"]
-    assert env["AIAD_SERVICE_HOST"] == "ai" and env["AIAD_BIND_HOST"] == "0.0.0.0"
-    assert env["AIAD_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AIAD_OLLAMA_DOCKER_HOST"] == "1"
-    assert env["AIAD_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
+    ai = services["ai"]
+    assert "ports" not in ai and "expose" not in ai
+    assert set(ai["networks"]) == {"backend", "ollama-egress"} and networks["backend"]["internal"] is True
+    env = ai["environment"]
+    assert env["AI_SERVICE_HOST"] == "ai" and env["AI_BIND_HOST"] == "0.0.0.0"
+    assert env["AI_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AI_OLLAMA_DOCKER_HOST"] == "1"
+    assert env["AI_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
     # T-1881: the evidence intake and market explain reach core's ideas service over backend (the default
     # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "core is not reachable")
-    assert env["AIAD_MIA_URL"] == "http://ideas:8001" and "backend" in services["ideas"]["networks"]
+    assert env["AI_CORE_URL"] == "http://ideas:8001" and "backend" in services["ideas"]["networks"]
     # T-2775: the news tagger's stock names come from market-data's Kite instrument list (read-only GET, backend)
     assert env["AI_MARKET_DATA_URL"] == "http://market-data:8004" and "backend" in services["market-data"]["networks"]
-    assert aiad["read_only"] is True and aiad["cap_drop"] == ["ALL"] and aiad["user"] == "10001:10001"
-    assert {m["target"]: m["source"] for m in aiad["volumes"]}["/var/lib/ai"] == "aiad-state"   # T-946: a volume
-    gpu = aiad["deploy"]["resources"]["reservations"]["devices"]
+    assert ai["read_only"] is True and ai["cap_drop"] == ["ALL"] and ai["user"] == "10001:10001"
+    assert {m["target"]: m["source"] for m in ai["volumes"]}["/var/lib/ai"] == "aiad-state"   # T-946: a volume
+    gpu = ai["deploy"]["resources"]["reservations"]["devices"]
     assert gpu == [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]   # VRAM read for GPU-only admission
     for name in ("ideas", "broker"):
         svc = services[name]

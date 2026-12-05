@@ -410,6 +410,7 @@ services:
       SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env
       AI_URL: http://ai:8766
+      AIAD_URL: http://ai:8766   # legacy client name during the platform transition
       AI_CLIENT_TOKEN_FILE: /run/ai/client-token
       # T-1540 (tests/ops/test_compose_env_contract.py): every *_URL this code reads is set here, never left to a
       # loopback default. The web app's origin for a direct visit, the ops-board web probe, the ban-list push (the
@@ -774,6 +775,7 @@ services:
       # T-1540: the batches import the ideas store, which hands idea events to ai validation. AI_CLIENT_TOKEN_FILE is
       # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
       AI_URL: http://ai:8766
+      AIAD_URL: http://ai:8766   # legacy client name during the platform transition
       # T-1206: the loop's knowledge-intake request (jobs.ai_intake) alone reads the client token, by its own
       # variable (so the validation above stays off)
       SCHEDULER_AI_TOKEN_FILE: /run/ai/client-token

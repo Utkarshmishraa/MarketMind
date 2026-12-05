@@ -45,7 +45,7 @@ ARCH_LANE_BUDGET_S="${ARCH_LANE_BUDGET_S:-60}"
 # T-4049 (17 Nov 2026: three pushes blocked by this budget while a backtest rebuild loaded the machine): the lane is
 # judged on its wall time AT REST (scripts/lane_budget.py): a fixed calibration run beside it says how much slower the
 # machine is now; code that got slower still fails (the calibration never contains the lane's code).
-lane_cal() { "$MIA_PY" "$WORK/src/scripts/lane_budget.py" calibrate --procs "${GUARDS_JOBS:-6}" 2>/dev/null || echo 0; }
+lane_cal() { "$CORE_PY" "$WORK/src/scripts/lane_budget.py" calibrate --procs "${GUARDS_JOBS:-6}" 2>/dev/null || echo 0; }
 cal_before="$(lane_cal)"
 arch_started="$(date +%s)"
 guards_log="$WORK/guards.log"
@@ -62,7 +62,7 @@ rm -f "$arch_rec"
 arch_seconds=$(( $(date +%s) - arch_started ))
 # every run calibrates before and after the lane (so the machine's at-rest record keeps learning) and prints one verdict;
 # a judge that cannot run, or no calibration (0), is the strict wall rule
-if ! "$MIA_PY" "$WORK/src/scripts/lane_budget.py" judge --name "architecture lane" --wall "$arch_seconds" \
+if ! "$CORE_PY" "$WORK/src/scripts/lane_budget.py" judge --name "architecture lane" --wall "$arch_seconds" \
      --budget "$ARCH_LANE_BUDGET_S" --procs "${GUARDS_JOBS:-6}" --calibration "$cal_before" --calibration "$(lane_cal)"; then
   if [ "$arch_seconds" -gt "$ARCH_LANE_BUDGET_S" ]; then
     echo "[FAIL] architecture lane took ${arch_seconds} s (budget ${ARCH_LANE_BUDGET_S} s)"; failed+=("architecture lane budget")

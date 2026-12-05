@@ -148,12 +148,12 @@ def test_the_gate_runs_every_pytest_suite_with_the_limit():
     fn = gate[start:gate.index("\n}\n", start) + 3]
     assert 'TEST_TIMEOUT_S="$(source "$RUNNER/scripts/heavy-run.sh" && heavy_test_timeout)"' in gate
     for suite in ("core", "ai"):
-        script = (f"set -u; unset PYTHONPATH; S=/s; MIA_PY=mia; AIAD_PY=aiad; RUNNER={ROOT.as_posix()}; TEST_TIMEOUT_S=300\n{fn}"
+        script = (f"set -u; unset PYTHONPATH; S=/s; CORE_PY=core; AI_PY=ai; RUNNER={ROOT.as_posix()}; TEST_TIMEOUT_S=300\n{fn}"
                   f'pycmd {suite}; printf "%s\\n" "${{CMD[@]}}"\n')
         out = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=True).stdout.splitlines()
         assert out[:2] == ["env", "MM_TEST_TIMEOUT_S=300"] and out[-4:-2] == ["-p", "mm_test_timeout"], out
         assert any(x.startswith("PYTHONPATH=") and x.endswith("/scripts/pytest_plugins") for x in out), out
-        assert (["aiad"] if suite == "ai" else ["mia"]) == [x for x in out if x in ("mia", "aiad")]
+        assert (["ai"] if suite == "ai" else ["core"]) == [x for x in out if x in ("core", "ai")]
     assert "testTimeout" in (ROOT / "core" / "web" / "vitest.config.js").read_text(encoding="utf-8")
 
 

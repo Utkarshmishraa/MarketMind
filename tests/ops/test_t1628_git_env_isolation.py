@@ -64,6 +64,7 @@ def decoy(tmp_path):
     env = {**os.environ, "GIT_DIR": str(git_dir), "GIT_WORK_TREE": str(tree), "GIT_COMMON_DIR": str(git_dir),
            "GIT_INDEX_FILE": str(git_dir / "index")}
     env.pop("MARKETMIND_GUARD_GIT_CONFIG", None)
+    env.pop("MM_LOCAL_DATA", None)   # keep generated status checks independent of the live checkout
     env.pop("MM_ARCH_DIFF", None)   # MM_ARCH_DIFF is the gate's own branch record (T-3267); a fixture tree has no arch_docs_check.py, so it is not passed on
     return {"git_dir": git_dir, "config": (git_dir / "config").read_bytes(), "digest": _digest(git_dir), "env": env}
 
