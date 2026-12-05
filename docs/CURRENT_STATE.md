@@ -8,16 +8,19 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
-| broker | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
-| ideas | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
-| jobs | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
-| market-data | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
-| trades | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
-| web | `fec1de95` | 5 Dec 03:30 IST | deploy/gate of fec1de95, check passed |
+| ai | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| broker | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| collector | `2d5ec916` | 5 Dec 14:03 IST | deploy collector 2d5ec916, check passed |
+| ideas | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| jobs | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| market-data | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| trades | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
+| web | `2d5ec916` | 5 Dec 14:00 IST | deploy/gate of 2d5ec916, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 5 Dec 14:03 IST · `2d5ec916` · collector deployed, check passed · collector at 2d5ec916; no ticket names this commit
+- 5 Dec 14:00 IST · `2d5ec916` · deployed, check passed · T-4346, T-4349, T-4350, T-4351
 - 5 Dec 03:30 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 - 5 Dec 03:24 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 - 5 Dec 01:37 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
@@ -52,7 +55,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - … and 78 more (Development page)
 
-**Waits on the owner** (11; the Development page's Needs you rule):
+**Waits on the owner** (12; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -65,6 +68,7 @@
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 - T-4350 (in review): Owner decision: revise agent role and release ownership guidance
 - T-4351 (in review): Align migrated MM environment contracts with runtime readers
+- T-4352 (in progress): Backtest rebuild requests fail from the jobs image
 
 **In-session checks pending** (78; open tickets whose notes say Monday or in session):
 
