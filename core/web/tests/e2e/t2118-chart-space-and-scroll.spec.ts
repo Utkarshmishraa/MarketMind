@@ -92,10 +92,11 @@ test.describe('phone', () => {
 
     // the page still scrolls outside the chart (from the toolbar above it, the page at its top)
     await page.evaluate(() => { const el = document.getElementById('shell-content'); if (el) el.scrollTop = 0; });
-    const toolbar = await boxOf(page.getByTestId('live-chart-toolbar'), 'chart toolbar');
+    const outside = page.getByTestId('live-chart-session-facts');
+    await outside.scrollIntoViewIfNeeded();
     const ready = await scrollState(page);
-    // (headless Chromium does not scroll a page by a synthesized touch swipe, so the wheel stands in for it here)
-    await page.mouse.move(toolbar.x + 8, toolbar.y + toolbar.height / 2);
+    // The expanded context is outside the chart's touch area; headless Chromium uses a wheel to exercise page scrolling.
+    await outside.hover();
     await page.mouse.wheel(0, 220);
     await expect.poll(async () => (await scrollState(page)).top, {message: `the page (${ready.scroller}) scrolls outside the chart`}).toBeGreaterThan(ready.top);
     expect((await scrollState(page)).docLeft).toBe(0);

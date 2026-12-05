@@ -103,9 +103,9 @@ A deploy inside the session hold (T-3802, `scripts/hotfix_plan.py session`, test
 
 ## 5b. Test tiers (owner 24 Oct 2026: "avoid heavy gates while developing ... time is of essence")
 
-Dated note (owner, 11 Nov 2026: Playwright tests slow development, "switch them off for 3 weeks"): through 2 Dec 2026
-every Playwright run below is paused by one switch, `deploy/ops.conf` `PLAYWRIGHT_OFF_UNTIL`; the tiers come back
-unchanged on 3 Dec with no code change (details: `docs/COMMANDS.md`).
+Dated note (owner, 5 Dec 2026: defer Playwright tests for one month): through 5 Jan 2027 every Playwright run below is
+paused by one switch, `deploy/ops.conf` `PLAYWRIGHT_OFF_UNTIL`; the tiers come back unchanged on 6 Jan with no code
+change (details: `docs/COMMANDS.md`).
 
 | Tier | What runs | Never |
 |---|---|---|

@@ -13,5 +13,12 @@
     "local-data": true,
     ".claude/worktrees": true
   },
-  "python.analysis.extraPaths": ["core"]
+  "python.analysis.extraPaths": ["core"],
+  "python.analysis.exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.next",
+    "local-data",
+    ".claude/worktrees"
+  ]
 }
