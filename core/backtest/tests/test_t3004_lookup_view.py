@@ -34,6 +34,17 @@ def root(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_data_root_prefers_current_name_and_falls_back_to_legacy_name(tmp_path, monkeypatch):
+    current = tmp_path / "current"
+    legacy = tmp_path / "legacy"
+    monkeypatch.setenv("MM_BACKTEST_DATA_DIR", str(current))
+    monkeypatch.setenv("MIA_BACKTEST_DATA_DIR", str(legacy))
+    assert contract.data_root() == current
+
+    monkeypatch.delenv("MM_BACKTEST_DATA_DIR")
+    assert contract.data_root() == legacy
+
+
 def test_the_written_view_answers_what_the_in_process_lookup_answers(root):
     assert lookup.write_view() == contract.view_path(root)
     read = contract.backtest_for("AAA", "STAGED_BREAKOUT", "CE", "OPTION")

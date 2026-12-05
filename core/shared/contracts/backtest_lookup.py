@@ -55,8 +55,8 @@ def unavailable(reason: str, **extra) -> dict:
 
 
 def data_root() -> Path:
-    """The backtest data root: MM_BACKTEST_DATA_DIR (every container), else the checkout's backtest data folder."""
-    value = os.getenv("MM_BACKTEST_DATA_DIR", "").strip()
+    """The backtest data root: MM_BACKTEST_DATA_DIR, with MIA_BACKTEST_DATA_DIR as a migration fallback."""
+    value = os.getenv("MM_BACKTEST_DATA_DIR", "").strip() or os.getenv("MIA_BACKTEST_DATA_DIR", "").strip()
     return Path(value) if value else BACKTEST_DATA_DIR
 
 

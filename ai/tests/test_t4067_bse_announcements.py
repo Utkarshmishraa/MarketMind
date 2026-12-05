@@ -430,7 +430,13 @@ def test_one_story_read_by_key_follows_the_same_rule(run_env):
         conn.close()
 
 
-def test_the_ai_routes_default_to_the_public_read(api_client):
+def test_the_ai_routes_default_to_the_public_read(api_client, monkeypatch):
+    page = store.page
+
+    def page_at_fixture_time(conn, **kwargs):
+        return page(conn, now=T0, **kwargs)
+
+    monkeypatch.setattr(store, "page", page_at_fixture_time)
     client, headers, key = api_client
     public = client.get("/v1/news", params={"region": "IN"}, headers=headers).json()
     owner = client.get("/v1/news", params={"region": "IN", "owner": "true"}, headers=headers).json()

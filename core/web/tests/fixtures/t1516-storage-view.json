@@ -143,7 +143,7 @@
    "name": "News (AI service)",
    "paths": [],
    "retention": "stories not seen for 30 days are removed after each news run (code default)",
-   "retention_setting": "AIAD_NEWS_RETENTION_DAYS (container setting, code default 30)",
+   "retention_setting": "AI_NEWS_RETENTION_DAYS (container setting, code default 30)",
    "snapshot_note": null,
    "snapshot_why": null,
    "span_days": 9,

@@ -2,6 +2,8 @@
 and the figure check, with library sources, the provider label and the conversation kept in ai's database."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -26,6 +28,13 @@ DOC = {"documentId": "d1", "title": "Tata Steel September sales up", "publishedA
        "sourceType": "news", "sourceName": "Economic Times", "citations": [{"excerpt": "sales rose 9 per cent"}]}
 
 
+class FixedDateTime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        fixed = cls(2026, 10, 30, 9, 2, tzinfo=UTC)
+        return fixed.astimezone(tz) if tz is not None else fixed.replace(tzinfo=None)
+
+
 def answer_with(text: str, seen: list | None = None):
     def fake(req, conn, **kw):
         if seen is not None:
@@ -38,6 +47,7 @@ def answer_with(text: str, seen: list | None = None):
 
 @pytest.fixture
 def svc(tmp_path, monkeypatch):
+    monkeypatch.setattr(ask, "datetime", FixedDateTime)
     db = tmp_path / "svc.sqlite3"
     c = connect(db)
     migrate(c)
