@@ -264,7 +264,7 @@ in git history (`git show 543472879:<path>`, `docs/PROCESS.md` section 10):
 
 ---
 
-## 7. Rules (full reasons in `docs/DECISIONS.md` and `CLAUDE.md`)
+## 7. Rules (full reasons in `docs/DECISIONS.md` and `owner.md`)
 
 - **Trading safety:** MarketMind never places, changes or cancels a broker order. AI never approves, sizes or executes a
   trade.

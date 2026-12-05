@@ -38,8 +38,8 @@ def test_pr_template_asks_for_each_rule():
         assert phrase in text, phrase
 
 
-def test_claude_and_agents_carry_the_enforcement_rule():
-    for name in ("CLAUDE.md", "AGENTS.md"):
+def test_owner_guide_and_agents_carry_the_enforcement_rule():
+    for name in ("owner.md", "AGENTS.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         rules = text[text.index("Non-negotiable rules"):]
         assert "docs/architecture/owners.yaml" in rules, name

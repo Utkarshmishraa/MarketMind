@@ -745,7 +745,7 @@ Folded from the retired contract docs (T-2529, 31 Oct 2026; old text in git hist
   retrieved 2026-11-14. Rate families (exceptions page): quote 1 req/s, historical 3 req/s, order placement 10 req/s,
   all other 10 req/s; MarketMind spaces each at 70 % (`core/config/kite_limits.yaml`, `core/kite_limiter.py`). The
   owner's screen list with switches is `core/config/kite_api_catalogue.yaml` (System > Kite and accounts). USED = a
-  caller exists; NOT USED = read-only, no caller; FORBIDDEN = a write (CLAUDE.md: no order, GTT, alert or position
+  caller exists; NOT USED = read-only, no caller; FORBIDDEN = a write (owner.md: no order, GTT, alert or position
   write, guard `tests/ops/test_t2498_no_order_path.py`). The three calculation POSTs are the only Kite POSTs, each named
   with its source in `core/market_data/kite_calculations.py` CALCULATIONS (each calculates; nothing is ordered).
 
@@ -906,7 +906,7 @@ full. The default of the running app stays: no order.
   owner-private route listed in `core/web/lib/front-door-routes.json`.
 - **Off by default, three locks:** (1) the service is not in any default `up`, in the dev environment or in the dev gate's
   image set; (2) it refuses to start unless `ORDERS_ENABLED=true` (never committed true) AND the live-machine marker file
-  matches AND the Kite token file exists (a dev machine has no token, CLAUDE.md "No Kite on the dev machine"); (3) an owner
+  matches AND the Kite token file exists (a dev machine has no token, owner.md "No Kite on the dev machine"); (3) an owner
   "arm for today" record, valid for one IST session date and ended at the session close, is needed before the first send.
 - **Token:** the same daily Kite session as today (one session per API key, so no second login). The orders container mounts
   the server's Kite env file read-only, only when enabled on the live machine; the web app and the other services never see
@@ -1003,7 +1003,7 @@ dev gate and the release gate learn the new top-level folder; `docs/architecture
 
 ### 14.7 Gate criteria (UNCALIBRATED proposals unless CITED; live values: `python scripts/algo_readiness.py`)
 - **Before development of stage 1 starts:** owner decisions recorded (account, capital, max daily loss, per-trade risk, drawdown stop,
-  families, static IP host, the D-006 / D-013 carve-out for the order path, CLAUDE.md wording); Zerodha support's answers on the algo
+  families, static IP host, the D-006 / D-013 carve-out for the order path, owner.md wording); Zerodha support's answers on the algo
   ID and registration; the NSE circular text read; the Kite static IP registered (owner, pending).
 - **Edge (CITED core/config/validation.yaml):** deflated Sharpe >= 0.95; labelled trades >= 200 in development and in the untouched
   holdout, >= 40 sessions, session-clustered t >= 3 in both; PROVEN also needs a forward record of 12+ months at t >= 2 (research

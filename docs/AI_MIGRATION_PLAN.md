@@ -31,5 +31,5 @@ Orchestrator decisions/risk, tracking and UI; it calls ai for anything model-dri
 5. **Clean-up** — delete core AI services, Ollama settings and AI tests; ai rule "no Server dependency"
    holds because ai only consumes core's public HTTP API.
 
-Constraints: every ai change follows the root `CLAUDE.md` workflow and the product constraints in `ai/AGENTS.md`. Not before Monday's live
+Constraints: every ai change follows the root `owner.md` workflow and the product constraints in `ai/AGENTS.md`. Not before Monday's live
 session: phases start after the test committee's GO and the live-day evidence review.

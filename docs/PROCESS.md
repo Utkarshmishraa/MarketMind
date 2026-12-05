@@ -1,6 +1,6 @@
 # MarketMind process rules (T-255, R-078)
 
-Who does what, branches, worktrees and the release flow are in the root `CLAUDE.md`; this file adds the process rules.
+Who does what, branches, worktrees and the release flow are in the root `owner.md`; this file adds the process rules.
 
 Binding for the user and every agent. Source: `543472879:docs/reviews/2026-10/07-product-pmo.md` sections 3.3 and 4 and the
 user's mandate of 5 Oct 2026 ("stable first; every change has a recorded reason"). Where the PMO report says
@@ -21,7 +21,7 @@ the freeze. If a rule here and a tool disagree, the tool is a bug: open a findin
 
 1. Tests added and the targeted tests of the changed area pass (section 5b); the one release gate is green on the
    exact commit before it is deployed.
-2. Reviewed by an agent that did not write the change, in a fresh context, against the safety rules of `CLAUDE.md`
+2. Reviewed by an agent that did not write the change, in a fresh context, against the safety rules of `owner.md`
    and the service boundaries of `core/AGENTS.md`. The reviewer writes what it ran, not only "APPROVED".
 3. Soak: one full replayed session with zero unhandled exceptions and the expected counts.
 4. Deployed to the live machine in the release window (section 3); the post-deploy check (T-2123: every covered
@@ -216,10 +216,10 @@ live with the values: `core/config/settings_registry.yaml` and `strategies.yaml`
   build context requires it (`deploy/docker/Run-Docker.ps1`).
 
 ## 10. Documentation homes (owner, 31 Oct 2026, T-2529: "md files should be limited but must contain information about the project")
-- Markdown lives only in the homes: `README.md`, `CLAUDE.md`, `AGENTS.md`, `core/` and `ai/` `AGENTS.md` / `CLAUDE.md`,
+- Markdown lives only in the homes: `README.md`, `owner.md`, `AGENTS.md`, `core/` and `ai/` `AGENTS.md` / `CLAUDE.md`,
   and in `docs/`: `ARCHITECTURE.md` (with `architecture/routes-and-environments.md` and the owner's target
   `architecture/target-2026-10/`), `COMMANDS.md`, `OPERATIONS.md`, `DECISIONS.md`, `PROCESS.md`, `CURRENT_STATE.md`,
-  `CODEX_PROMPT.md`, `MIGRATION_CHECKLIST.md`, `AI_MIGRATION_PLAN.md`, the current design, the generated `BOARD.md` and
+  `MIGRATION_CHECKLIST.md`, `AI_MIGRATION_PLAN.md`, the current design, the generated `BOARD.md` and
   `BATCHES_AND_CALENDAR.md`, plus the few files a program reads (the board archive, the paper-replay
   pre-registration, the AI doctor guide, the skills). `tests/ops/test_t2529_md_homes.py` fails on any other `.md` file
   and on a relative link between md files that does not resolve.

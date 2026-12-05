@@ -1,6 +1,6 @@
 """T-2498 (security audit 31 Oct): no order path anywhere in MarketMind's source.
 
-CLAUDE.md "No order execution": place_order, modify_order and cancel_order are never called, and the Kite MCP is limited
+owner.md "No order execution": place_order, modify_order and cancel_order are never called, and the Kite MCP is limited
 to a read-only allow-list. The MCP refusal and the GET-only order book have their own tests (tests/impact-always.txt
 "safety"); this guard covers EVERY service and the web app, including code added later (outside calls, watchlist, Ask
 MarketMind, ai /v1/ask): no source names an order mutation (Kite's pykiteconnect methods), and no file that talks to
@@ -67,12 +67,12 @@ def _offenders(pattern, only_if=None):
 
 def test_no_source_names_an_order_mutation():
     offenders = _offenders(MUTATION_NAMES)
-    assert not offenders, "MarketMind never places, modifies or cancels an order (CLAUDE.md):\n" + "\n".join(offenders)
+    assert not offenders, "MarketMind never places, modifies or cancels an order (owner.md):\n" + "\n".join(offenders)
 
 
 def test_no_kite_client_sends_a_write_to_an_order_path():
     offenders = _offenders(KITE_WRITE, only_if=KITE_HOST)
-    assert not offenders, "a Kite order / GTT / position write (CLAUDE.md: no order execution):\n" + "\n".join(offenders)
+    assert not offenders, "a Kite order / GTT / position write (owner.md: no order execution):\n" + "\n".join(offenders)
 
 
 def test_the_guard_sees_every_service_and_the_new_ask_code():

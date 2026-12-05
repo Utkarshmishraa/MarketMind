@@ -28,7 +28,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   a test command (copy, labels, small UI or test fixes, one-file bugs). Codex never changes the gate, deploy scripts,
   shared config generators, `docs/architecture/owners.yaml`, `core/config/settings_registry.yaml` or more than a few
   files in one ticket; if a fix needs that, it hands the ticket back to Claude. The Codex brief is
-  `docs/CODEX_PROMPT.md`.
+  `owner.md`.
 - **The owner** decides WHAT is built, merges the develop -> main pull request and approves anything listed as an owner
   decision on the board.
 
@@ -149,7 +149,7 @@ You are Codex working on MarketMind (repository `D:\MarketMind`, branch `develop
 nothing major breaks.** Claude Code is the lead: it does all large, cross-cutting and risky work, reviews your work,
 merges it into `develop`, runs the release gate and deploys. The owner merges the develop -> main pull request.
 
-Before you start, read `CLAUDE.md` (rules), `docs/COMMANDS.md` (the one command list; read its Known problems first)
+Before you start, read `owner.md` (rules), `docs/COMMANDS.md` (the one command list; read its Known problems first)
 and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scripts/tasks.py show T-xxxx`.
 
 ## What a minor fix is
@@ -180,7 +180,7 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 - Hand back the line `GUARDS PASSED <sha>` from `scripts\mm.ps1 guards <your worktree>` (PowerShell), and the line
   `PRECHECK PASSED <sha>` from `scripts\mm.ps1 impact <your worktree>` (T-4049: what the release gate runs for your diff).
 
-## Hard rules (from `CLAUDE.md`)
+## Hard rules (from `owner.md`)
 - Never place, modify or cancel a broker order; never read, print, log or commit secrets; never log in to Kite.
 - No changes 08:15–15:45 IST on trading days.
 - Every fix has a test that fails on the old behaviour. UI fixes: a Vitest component test on mocked data with a fixed

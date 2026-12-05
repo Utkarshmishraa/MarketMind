@@ -1,10 +1,9 @@
 # MarketMind — instructions for every coding agent
 
-The rules live in one place: read `CLAUDE.md` (who does what, branches, non-negotiable rules, workflow), then
-`docs/COMMANDS.md` (the one verified command list, with its Known problems). Codex: your brief is
-`docs/CODEX_PROMPT.md` (minor fixes only).
+The rules live in one place: read `owner.md` (roles, branches, non-negotiable rules, workflow), then
+`docs/COMMANDS.md` (the one verified command list, with its Known problems).
 
-## Non-negotiable rules (short form; full list in `CLAUDE.md`)
+## Non-negotiable rules (short form; full list in `owner.md`)
 
 - Never read secrets, call broker mutation APIs, place/modify/cancel orders, log in to Kite on a dev machine, or discard
   another agent's work.
