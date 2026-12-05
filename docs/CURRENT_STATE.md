@@ -63,8 +63,8 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
-- T-4350 (todo): Owner decision: revise agent role and release ownership guidance
-- T-4351 (in progress): Align migrated MM environment contracts with runtime readers
+- T-4350 (in review): Owner decision: revise agent role and release ownership guidance
+- T-4351 (in review): Align migrated MM environment contracts with runtime readers
 
 **In-session checks pending** (78; open tickets whose notes say Monday or in session):
 
