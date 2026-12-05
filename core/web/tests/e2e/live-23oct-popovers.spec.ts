@@ -40,15 +40,14 @@ async function expectClosesBothWays(page: Page, button: Locator, note: () => Loc
   await expect(note()).toHaveCount(0);
 }
 
-test('Trades ? (What this means, owner 8 Nov 2026 rebuild): Esc and a click outside close it, focus returns, nothing covers it', async ({page}) => {
+test('Trades figures explain themselves with a tooltip', async ({page}) => {
   await mockTrades(page);
   await page.clock.setFixedTime(NOW);
   await page.setViewportSize({width: 1366, height: 768});
   await page.goto('/trades');
   await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-  // owner 10 Nov 2026: a figure's ? in the trade file (list rows have none)
-  const button = page.locator('[data-card="trade"]').getByTestId('trade-facts').getByRole('button', {name: 'What this means'}).first();
-  await expectClosesBothWays(page, button, () => page.locator('[data-popover-panel][role="note"]'), page.getByTestId('market-panel'));
+  const stop = page.locator('[data-card="trade"] [data-testid="trade-facts"] [data-tile="Stop"] [title]');
+  await expect(stop).toHaveAttribute('title', 'The stop in force: yours, your GTT, or the rule stop.');
 });
 
 test('Options ⓘ and the page "?" use the same popover: Esc closes and returns focus, a click outside closes', async ({page}) => {

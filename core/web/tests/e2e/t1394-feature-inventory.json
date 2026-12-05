@@ -23,11 +23,11 @@
     },
     {
      "id": "SHELL-02",
-     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Dashboard\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Home\"]"
     },
     {
      "id": "SHELL-02b",
-     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Desk\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Ideas\"]"
     },
     {
      "id": "SHELL-02c",
@@ -35,15 +35,19 @@
     },
     {
      "id": "SHELL-02d",
-     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Options\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Option chain\"]"
     },
     {
      "id": "SHELL-02e",
      "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Charts\"]"
     },
     {
+     "id": "SHELL-02f",
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"News\"]"
+    },
+    {
      "id": "SHELL-02g",
-     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Backtest\"]"
+     "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"Research\"]"
     },
     {
      "id": "SHELL-02h",
@@ -158,7 +162,7 @@
    ]
   },
   {
-   "page": "Dashboard",
+   "page": "Home",
    "path": "/home",
    "mock": "dashboard",
    "items": [
@@ -176,7 +180,7 @@
     },
     {
      "id": "DASH-11",
-     "sel": "[data-testid=\"market-panel\"] tr[data-index=\"BANK NIFTY\"]"
+     "sel": "[data-testid=\"market-panel\"] tr[data-index=\"Bank NIFTY\"]"
     },
     {
      "id": "DASH-13",
@@ -192,7 +196,7 @@
     },
     {
      "id": "DASH-17",
-     "sel": "select[aria-label=\"Heatmap index\"]"
+     "sel": "data-testid=home-index-bar"
     },
     {
      "id": "DASH-18",
@@ -228,7 +232,7 @@
     },
     {
      "id": "DASH-12",
-     "sel": "[data-card=\"n50\"]"
+     "sel": "data-testid=home-every-index"
     },
     {
      "id": "DASH-33",
@@ -271,7 +275,7 @@
    ]
   },
   {
-   "page": "Dashboard drawer",
+   "page": "Home drawer",
    "path": "/home",
    "mock": "dashboard",
    "steps": [
@@ -287,7 +291,7 @@
    ]
   },
   {
-   "page": "Desk web page",
+   "page": "Ideas web page",
    "path": "/ideas",
    "mock": "board",
    "items": [
@@ -312,7 +316,7 @@
    ]
   },
   {
-   "page": "Desk in the shell",
+   "page": "Ideas in the shell",
    "path": "/ideas",
    "mock": "board",
    "items": [
@@ -330,7 +334,7 @@
     },
     {
      "id": "DESK-04",
-     "sel": "[data-index=\"BANK NIFTY\"]"
+     "sel": "[data-index=\"Bank NIFTY\"]"
     },
     {
      "id": "DESK-05",
@@ -351,7 +355,7 @@
    ]
   },
   {
-   "page": "Desk",
+   "page": "Ideas",
    "desk": true,
    "path": "/ideas",
    "items": [
@@ -625,7 +629,7 @@
     },
     {
      "id": "TRD-40",
-     "sel": "role=button[name=\"What this means\"]"
+     "sel": "[data-testid=\"trade-facts\"] [title]"
     },
     {
      "id": "PORT-02",
@@ -866,7 +870,7 @@
    ]
   },
   {
-   "page": "System AI",
+   "page": "AI",
    "path": "/ai",
    "mock": "board",
    "items": [
@@ -880,7 +884,7 @@
     },
     {
      "id": "AI-04",
-     "sel": "role=button[name=/Start AI|Starting AI/]"
+     "sel": "[data-testid=\"ai-start-button\"]"
     },
     {
      "id": "AI-06",
@@ -960,22 +964,22 @@
    ]
   },
   {
-   "page": "Backtest idea types",
+   "page": "Research results",
    "path": "/research",
    "mock": "board",
    "items": [
     {
      "id": "BT-02",
-     "sel": "data-testid=page-tabs >> role=link[name=\"My strategies\"]"
+     "sel": "data-testid=page-tabs >> role=link[name=\"Results\"]"
     },
     {
      "id": "BT-03",
-     "sel": "data-testid=backtest-families"
+     "sel": "[data-card=\"families\"]"
     }
    ]
   },
   {
-   "page": "Backtest details (your own strategy builder)",
+   "page": "Research strategies (your own strategy builder)",
    "path": "/research",
    "mock": "board",
    "steps": [
@@ -991,7 +995,7 @@
    ]
   },
   {
-   "page": "Backtest test a day",
+   "page": "Research test a day",
    "path": "/research?tab=test",
    "mock": "board",
    "items": [
@@ -1004,7 +1008,7 @@
    ]
   },
   {
-   "page": "Backtest paper",
+   "page": "Research paper",
    "path": "/research?tab=paper",
    "mock": "board",
    "items": [
@@ -1064,7 +1068,7 @@
     },
     {
      "id": "SYS-40",
-     "sel": "[data-card^=\"svc-\"]"
+     "sel": "[data-testid=\"services-table\"]"
     }
    ],
    "_items": "T-3274 (8 Nov): /system is System › Health from one prepared read (Needs fixing, Trading readiness, each service with Restart, data collection, slow pages, Automation, daily reliability, Safety, AI); Jobs, Storage, Kite and accounts and Settings are the other tabs"
@@ -1081,7 +1085,7 @@
    ]
   },
   {
-   "page": "System jobs: ban list",
+   "page": "System Health: ban list",
    "path": "/system",
    "mock": "board",
    "items": [
@@ -1165,13 +1169,13 @@
    ]
   },
   {
-   "page": "System jobs",
+   "page": "System Health: jobs",
    "path": "/system",
    "mock": "board",
    "items": [
     {
      "id": "SYS-41",
-     "sel": "[data-page=\"system-jobs\"]"
+     "sel": "[data-page=\"system-health\"]"
     },
     {
      "id": "SYS-42",
@@ -1179,18 +1183,18 @@
     },
     {
      "id": "SYS-43",
-     "sel": "[data-kpi=\"ran\"]"
+     "sel": "data-testid=jobs-rows-chain"
     }
    ]
   },
   {
-   "page": "System storage",
-   "path": "/system?view=setup",
+   "page": "System Health: storage",
+   "path": "/system",
    "mock": "board",
    "items": [
     {
      "id": "SYS-44",
-     "sel": "[data-page=\"system-storage\"]"
+     "sel": "data-testid=storage-stores"
     },
     {
      "id": "SYS-45",

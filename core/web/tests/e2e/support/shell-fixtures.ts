@@ -46,7 +46,7 @@ export const RISK_DAY = {open_risk: 16394, realised_net: -42264, used: 58658, le
 
 export const ALERTS_VIEW = {mode: 'live', as_of: iso(2000), view: 'alerts',
   alerts: [
-    {event_id: 'i-bharti', alert_key: 'k-bharti', event_type: 'IDEA', tier: 'action', category: 'OPTION_IDEA', event_at: iso(20_000), idea_id: 'i-b', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL', verification: {ready: false, text: 'Not verified: live checks have not finished yet'}},
+    {event_id: 'i-bharti', alert_key: 'k-bharti', event_type: 'NEW_IDEA', tier: 'action', category: 'OPTION_IDEA', event_at: iso(20_000), idea_id: 'i-b', tradingsymbol: 'BHARTIARTL25NOV1880CE', symbol: 'BHARTIARTL', verification: {ready: false, text: 'Not verified: live checks have not finished yet'}},
     {event_id: 'e-stop', alert_key: 'k-stop', event_type: 'STOP_HIT', tier: 'critical', category: 'PERSONAL_TRADE', event_at: iso(40_000), position_id: 'p1', name: 'AXISBANK NOV 1200 PE (SIMULATED)', tradingsymbol: 'AXISBANK25NOV1200PE'},
     {event_id: 'e-t1', alert_key: 'k-t1', event_type: 'TARGET_HIT', tier: 'action', category: 'PERSONAL_TRADE', event_at: iso(240_000), position_id: 'p2', name: 'KALYANKJIL OCT 530 PE (SIMULATED)', tradingsymbol: 'KALYANKJIL25OCT530PE'},
   ],
