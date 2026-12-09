@@ -22,16 +22,16 @@ const row = (strike, ce, pe) => ({strike, call: {oi_chg: ce}, put: {oi_chg: pe}}
 describe('T-3218 the lead line of each Options card, from the chain data', () => {
   it('near-price signals: which way the positions lean, with the strongest one in words', () => {
     expect(model.nearPriceLead(near({}, {SHORT_BUILDUP: [25000]}))).toEqual({lean: 'up',
-      text: 'Leans up: puts being written at 25,000, which fits a bet that the index stays above it.'});
+      text: 'Puts being written at 25,000, which fits a bet that the index stays above it.'});
     expect(model.nearPriceLead(near({LONG_BUILDUP: [25050, 25100]})).text)
-      .toBe('Leans up: calls being bought at 25,050, 25,100, which fits buyers expecting a rise.');
+      .toBe('Calls being bought at 25,050, 25,100, which fits buyers expecting a rise.');
     expect(model.nearPriceLead(near({SHORT_BUILDUP: [25100, 25150]}, {LONG_BUILDUP: [25000]})).text)
-      .toBe('Leans down: calls being written at 25,100, 25,150, which fits a bet that the index stays below them.');
+      .toBe('Calls being written at 25,100, 25,150, which fits a bet that the index stays below them.');
     // the fixture: calls bought at two strikes against calls written, puts bought and puts bought back: no clear side
     const fixture = model.nearPriceSignals(F.ATM.data[0], F.OI);
     expect(model.nearPriceLead(fixture)).toEqual({lean: 'mixed',
-      text: 'No clear lean near the price: calls being bought at 24,950, 25,000, but calls being written at 25,050.'});
-    expect(model.nearPriceLead(near({}, {SHORT_BUILDUP: [25000]}), {closed: true}).text).toMatch(/^Last session · Leans up/);
+      text: 'Mixed near the price: calls being bought at 24,950, 25,000, but calls being written at 25,050.'});
+    expect(model.nearPriceLead(near({}, {SHORT_BUILDUP: [25000]}), {closed: true}).text).toMatch(/^Last session · Puts being written/);
     expect(model.nearPriceLead(near())).toBeNull();
     expect(model.nearPriceLead(null)).toBeNull();
   });
@@ -89,7 +89,7 @@ describe('T-3218 the card faces lead with the line; the raw numbers are the draw
   it('each reading card face is its one lead line, with no strike rows, legends or lakh units', () => {
     const {cards} = screen();
     const by = id => cards.find(c => c.id === id);
-    expect(face(by('signals'))).toBe('No clear lean near the price: calls being bought at 24,950, 25,000, but calls being written at 25,050.');
+    expect(face(by('signals'))).toBe('Mixed near the price: calls being bought at 24,950, 25,000, but calls being written at 25,050.');
     expect(face(by('change'))).toBe('Calls and puts are growing at about the same pace near the price since 09:15 today.');
     expect(face(by('means'))).toBe('Room: 190 pts up to most calls, 110 pts down to most puts.');
     expect(face(by('iv'))).toMatch(/^25,000 call: last traded ₹120\.50, ₹9,038 for one lot of 75\./);
