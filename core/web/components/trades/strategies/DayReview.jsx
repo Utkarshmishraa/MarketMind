@@ -67,11 +67,11 @@ export function happenedLine(r) {
 
 const COLUMNS = [
   {key: 'name', header: 'Idea', label: 'Idea', render: r => <><b data-testid="day-name">{shortContract(r.name)}</b> <small>{r.kind}</small>
-    <div><small>{r.rule}</small></div></>},
+    <div><small>{ruleLabel(r.rule)}</small></div></>},
   {key: 'when', header: 'Signal and alert', label: 'Signal and alert', render: r => <>{r.signal_at ? `signal ${istClock(r.signal_at)}` : DASH}
     <div><small>{r.alerted && r.alert_at ? `alerted ${istClock(r.alert_at)}${lag(r.alert_lag_seconds) ? `, ${lag(r.alert_lag_seconds)}` : ''}` : r.state}</small></div></>},
   {key: 'levels', header: 'Levels', label: 'Levels', render: r => (isNum(r.entry) || isNum(r.stop_in_force) ? levelsLine(r) : DASH)},
-  {key: 'happened', header: 'What happened', label: 'What happened', render: r => <>{happenedLine(r)}{r.reason ? <div><small>{r.reason}</small></div> : null}</>},
+  {key: 'happened', header: 'What happened', label: 'What happened', render: r => <>{happenedLine(r)}{r.reason && r.reason !== r.state ? <div><small>{r.reason}</small></div> : null}</>},
   {key: 'result', header: 'Result per lot', label: 'Result per lot', align: 'end', sortValue: r => r.result_rupees_1_lot,
     render: r => (isNum(r.result_rupees_1_lot) ? <span className={styles.num} data-tone={tone(r.result_rupees_1_lot)}>{amount(r.result_rupees_1_lot)}
       <div><small>{r.result_basis}</small></div></span> : <span title="Not decided or not priced yet">{DASH}</span>)},
@@ -155,13 +155,13 @@ function Filters({table, value, onChange}) {
 }
 
 /** The board over one answer (pure apart from its handlers). */
-export function DayReviewBoard({table, shown, loading = false, error = '', filters = {}, onFilters = () => {}, onSession = () => {}, onRetry = null, csvHref = '', trades = []}) {
+export function DayReviewBoard({table, shown, loading = false, error = '', filterError = '', onRetry = null, filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = '', trades = []}) {
   const label = 'Trades · Day review';
   const t = shown || table;
   let body = null;
-  // a failed read wins over a loading flag: never an endless loader when the service answered with an error
-  if (!t && error) body = <div role="alert" data-testid="day-unreadable"><ReadError what="the day’s ideas" lastGood={`${/^HTTP 5\d\d$/.test(error) ? 'The ideas service is not answering right now' : error}. Nothing was read yet.`} onRetry={onRetry} /></div>;
-  else if (!t && loading) body = <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
+  if (!t && loading) body = <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
+  // the endless-loader fix (live 9 Dec: the ideas service answered 503): a failed read says so in plain words, with Retry
+  else if (!t && error) body = <div role="alert" data-testid="day-unreadable"><ReadError what="the day’s ideas" lastGood="No successful read yet. The ideas service did not answer." onRetry={onRetry} /></div>;
   const cards = t ? [
     {id: 'day', title: `Every idea · ${dayWords(t)}`, w: 2, body: <>
       <p className={styles.dim} data-testid="day-nav">
@@ -172,6 +172,7 @@ export function DayReviewBoard({table, shown, loading = false, error = '', filte
       </p>
       {t.note ? <p className="ui-state" data-tone="act" data-testid="day-note">{t.note}</p> : null}
       <Filters table={table || t} value={filters} onChange={onFilters} />
+      {filterError ? <p className="ui-state" data-tone="act" role="alert" data-testid="day-filter-unreadable">This filter could not be read, so the table below is not filtered. Pick it again in a moment.</p> : null}
       <DayTable table={t} />
     </>},
     {id: 'yours', title: 'Your trades this day', body: <YourTrades rows={trades} />},
@@ -194,6 +195,6 @@ export default function DayReviewView() {
   const cut = useDayTable({session, ...filters}, active);
   const pick = next => { setSession(next || ''); setFilters({}); };
   return <DayReviewBoard table={all.data ?? null} shown={active ? cut.data ?? null : all.data ?? null} loading={all.isLoading}
-    error={all.error ? all.error.message || 'no answer' : ''} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick} onRetry={() => all.refetch()}
+    error={all.error ? all.error.message || 'no answer' : ''} filterError={active && cut.error ? 'unreadable' : ''} onRetry={() => all.refetch()} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick}
     csvHref={tableUrl({session: all.data?.session || session, ...filters}, true)} />;
 }

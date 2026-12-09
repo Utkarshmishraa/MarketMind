@@ -220,7 +220,11 @@ export function aheadLines(workbench) {
   for (const s of all) {
     const f = s?.forward;
     if (!f || typeof f !== 'object') continue;
-    for (const l of Array.isArray(f.lines) ? f.lines : []) if (!seen.has(l)) { seen.add(l); lines.push(l); }
+    // a countdown line ("Expires in 4 sessions (Tue 15 Dec)") names no contract; in this one card of every strategy it says whose it is
+    for (const raw of Array.isArray(f.lines) ? f.lines : []) {
+      const l = /(^|: )expires (today|in )/i.test(raw) ? `${strategyTitle(s)}: ${raw.charAt(0).toLowerCase()}${raw.slice(1)}` : raw;
+      if (!seen.has(l)) { seen.add(l); lines.push(l); }
+    }
     notCovered = notCovered || f.not_covered || null;
     error = error || f.error || null;
   }
