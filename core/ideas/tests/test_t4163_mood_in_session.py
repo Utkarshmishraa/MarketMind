@@ -18,6 +18,7 @@ from ideas import clock as clk
 from ideas import market_context as mc
 from ideas.clock import IST
 from ideas.mood import record as rec
+from ideas.mood import recorder
 from ideas.mood import service as ms
 from ideas.tests.test_mood_service import FakeInputs, nifty_chain
 
@@ -93,6 +94,18 @@ def test_the_overnight_cue_counts_in_the_first_hour_from_the_estimate_read_befor
     assert "Overnight cue" not in mood["stale_parts"] and cue["name"] not in mood["stale_parts"]
     late = _part(_mood(svc, at(10, 20), "NIFTY"), "cues")   # after the first hour it no longer counts, and says why
     assert late["reading"] is None and "counts only in the first hour" in late["reason"] and "+0.42" in late["reason"]
+
+
+def test_the_recorder_holds_todays_estimate_before_the_open_with_no_page_read(tmp_path, monkeypatch):
+    """T-3879: with nobody on a mood page before the open, the recorder's own pass holds the estimate."""
+    monkeypatch.setattr(mc, "warm_symbols", lambda: ("NIFTY", "BANKNIFTY"))
+    svc = _service(tmp_path)
+    with clk.use(clk.ManualClock(at(9, 5))):
+        asyncio.run(recorder.record_once(svc))
+    svc.inputs.gift = {"status": "OK", "implied_gap_pct": -0.10, "implied_open": 25090.0, "target_session": "2026-11-18"}
+    cue = _part(_mood(svc, at(9, 24), "NIFTY"), "cues")
+    assert cue["reading"] == 1
+    assert cue["reason"] == "GIFT NIFTY pointed to a +0.42 % open (basis-adjusted), read before the open at 09:05"
 
 
 def test_after_a_restart_in_the_first_hour_there_is_no_kept_estimate_and_the_cue_says_so(tmp_path, monkeypatch):
