@@ -34,26 +34,28 @@ export function whenText(iso, now) {
 
 // UI spec TO5 (16 Nov: "NIFTY 17th w NOV 25200 CE" wrapped over 4 lines in the 320 px list): the list row says the
 // contract short ("NIFTY 17 Nov 25200 Call"); Kite's own display name (core/shared/contracts/kite_names.py) stays in the
-// row's tooltip. T-4309: a root of several words ('Bank NIFTY DEC 62700 CE') is said the same way. Anything that is not a Kite option name (a stock, a future) is unchanged.
+// row's tooltip. T-4309: a root of several words ('Bank NIFTY DEC 62700 CE') is said the same way.
 const MONTH_WORDS = {JAN: 'Jan', FEB: 'Feb', MAR: 'Mar', APR: 'Apr', MAY: 'May', JUN: 'Jun', JUL: 'Jul', AUG: 'Aug', SEP: 'Sep', OCT: 'Oct', NOV: 'Nov', DEC: 'Dec'};
 const SIDE_WORDS = {CE: 'Call', PE: 'Put'};
 const WEEKLY_NAME = /^(.+?) (\d{1,2})(?:st|nd|rd|th) w ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
 const MONTHLY_NAME = /^(.+?) ([A-Z]{3}) (\d+(?:\.\d+)?) (CE|PE)\b(.*)$/;
-/** "NIFTY 17th w NOV 25200 CE" -> "NIFTY 17 Nov 25200 Call"; "NIFTY NOV 25200 PE" -> "NIFTY Nov 25200 Put". */
+const FUTURE_NAME = /^(.+?) ([A-Z]{3}) FUT$/;
+/** THE one contract wording of Trades, Strategies, Portfolio risk and Charts (T-4261; mirrors shared.contracts
+ *  .kite_names.short_contract): "NIFTY 17th w NOV 25200 CE" -> "NIFTY 17 Nov 25200 Call", "NIFTY NOV 25200 PE" ->
+ *  "NIFTY Nov 25200 Put", "BANKNIFTY JAN FUT" -> "Bank NIFTY Jan future" (an index root said as the index's name).
+ *  Anything that is not a contract name (a stock) is unchanged. Display only: never for Kite's own search. */
 export function shortContract(name) {
-  const s = String(name || '');
+  return traderName(wording(String(name || '')));
+}
+
+function wording(s) {
   const w = WEEKLY_NAME.exec(s);
   if (w && MONTH_WORDS[w[3]]) return `${w[1]} ${Number(w[2])} ${MONTH_WORDS[w[3]]} ${w[4]} ${SIDE_WORDS[w[5]]}${w[6]}`;
   const m = MONTHLY_NAME.exec(s);
   if (m && MONTH_WORDS[m[2]]) return `${m[1]} ${MONTH_WORDS[m[2]]} ${m[3]} ${SIDE_WORDS[m[4]]}${m[5]}`;
+  const f = FUTURE_NAME.exec(s);
+  if (f && MONTH_WORDS[f[2]]) return `${f[1]} ${MONTH_WORDS[f[2]]} future`;
   return s;
-}
-
-/** The contract's short name with a future said in words: "NIFTY JAN FUT" -> "NIFTY Jan future"; an option as
- *  shortContract says it. The one contract wording of Portfolio risk and the Strategies titles. */
-export function contractWords(name) {
-  const words = shortContract(name).replace(/^(.+?) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
-  return traderName(words);   // T-4261: the index's display name ("Bank NIFTY Jan future") on every page, the chart's too
 }
 
 /** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00 before charges)" (the service's stop and

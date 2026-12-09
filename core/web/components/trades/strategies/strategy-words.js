@@ -4,7 +4,7 @@
 // profit is said in words. These are descriptions of a structure, never an instruction to trade.
 import {NO_VALUE, exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {kiteDisplayName} from '@/lib/personal-trades';
-import {contractWords} from '../trades-words';
+import {shortContract} from '../trades-words';
 
 export const UNLIMITED = 'UNLIMITED';
 export const UNKNOWN = 'Unknown';
@@ -55,7 +55,7 @@ export function breakevenWords(payoff) {
  *  symbol), from its Kite trading symbol; '' when the leg names none. */
 export function legName(leg) {
   const symbol = String(leg?.tradingsymbol || '').trim();
-  return symbol ? contractWords(kiteDisplayName({tradingsymbol: symbol, underlying: leg?.underlying || undefined})) : '';
+  return symbol ? shortContract(kiteDisplayName({tradingsymbol: symbol, underlying: leg?.underlying || undefined})) : '';
 }
 
 // the quality of the inputs, in words (strategy_math QUALITY_ORDER)

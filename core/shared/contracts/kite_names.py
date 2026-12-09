@@ -272,10 +272,11 @@ _SIDE_WORD = {"CE": "Call", "PE": "Put"}
 
 def short_contract(name: Any) -> str:
     """T-4309 (live 20 Nov 2026: Portfolio risk said 'NIFTY NOV 25400 CE' while the Trades list said 'NIFTY Nov 25400
-    Call'): the one short contract wording, the same as the web's shortContract / contractWords
+    Call'): the one short contract wording, the same as the web's shortContract
     (components/trades/trades-words.js): 'NIFTY 17th w NOV 25200 CE' -> 'NIFTY 17 Nov 25200 Call', 'NIFTY NOV 25200 PE' ->
-    'NIFTY Nov 25200 Put', 'NIFTY JAN FUT' -> 'NIFTY Jan future'. Anything else is returned unchanged. Pure."""
-    text = str(name or "")
+    'NIFTY Nov 25200 Put', 'BANKNIFTY JAN FUT' -> 'Bank NIFTY Jan future' (trader_name). Anything else is returned
+    unchanged. Pure."""
+    text = str(trader_name(name) or "")
     cap = str.capitalize
     w = _SHORT_WEEKLY.match(text)
     if w:
