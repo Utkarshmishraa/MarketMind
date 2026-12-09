@@ -1242,7 +1242,7 @@
    "path": "/system",
    "items": [
     {
-     "id": "SHELL-02f",
+     "id": "SHELL-02i",
      "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"AI\"]"
     }
    ]
@@ -1263,7 +1263,7 @@
    "mock": "board",
    "items": [
     {
-     "id": "SHELL-02f",
+     "id": "SHELL-02j",
      "sel": "role=navigation[name=\"Pages\"] >> role=link[name=\"AI\"]"
     }
    ]
