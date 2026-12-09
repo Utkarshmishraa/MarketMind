@@ -89,3 +89,16 @@ describe('the freed height is used: three columns of about the same content, Eve
     expect(count(page, /data-card="events"/g)).toBeLessThanOrEqual(1);
   });
 });
+
+describe('Sectors: a sector at exactly 0.00% is not "Rising"', () => {
+  it('goes to a short Unchanged line, never into either column (live 9 Dec 2026: Midcap Technology 0.00% under Rising)', () => {
+    const rows = [{name: 'Financial Services', avg: 0.83, count: 9}, {name: 'Information Technology', avg: 0, count: 1}, {name: 'Autos', avg: -3.26, count: 2}];
+    const {up: u, down: d, flat} = sectorSides(rows);
+    expect(u.map(s => s.name)).toEqual(['Financial Services']);
+    expect(d.map(s => s.name)).toEqual(['Autos']);
+    expect(flat.map(s => s.name)).toEqual(['Information Technology']);
+    const html = renderToStaticMarkup(<SectorBars sectors={rows} />);
+    expect(html).toMatch(/Rising \(<!-- -->1<!-- -->\)|Rising \(1\)/);
+    expect(html).toMatch(/Unchanged: (<!-- -->)?Technology/);
+  });
+});
