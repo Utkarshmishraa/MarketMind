@@ -9,7 +9,7 @@
 // library loader (lib/chart-library.js). Off-market it shows the last session's candles and says so. No controls: a small
 // picture, read-only. Every figure and word comes from the idea's served `trigger` block (core/ideas/desk_view_trigger.py);
 // the model (./snippet-model.js) only picks the candles and lines. Nothing here places or suggests an order.
-import {useEffect, useMemo, useRef} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import ReadError from '@/components/ui/ReadError';
 import {useAgeNow} from '@/components/ui/use-now';
 import {LAYOUT} from '@/lib/ui-layout.js';
@@ -20,7 +20,7 @@ import {lastGoodText} from '@/lib/read-failure';
 import {cleanHistory} from './pane-data';
 import {withWhitespace, alignedTimes} from './pairing';
 import {candlesSessionWords} from './quick-view-model';
-import {SNIPPET_RANGE, paneLines, snippetRead, snippetWindow, snippetWords} from './snippet-model';
+import {SNIPPET_RANGE, paneLines, snippetRead, snippetWindow, snippetWords, spreadLabels} from './snippet-model';
 import {useChartView} from './use-chart-view';
 import styles from './TriggerSnippet.module.css';
 
@@ -30,6 +30,7 @@ const REACH_NOT = new Set(['t2', 't3']);   // far targets are drawn when in rang
 /** One pane: candles with the signal candle highlighted, the pane's price lines and the signal / now marks. */
 function SnippetPane({candles, signalTime, nowTime, lines, down, height, label}) {
   const ref = useRef(null);
+  const [tags, setTags] = useState([]);   // the line labels, placed so none overlaps (spreadLabels)
   const key = `${candles.length}:${candles[0]?.time}:${candles.at(-1)?.time}:${candles.at(-1)?.close}:${signalTime}:${lines.map(l => `${l.id}@${l.price}`).join('|')}`;
   useEffect(() => {
     let disposed = false, cleanup = null;
@@ -58,7 +59,7 @@ function SnippetPane({candles, signalTime, nowTime, lines, down, height, label})
       const mark = chartColor('dec');
       series.setData(candles.map(c => (c.whitespace || c.time !== signalTime ? c : {...c, color: mark, borderColor: mark, wickColor: mark})));
       lines.forEach(l => series.createPriceLine({price: l.price, color: chartColor(l.tone), lineWidth: 1, lineStyle: l.dashed ? 2 : 0,
-        axisLabelVisible: true, title: l.title}));
+        axisLabelVisible: false, title: ''}));
       if (createSeriesMarkers) {
         const marks = [];
         if (signalTime !== null) marks.push({time: signalTime, position: down ? 'aboveBar' : 'belowBar', color: mark, shape: down ? 'arrowDown' : 'arrowUp', text: 'Signal'});
@@ -66,7 +67,16 @@ function SnippetPane({candles, signalTime, nowTime, lines, down, height, label})
         createSeriesMarkers(series, marks.sort((a, b) => a.time - b.time));
       }
       chart.timeScale().fitContent();
-      const ro = new ResizeObserver(() => chart.applyOptions({width: el.clientWidth}));
+      // every line is named at the right edge, at its price; labels that would sit on each other are spread apart
+      const place = () => {
+        const right = chart.priceScale('right').width();
+        const at = lines.map(l => ({id: l.id, y: series.priceToCoordinate(l.price)})).filter(t => Number.isFinite(t.y));
+        const spread = spreadLabels(at, {gap: LAYOUT.snippet.labelH, min: LAYOUT.snippet.labelH / 2, max: height - LAYOUT.snippet.labelH / 2});
+        if (!disposed) setTags(lines.flatMap(l => { const t = spread.find(s => s.id === l.id); return t ? [{...l, y: t.y, right}] : []; }));
+      };
+      place();
+      chart.timeScale().subscribeVisibleLogicalRangeChange(place);
+      const ro = new ResizeObserver(() => { chart.applyOptions({width: el.clientWidth}); place(); });
       ro.observe(el);
       cleanup = () => { ro.disconnect(); chart.remove(); };
     })();
@@ -74,7 +84,13 @@ function SnippetPane({candles, signalTime, nowTime, lines, down, height, label})
   }, [key, height]);   // eslint-disable-line react-hooks/exhaustive-deps
   // the pane's height is set on the element itself (the chart library sizes its canvas from it), from layout.json
   const place = el => { ref.current = el; if (el) el.style.height = `${height}px`; };
-  return <div ref={place} className={styles.pane} role="img" aria-label={label} data-testid="trigger-snippet-pane" />;
+  return <div className={styles.frame}>
+    <div ref={place} className={styles.pane} role="img" aria-label={label} data-testid="trigger-snippet-pane" />
+    <div className={styles.tags} aria-hidden="true" data-testid="trigger-snippet-labels">
+      {tags.map(t => <span key={t.id} className={styles.tag} data-line={t.id}
+        style={{top: t.y, right: t.right + 2, height: LAYOUT.snippet.labelH, '--tag': chartColor(t.tone)}}>{t.title}</span>)}
+    </div>
+  </div>;
 }
 
 /** The two plain lines under the chart and the late word (the idea's own rule, served). */
@@ -89,6 +105,7 @@ export function SnippetWords({trigger, compact = false}) {
 
 /** The snippet of one idea's served `trigger` block. `compact`: the alert row's smaller form. */
 export default function TriggerSnippet({trigger, compact = false}) {
+  const [extra, setExtra] = useState(false);   // the one switch: the entry zone, the first stop, T3 and the invalidation
   const spec = useMemo(() => snippetRead(trigger), [trigger]);
   const now = useAgeNow();
   const read = useChartView({view: spec?.view || {}, pair: spec?.pair?.mode === 'pair' ? {...spec.pair, main: 'contract'} : null,
@@ -101,14 +118,14 @@ export default function TriggerSnippet({trigger, compact = false}) {
     const top = spec.pair.mode === 'pair' && read.underlying?.status !== 'UNAVAILABLE' ? cleanHistory(read.underlying) : [];
     const lead = top.length ? top : own;   // the window follows the underlying: the breakout is on it
     const win = snippetWindow(lead, trigger, seconds);
-    if (!top.length) return {win, rows: [{id: 'single', ...win, lines: paneLines(trigger, spec.pair.mode === 'pair' ? 'contract' : 'single')}]};
+    if (!top.length) return {win, rows: [{id: 'single', ...win, lines: paneLines(trigger, spec.pair.mode === 'pair' ? 'contract' : 'single', extra)}]};
     const first = win.candles[0]?.time ?? 0;
     const times = alignedTimes(win.candles);
     const optionRows = own.filter(c => c.time >= first);
-    return {win, rows: [{id: 'underlying', ...win, lines: paneLines(trigger, 'underlying')},
+    return {win, rows: [{id: 'underlying', ...win, lines: paneLines(trigger, 'underlying', extra)},
       ...(optionRows.length ? [{id: 'contract', ...win, candles: withWhitespace(optionRows.filter(c => times.includes(c.time)), times),
-        lines: paneLines(trigger, 'contract')}] : [])]};
-  }, [spec, read.chart, read.underlying, trigger, seconds]);
+        lines: paneLines(trigger, 'contract', extra)}] : [])]};
+  }, [spec, read.chart, read.underlying, trigger, seconds, extra]);
   if (!spec) return <><p className={styles.empty} data-testid="trigger-snippet-empty">No chart can be drawn: this idea stores no contract or symbol to read.</p><SnippetWords trigger={trigger} compact={compact} /></>;
   const down = trigger?.signal?.direction === 'down';
   const session = panes?.win.candles.length ? candlesSessionWords(panes.win.candles, now ?? Date.now()) : '';
@@ -125,6 +142,7 @@ export default function TriggerSnippet({trigger, compact = false}) {
             height={height} label={`${r.id === 'underlying' ? 'Underlying' : r.id === 'contract' ? 'Option' : 'Price'} candles around the signal`} />)}
     {panes?.win.candles.length ? <p className={styles.caption} data-testid="trigger-snippet-caption">
       {`${session || 'Session'} · ${minutes}-minute candles · ${session && session !== 'Today' ? 'last session, not live' : 'signal candle marked, now at the right'}`}</p> : null}
+    {panes?.win.candles.length ? <button type="button" className={styles.more} aria-pressed={extra} onClick={() => setExtra(v => !v)} data-testid="trigger-snippet-more">{extra ? 'Fewer lines' : 'More lines'}</button> : null}
     <SnippetWords trigger={trigger} compact={compact} />
     {problems.map(p => <p key={p} className={styles.note} data-testid="trigger-snippet-note">{p}</p>)}
   </div>;

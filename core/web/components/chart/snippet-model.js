@@ -66,19 +66,34 @@ export function snippetWindow(candles, trigger, seconds = SECONDS[DEFAULT_TIMEFR
 /** One line of a pane: {id, price, title, tone, dashed}. */
 const line = (id, value, title, tone, dashed = false) => (fin(value) ? {id, price: value, title: `${title} ${price(value)}`, tone, dashed} : null);
 
-/** The lines of one pane. role 'underlying' (the top pane of an option's pair): the level that broke and the underlying's
- *  invalidation; 'contract': the entry, the top of the entry zone, the stop now and where it started, the targets; 'single'
- *  (a stock): the level that broke and all of those, since the stock is both. A level the idea did not store is not drawn. */
-export function paneLines(trigger, role) {
+/** The lines of one pane. By default only the five that matter: role 'underlying' (the top pane of an option's pair) carries
+ *  the one key level, the level that broke; 'contract': the entry, the stop now, T1 and T2; 'single' (a stock): the level that
+ *  broke and those four. `extra` (the one "More lines" switch) adds the rest: the top of the entry zone, where the stop
+ *  started, T3 and the underlying's invalidation. A level the idea did not store is not drawn. */
+export function paneLines(trigger, role, extra = false) {
   const lv = trigger?.levels || {};
   const broke = line('broke', lv.broke, lv.direction === 'down' ? 'Broke below' : 'Broke above', 'dec');
   const inval = line('invalidation', lv.invalidation, 'Idea fails at', 'crit', true);
   const moved = lv.stop_initial && lv.stop_now && lv.stop_initial !== lv.stop_now;
-  const own = [line('entry', lv.entry, 'Entry', 'info'), line('zone', lv.zone_high, 'Entry zone ends', 'info', true),
-    line('stop', lv.stop_now, 'Stop', 'crit'), moved ? line('stop0', lv.stop_initial, 'Stop at start', 'crit', true) : null,
-    ...(Array.isArray(lv.targets) ? lv.targets : []).slice(0, 3).map((t, i) => line(`t${i + 1}`, t, `T${i + 1}`, 'ok'))];
-  const picked = role === 'underlying' ? [broke, inval] : role === 'contract' ? own : [broke, ...own];
+  const targets = (Array.isArray(lv.targets) ? lv.targets : []).slice(0, 3).map((t, i) => line(`t${i + 1}`, t, `T${i + 1}`, 'ok'));
+  const main = [line('entry', lv.entry, 'Entry', 'info'), line('stop', lv.stop_now, 'Stop', 'crit'), targets[0], targets[1]];
+  const more = [line('zone', lv.zone_high, 'Entry zone ends', 'info', true), moved ? line('stop0', lv.stop_initial, 'Stop at start', 'crit', true) : null, targets[2]];
+  const own = extra ? [...main, ...more] : main;
+  const picked = role === 'underlying' ? (extra ? [broke, inval] : [broke]) : role === 'contract' ? own : [broke, ...own];
   return picked.filter(Boolean);
+}
+
+/** Where each line's label sits so none overlaps another: `items` [{id, y}] (the line's pixel height), labels `gap` px tall at
+ *  least, kept inside [min, max]. Returns [{id, y}] in the same order as given: labels are pushed apart from the top down,
+ *  and pulled back up from the bottom when they run past `max`. Pure: the chart reads the pixels, this places the labels. */
+export function spreadLabels(items, {gap, min = 0, max = Infinity}) {
+  const order = items.map((it, i) => ({...it, i})).sort((a, b) => a.y - b.y || a.i - b.i);
+  order.forEach((it, k) => { it.y = Math.max(it.y, k ? order[k - 1].y + gap : min); });
+  for (let k = order.length - 1; k >= 0; k--) {
+    const limit = k === order.length - 1 ? max : order[k + 1].y - gap;
+    if (order[k].y > limit) order[k].y = limit;
+  }
+  return order.sort((a, b) => a.i - b.i).map(({id, y}) => ({id, y}));
 }
 
 /** The words under the chart: the two served lines, the late word, and what the chart could not show. */
