@@ -1,14 +1,9 @@
 'use client';
-// T-4237 (owner 19 Nov 2026: 'when we get an idea on screen we see almost all the details but the chart snippet is missing,
-// telling where and when the breakout or breakdown happened; when I enter without checking the chart I feel the system gave
-// the alert too late and the option rebounds from there'): the small signal chart of an idea. It draws the last candles of
-// the underlying at the candle length the rule used (and the option contract's below it when it has candles), the signal
-// candle marked, the level that broke, the entry zone, the stop (now and where it started), the targets and a 'now' mark;
-// under it the rule and the one line: signal time and candle, alert time and lag, the move since, and the late word.
-// Data: the Charts page's own read (use-chart-view.js, GET /zerodha/chart/view: one read for the pair), the same chart
-// library loader (lib/chart-library.js). Off-market it shows the last session's candles and says so. No controls: a small
-// picture, read-only. Every figure and word comes from the idea's served `trigger` block (core/ideas/desk_view_trigger.py);
-// the model (./snippet-model.js) only picks the candles and lines. Nothing here places or suggests an order.
+// T-4237 (owner 19 Nov 2026: an idea showed its details but not where and when the breakout happened): the small signal chart of an idea. The last
+// candles of the underlying at the candle length the rule used (the option contract's below it when it has candles), the signal candle marked, the
+// price lines (see snippet-model.js) and a 'now' mark; under it the rule and the one line: signal time and candle, alert lag, the move since, the late
+// word. Data: the Charts page's own read (use-chart-view.js) and chart loader (lib/chart-library.js); off-market the last session's candles, said so.
+// Read-only; every figure and word is the idea's served `trigger` block (core/ideas/desk_view_trigger.py). Nothing here places or suggests an order.
 import {useEffect, useMemo, useRef, useState} from 'react';
 import ReadError from '@/components/ui/ReadError';
 import {useAgeNow} from '@/components/ui/use-now';
@@ -20,12 +15,20 @@ import {lastGoodText} from '@/lib/read-failure';
 import {cleanHistory} from './pane-data';
 import {withWhitespace, alignedTimes} from './pairing';
 import {candlesSessionWords} from './quick-view-model';
-import {SNIPPET_RANGE, paneLines, snippetRead, snippetWindow, snippetWords, spreadLabels} from './snippet-model';
+import {SECONDS, SNIPPET_RANGE, paneLines, snippetRead, snippetWords} from './snippet-model';
+import {spreadLabels} from '@/lib/chart-scale';
+import {snippetWindow} from '@/lib/chart-candle-time';
 import {useChartView} from './use-chart-view';
 import styles from './TriggerSnippet.module.css';
 
-const SECONDS = {minute: 60, '3minute': 180, '5minute': 300, '10minute': 600, '15minute': 900, '30minute': 1800, '60minute': 3600};
 const REACH_NOT = new Set(['t2', 't3']);   // far targets are drawn when in range but never stretch the price scale
+
+/** A line label put at its pixel height and the chart's right edge, in its line's colour (the chart's own size, so set on the element, not a style rule). */
+const placeTag = (el, t) => {
+  if (!el) return;
+  Object.assign(el.style, {top: `${t.y}px`, right: `${t.right + 2}px`, height: `${LAYOUT.snippet.labelH}px`});
+  el.style.setProperty('--tag', chartColor(t.tone));
+};
 
 /** One pane: candles with the signal candle highlighted, the pane's price lines and the signal / now marks. */
 function SnippetPane({candles, signalTime, nowTime, lines, down, height, label}) {
@@ -69,10 +72,9 @@ function SnippetPane({candles, signalTime, nowTime, lines, down, height, label})
       chart.timeScale().fitContent();
       // every line is named at the right edge, at its price; labels that would sit on each other are spread apart
       const place = () => {
-        const right = chart.priceScale('right').width();
-        const at = lines.map(l => ({id: l.id, y: series.priceToCoordinate(l.price)})).filter(t => Number.isFinite(t.y));
-        const spread = spreadLabels(at, {gap: LAYOUT.snippet.labelH, min: LAYOUT.snippet.labelH / 2, max: height - LAYOUT.snippet.labelH / 2});
-        if (!disposed) setTags(lines.flatMap(l => { const t = spread.find(s => s.id === l.id); return t ? [{...l, y: t.y, right}] : []; }));
+        const h = LAYOUT.snippet.labelH, right = chart.priceScale('right').width();
+        const spread = spreadLabels(lines.map(l => ({id: l.id, y: series.priceToCoordinate(l.price)})).filter(t => Number.isFinite(t.y)), {gap: h, min: h / 2, max: height - h / 2});
+        if (!disposed) setTags(spread.map(t => ({...lines.find(l => l.id === t.id), y: t.y, right})));
       };
       place();
       chart.timeScale().subscribeVisibleLogicalRangeChange(place);
@@ -87,8 +89,7 @@ function SnippetPane({candles, signalTime, nowTime, lines, down, height, label})
   return <div className={styles.frame}>
     <div ref={place} className={styles.pane} role="img" aria-label={label} data-testid="trigger-snippet-pane" />
     <div className={styles.tags} aria-hidden="true" data-testid="trigger-snippet-labels">
-      {tags.map(t => <span key={t.id} className={styles.tag} data-line={t.id}
-        style={{top: t.y, right: t.right + 2, height: LAYOUT.snippet.labelH, '--tag': chartColor(t.tone)}}>{t.title}</span>)}
+      {tags.map(t => <span key={t.id} className={styles.tag} data-line={t.id} ref={el => placeTag(el, t)}>{t.title}</span>)}
     </div>
   </div>;
 }

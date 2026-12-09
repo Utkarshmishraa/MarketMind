@@ -50,3 +50,12 @@ export function quantile(values: ReadonlyArray<unknown>, q: number): number | nu
 /** Where `v` sits on [lo, hi], in percent (0..100, clamped). */
 export const axisPct = (v: number, lo: number, hi: number): number =>
   (hi === lo ? 50 : Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100)));
+
+/** Where labels sit so none overlaps another: `items` [{id, y}] (the pixel height of what each names), labels `gap` px apart at least, kept inside
+ *  [min, max]. Pushed apart from the top down, pulled back up from the bottom past `max`; same order out as in. Pure. */
+export function spreadLabels(items: {id: string; y: number}[], {gap, min = 0, max = Infinity}: {gap: number; min?: number; max?: number}): {id: string; y: number}[] {
+  const order = items.map((it, i) => ({...it, i})).sort((a, b) => a.y - b.y || a.i - b.i);
+  order.forEach((it, k) => { it.y = Math.max(it.y, k ? order[k - 1].y + gap : min); });
+  for (let k = order.length - 1; k >= 0; k--) order[k].y = Math.min(order[k].y, k === order.length - 1 ? max : order[k + 1].y - gap);
+  return order.sort((a, b) => a.i - b.i).map(({id, y}) => ({id, y}));
+}

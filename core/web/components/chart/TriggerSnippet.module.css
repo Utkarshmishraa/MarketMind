@@ -12,4 +12,4 @@
 .tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .tag { position: absolute; transform: translateY(-50%); display: flex; align-items: center; padding: 0 var(--sp2); font-size: var(--f12); line-height: 1; white-space: nowrap;
   color: var(--text); background: var(--panel); border: 1px solid var(--tag); border-radius: var(--r-control); }
-.more { align-self: flex-start; min-height: 32px; padding: 0 var(--sp3); font-size: var(--f12); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: var(--r-control); cursor: pointer; }
+.more { align-self: flex-start; min-height: var(--ctl-h); padding: 0 var(--sp3); font-size: var(--f12); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: var(--r-control); cursor: pointer; }

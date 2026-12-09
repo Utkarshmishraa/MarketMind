@@ -127,7 +127,7 @@ export function myStrategiesCard(q, onSaved) {
     chip: <Chip tone={edges ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${edges} with an edge`}</Chip>,
     body: list.length ? <MyStrategiesTable list={list} line={data.line} switches={switches} onSaved={onSaved} />
       : <p className="ui-state" data-testid="my-strategies-none">No setup yet: a setup you approve for live alerts appears here with its backtest and live record.</p>,
-    footer: `${today} idea${today === 1 ? '' : 's'} today · research and paper · a research rule never raises an alert until you approve it as a setup`};
+    footer: `${today} idea${today === 1 ? '' : 's'} today · research and paper`};
 }
 
 const sideLine = (name, side) => (side
