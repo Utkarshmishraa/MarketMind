@@ -240,7 +240,7 @@ function Initialize-MmDataVolumes {
     foreach ($b in $binds) {
         $hostDir = Join-Path $DataRoot $b
         if (-not (Test-Path -LiteralPath $hostDir)) { continue }
-        $bindMounts += @('-v', "$((Resolve-Path -LiteralPath $hostDir).Path.Replace('', '/')):/b/$($bindFix.Count)")
+        $bindMounts += @('-v', "$(ConvertTo-MmDockerPath $hostDir):/b/$($bindFix.Count)")
         $bindFix += "chown 10001:10001 /b/$($bindFix.Count) && chmod 775 /b/$($bindFix.Count)"
     }
     if ($bindFix) {
