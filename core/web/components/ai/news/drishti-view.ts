@@ -60,7 +60,8 @@ const when = (v: string | null | undefined) => (v && Number.isFinite(Date.parse(
 /** The page's one state: unavailable (ai off or the store unreadable), empty (no Drishti news stored), or ok. */
 export function viewState(body: DrishtiBody | null | undefined): {id: 'ok' | 'empty' | 'unavailable'; text: string} {
   if (!body || body.store_status === 'UNAVAILABLE') {
-    return {id: 'unavailable', text: `Drishti view not available · ${body?.reason || 'the AI service did not answer'}`};
+    const why = /client token|not configured|not set up|AI is off/i.test(body?.reason || '') ? 'AI is off, so the news store was not read' : body?.reason;
+    return {id: 'unavailable', text: `Drishti view not available · ${why || 'the AI service did not answer'}`};
   }
   if (body.status === 'EMPTY') {
     return {id: 'empty', text: 'No Drishti news stored for this window yet · the live switch is off, or nothing was loaded'};
