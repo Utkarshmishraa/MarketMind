@@ -126,6 +126,18 @@ def edge_gate(family: str, grade: str | None) -> str | None:
     return edge_hold(load(), family, grade)
 
 
+PAPER_WORDS = {OWNER: "You moved it to paper after it lost on its record",
+               AUTO: "It lost money after costs on its paper record, so it moved to paper"}
+
+
+def paper_reason(cfg: Config, marks: dict[str, dict], family: str, grade: str | None) -> str | None:
+    """Why a screen must say "Paper only" for ``family`` instead of "Alerts on", in plain words; None when it may alert live.
+    The two holds the live lane applies, in one place: ``marks`` (``paper_families``: the owner's list and the demotions),
+    then ``edge_hold``. Pure."""
+    mark = marks.get(family)
+    return PAPER_WORDS[mark["source"]] if mark else edge_hold(cfg, family, grade)
+
+
 # -- the record ------------------------------------------------------------------------------------------------------
 def record_of(rows: list[dict], family: str, since: str | None = None, validation: dict | None = None) -> dict | None:
     """The measured record of ``family`` over the LIVE, CLOSED, priced ``rows`` (paper_ledger columns) of sessions from

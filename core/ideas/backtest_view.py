@@ -184,12 +184,13 @@ def my_view(ledger, today_counts: dict[str, int] | None = None) -> dict:
                      "Against the backtest figure: that figure is research; each setup's grade says what it found, joined to its forward record."}
 
 
-def switched(rows: list[dict], file_on: bool) -> list[dict]:
+def switched(rows: list[dict], file_on: bool, marks: dict | None = None) -> list[dict]:
     """T-3426: each setup row with its owner switch as it stands now (ideas.runtime_switches strategy.<FAMILY>: value, who,
     when, the value it replaced) laid over ``enabled``, and ``priority``: the one priority rule's backtest-edge entry
     (ideas.ideas.priority_list.backtest_listed: the research library's grade of the row, ``nightly``, joined to its ``forward``
-    record; one per bet), or None."""
-    from ideas import runtime_switches
+    record; one per bet), or None. ``paper_only``: why the live lane holds the setup to paper, in plain words
+    (family_standing.paper_reason; ``marks``: the paper only families), else None: a screen never says "Alerts on" for it."""
+    from ideas import family_standing, runtime_switches
     from ideas.ideas import my_strategies as my, priority_list
     switches = runtime_switches.view()
     on = {}
@@ -198,10 +199,13 @@ def switched(rows: list[dict], file_on: bool) -> list[dict]:
         on[s["family"]] = bool((sw["value"] if sw else s.get("enabled")) and file_on)
     grades = {s["family"]: my.library_grade(s.get("nightly"), s.get("forward")) for s in rows}
     listed = priority_list.backtest_listed(my.parse_file(), grades, on)
+    cfg = family_standing.load()
     out = []
     for s in rows:
+        word = grades[s["family"]]["word"] or my.NOT_GRADED   # the same word the lane's trigger carries
         sw = switches.get(runtime_switches.STRATEGY_PREFIX + s["family"])
         out.append({**s, "enabled": on[s["family"]], "priority": listed.get(s["family"]),
+                    "paper_only": family_standing.paper_reason(cfg, marks or {}, s["family"], word),
                     "switch": {"name": runtime_switches.STRATEGY_PREFIX + s["family"], **{k: (sw or {}).get(k) for k in (
                         "value", "default", "source", "set_at", "set_by", "previous")}}})
     return out
@@ -360,7 +364,9 @@ class BacktestView:
             kept = _value(mine) or {}
             counts = self.today_counts()
             rows = [{**s, "today": counts.get(s["family"], 0)} for s in kept["mine"]["strategies"]] if kept else []
-            rows = switched(rows, bool(kept and kept["mine"].get("enabled")))   # T-3426: read now, never from the kept build
+            from ideas import family_standing
+            rows = switched(rows, bool(kept and kept["mine"].get("enabled")),   # T-3426: read now, never from the kept build
+                            family_standing.paper_families(self.ledger))
             body["my_strategies"] = {**kept["mine"], "strategies": rows} if kept else None
             body["my_day"] = kept.get("day")
             body["switch_list"] = parts.switch_list(rows, research) if kept else None

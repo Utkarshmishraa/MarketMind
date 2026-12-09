@@ -109,3 +109,12 @@ def test_the_shipped_lane_settings_are_tightened():
     assert s["max_alerts_per_session"] == 10
     assert lane["min_minutes_left"] == 120
     assert "sideways" in qualify.OFF_WORDS
+
+
+def test_a_screen_gets_the_plain_reason_a_family_is_held_to_paper():
+    cfg = fs.Config()
+    marks = {"MY_LOST": {"source": fs.OWNER}, "MY_DEMOTED": {"source": fs.AUTO}}
+    assert fs.paper_reason(cfg, marks, "MY_LOST", "Proven") == fs.PAPER_WORDS[fs.OWNER]
+    assert fs.paper_reason(cfg, marks, "MY_DEMOTED", "Small edge") == fs.PAPER_WORDS[fs.AUTO]
+    assert fs.paper_reason(cfg, marks, "MY_OTHER", "No edge yet") == fs.NO_EDGE_WORDS
+    assert fs.paper_reason(cfg, marks, "MY_OTHER", "Small edge") is None

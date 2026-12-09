@@ -33,12 +33,17 @@ export function neededTrades(s) {
   return m ? Number(m[1]) : null;
 }
 
-/** The cards' order: live alerts on first; then the grade (Proven, Small edge, No edge yet, ungraded); inside a group the
+/** What a setup may do now: 'off' (switched off), 'paper' (switched on, but the server says the live lane holds it to
+ *  paper and why, `paper_only`) or 'live'. The one reader of that pair: a held setup is never worded as alerting. */
+export const alertMode = s => (!s?.enabled ? 'off' : s.paper_only ? 'paper' : 'live');
+const MODE_RANK = Object.freeze({live: 0, paper: 1, off: 2});
+
+/** The cards' order: live alerts first, then paper only; then the grade (Proven, Small edge, No edge yet, ungraded); inside a group the
  *  stronger evidence first (more live trades, then the higher backtest result a trade, then more backtest trades); the
  *  server's order breaks any tie. Returns a new array. */
 export function myStrategyOrder(list) {
   const key = (s, i) => ({
-    on: s.enabled ? 0 : 1,
+    on: MODE_RANK[alertMode(s)],
     grade: GRADE_RANK[s.grade] ?? 3,
     live: num(s.forward?.trades) ? s.forward.trades : 0,
     r: num(s.backtest?.net_r) ? s.backtest.net_r : -Infinity,
@@ -86,7 +91,7 @@ export function strategyFace(s) {
     {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
     ...(marketTiltFace(s) ? [{key: 'market', label: 'By market type (uncalibrated)', value: marketTiltFace(s)}] : []),
   ];
-  return {headline, alertsOn: Boolean(s.enabled), grade: GRADE_BADGE[s.grade] || null, verdict: verdictOf(s), record: recordFigures(s), warnings: strategyWarnings(s), facts};
+  return {headline, mode: alertMode(s), grade: GRADE_BADGE[s.grade] || null, verdict: verdictOf(s), record: recordFigures(s), warnings: strategyWarnings(s), facts};
 }
 
 /** A rupee figure with its sign, or 'not yet' (shared by the face and the Details lines). */

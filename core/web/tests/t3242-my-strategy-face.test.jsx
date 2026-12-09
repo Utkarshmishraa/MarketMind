@@ -44,9 +44,9 @@ describe('the order', () => {
     expect(card).toMatchObject({id: 'my-strategies', title: 'What may raise live ideas', lead: true, count: 6, urgency: 'info'});
     const html = text(<DrawerProvider>{card.body}{card.full}</DrawerProvider>);   // UI spec RR9: the first rows on the face, the rest behind more
     expect([...html.matchAll(/data-family="MY_(\w+)"/g)].map(m => m[1])).toEqual(['proven', 'small', 'strong', 'weak', 'ungraded', 'off']);
-    expect(text(card.chip)).toContain('5 live · 2 with an edge');
+    expect(text(card.chip)).toContain('5 live · 0 paper only');
     const none = myStrategiesCard({data: {my_strategies: {line: 'x', strategies: []}}});
-    expect(text(none.body)).toMatch(/No setup yet: a setup you approve for live alerts appears here/);
+    expect(text(none.body)).toMatch(/No setup yet: a setup you approve appears here/);
     expect(myStrategiesCard({isError: true, error: new Error('HTTP 503')})).toMatchObject({state: 'na', reason: 'Could not be read: HTTP 503'});
   });
 });
@@ -134,5 +134,28 @@ describe('the verdict table figures (after costs, never a guess)', () => {
   });
   it('words the verdict: Proven, Small edge, No edge, else Not enough data', () => {
     expect(['PROVEN', 'SMALL EDGE', 'NO EDGE', null].map(grade => verdictOf({grade}).word)).toEqual(['Proven', 'Small edge', 'No edge', 'Not enough data']);
+  });
+});
+
+describe('A setup the live edge gate holds to paper says "Paper only" with the reason, never "Alerts on"', () => {
+  const WHY = 'No proven edge yet: shown as a paper idea until its record earns a live alert';
+  const held = row('held', {paper_only: WHY});
+  const switches = {MY_held: {kind: 'strategy', key: 'MY_held', name: 'Setup held', on: true, switch: {name: 'strategy.MY_held'}}};
+
+  it('in the table, in its record and in the card\'s count', () => {
+    const table = text(<DrawerProvider><MyStrategiesTable list={[held]} line="L" switches={switches} /></DrawerProvider>);
+    expect(table).toContain('Paper only');
+    expect(table).toContain(WHY);
+    expect(table).not.toMatch(/Alerts on|Live alerts on/);
+    expect(table).toContain('aria-label="Setup held: paper only, switch off"');
+    const record = text(<StrategyDetail s={held} line="L" />);
+    expect(record).toContain('Paper only');
+    expect(record).not.toContain('Live alerts on');
+    const card = myStrategiesCard({data: {my_strategies: {line: 'x', strategies: [held, row('live', {grade: 'PROVEN'})]}}});
+    expect(text(card.chip)).toContain('1 live · 1 paper only');
+  });
+
+  it('comes after the setups that may alert, before the ones switched off', () => {
+    expect(ids(myStrategyOrder([row('off', {enabled: false}), held, row('live')]))).toEqual(['live', 'held', 'off']);
   });
 });

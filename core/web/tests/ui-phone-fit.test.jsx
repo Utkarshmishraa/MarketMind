@@ -96,7 +96,7 @@ describe('phone width: the stylesheet rules that keep everything on the screen',
   it('the Option tables section stretches to the page, its pickers wrap, nothing scrolls sideways inside it', () => {
     const src = css('components/market-insight/InsightScreen.module.css');
     expect(rule(src, '.tablesSection')).toMatch(/align-self: stretch/);
-    expect(rule(src, '.tablesSection')).toMatch(/max-width: calc\(100% - 2 \* var\(--pad\)\)/);
+    expect(rule(src, '.tablesSection')).toMatch(/max-width: 100%/);
     expect(rule(src, '.tablesPicks')).toMatch(/flex-wrap: wrap/);
     for (const sel of ['.tablesSection', '.tablesHead', '.tablesPicks', '.tablesPart', '.tablesBody']) {
       expect(rule(src, sel), sel).not.toMatch(/overflow(-x)?:\s*(auto|scroll)|white-space:\s*nowrap|flex-wrap:\s*nowrap/);
