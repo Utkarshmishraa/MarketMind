@@ -474,7 +474,10 @@ export function InsightScreenView(props) {
   const shellSession = useShellSession();
   const { ctx, kpis, cards, demoView, untracked } = optionsScreen({ ...props, shellSession });
   const drawnOrder = useRef(null);
-  const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
+  // owner 9 Dec 2026 (the page did not say where to look): the verdict ("What to check now") is not one card of the balanced
+  // grid, where the column fit could place it third; it is the band right under the key figures, and the grid holds the rest
+  const verdict = cards.find(c => c.id === 'check') || null;
+  const kept = keepCardOrder(drawnOrder.current, gridCards(cards.filter(c => c !== verdict), extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
   // T-3663 / T-3681: the chart area follows every card as a full-width row (layout.json grid.fullRow), once the grid is placed
   const tablesOn = kept.cards.length > 0 && !untracked;   // T-3984: an index market-data does not record has no tables or charts
@@ -489,7 +492,7 @@ export function InsightScreenView(props) {
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
       {/* T-4052: one label for every index, so the cards keep one order and one place whichever index is shown */}
       <PageSpotContext.Provider value={{ spot: ctx.frozen?.frozen || !isNum(ctx.data.oi?.data?.spot_price) ? null : ctx.data.oi.data.spot_price, at: ctx.data.oi?.data?.timestamp || null }}>
-      <PageLayout label="Option chain" kpis={kpis} cards={orderedCards} top={<ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />}
+      <PageLayout label="Option chain" kpis={kpis} cards={orderedCards} top={<><ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />{verdict ? <VerdictBand card={verdict} /> : null}</>}
         drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id] && !TOOL_ROWS[id]).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
@@ -499,6 +502,20 @@ export function InsightScreenView(props) {
       </PageSpotContext.Provider>
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
+  );
+}
+
+/** The page's first answer, full width under the key figures: the lean, its strength, the levels and what options cost, then
+ *  (collapsed) how they are worked out. The card's own body and detail, so an error or a loading state shows here too. */
+export function VerdictBand({ card }) {
+  return (
+    <section className={`ui-card ${s.verdict}`} data-testid="option-verdict" data-urgency={card.urgency} aria-label={card.title}>
+      <header className="ui-card-head"><h2 className="ui-card-title">{card.title}</h2></header>
+      <div className="ui-card-body">
+        {card.body}
+        {card.detail ? <details className={s.verdictWhy}><summary>How this is worked out</summary>{card.detail}</details> : null}
+      </div>
+    </section>
   );
 }
 
