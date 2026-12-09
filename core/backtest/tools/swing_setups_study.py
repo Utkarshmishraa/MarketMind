@@ -39,14 +39,10 @@ STOP_ATR, CHANDELIER, EVERY_NTH, MIN_BARS = 1.5, 3.0, 5, 300
 NOTIONAL = 1_500_000.0
 
 
-def _ema(c: np.ndarray, n: int) -> np.ndarray:
-    return tp._floats(ind.ema(list(c), n))
-
-
 def signal_days(o, h, l, c, setup: str) -> list[int]:
     """Session indexes whose CLOSE gives the long signal (mirror the prices for a short). Pure: bar t reads bars up to t only."""
     n = len(c)
-    e9, e20, e50 = _ema(c, 9), _ema(c, 20), _ema(c, 50)
+    e9, e20, e50 = (tp._floats(ind.ema(list(c), n)) for n in (9, 20, 50))
     out = []
     for t in range(55, n - 1):
         if setup == "ema_cross":
