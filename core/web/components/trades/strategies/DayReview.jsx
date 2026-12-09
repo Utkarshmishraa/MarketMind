@@ -9,6 +9,7 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Chip, DataTable, PageLayout} from '@/components/ui';
+import ReadError from '@/components/ui/ReadError';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
@@ -154,12 +155,13 @@ function Filters({table, value, onChange}) {
 }
 
 /** The board over one answer (pure apart from its handlers). */
-export function DayReviewBoard({table, shown, loading = false, error = '', filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = '', trades = []}) {
+export function DayReviewBoard({table, shown, loading = false, error = '', filters = {}, onFilters = () => {}, onSession = () => {}, onRetry = null, csvHref = '', trades = []}) {
   const label = 'Trades · Day review';
   const t = shown || table;
   let body = null;
-  if (!t && loading) body = <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
-  else if (!t && error) body = <p className={styles.dim} role="alert" data-testid="day-unreadable">The day’s ideas could not be read: {error}</p>;
+  // a failed read wins over a loading flag: never an endless loader when the service answered with an error
+  if (!t && error) body = <div role="alert" data-testid="day-unreadable"><ReadError what="the day’s ideas" lastGood={`${/^HTTP 5\d\d$/.test(error) ? 'The ideas service is not answering right now' : error}. Nothing was read yet.`} onRetry={onRetry} /></div>;
+  else if (!t && loading) body = <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
   const cards = t ? [
     {id: 'day', title: `Every idea · ${dayWords(t)}`, w: 2, body: <>
       <p className={styles.dim} data-testid="day-nav">
@@ -192,6 +194,6 @@ export default function DayReviewView() {
   const cut = useDayTable({session, ...filters}, active);
   const pick = next => { setSession(next || ''); setFilters({}); };
   return <DayReviewBoard table={all.data ?? null} shown={active ? cut.data ?? null : all.data ?? null} loading={all.isLoading}
-    error={all.error ? all.error.message || 'no answer' : ''} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick}
+    error={all.error ? all.error.message || 'no answer' : ''} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick} onRetry={() => all.refetch()}
     csvHref={tableUrl({session: all.data?.session || session, ...filters}, true)} />;
 }

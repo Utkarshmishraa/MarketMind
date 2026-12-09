@@ -69,7 +69,12 @@ describe('Trades > Day review', () => {
   });
   it('says so while loading and when the read failed', () => {
     expect(render(<DayReviewBoard table={null} loading />)).toContain('day-loading');
-    expect(text(render(<DayReviewBoard table={null} error="no answer" />))).toMatch(/could not be read: no answer/);
+    const failed = render(<DayReviewBoard table={null} error="HTTP 503" loading onRetry={() => {}} />);   // an error beats a stuck loading flag
+    expect(text(failed)).toMatch(/Could not read the day’s ideas/);
+    expect(text(failed)).toMatch(/not answering/);
+    expect(text(failed)).not.toMatch(/HTTP 503/);
+    expect(failed).not.toContain('day-loading');
+    expect(failed).toContain('data-control="retry"');
   });
   it('T-4309 item 5: a rule key shows its trader name, never the code-style id', () => {
     expect(ruleLabel('Scenario - scenario s2a')).toBe('Scenario - Pullback short in a rising market');
