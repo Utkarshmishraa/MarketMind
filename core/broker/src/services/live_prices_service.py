@@ -106,7 +106,10 @@ def _day_close_quotes(instruments: list[str], final: datetime) -> tuple[dict[str
 # stock's close and the close before it come from market-data's recorded day bars: no Kite call, once per quiet spell.
 _RECORDED_TIMEOUT_S = 2.0
 _RECORDED_LOOKBACK_DAYS = 10    # a long weekend or a holiday before the session
-_RECORDED_MAX_PER_READ = 25
+# T-4287 (live 20 Nov 04:05: liquid stocks "move n/a · no close stored"): the News page asks once off-market, so a stock
+# past the old limit of 25 was never looked up yet read as having no stored close. The limit now covers a whole page's
+# stocks (web ai/news/priority OWN_PRICED + OTHER_PRICED); a failed read still stops the loop and backs off.
+_RECORDED_MAX_PER_READ = 100
 
 
 def _recorded_day_quote(symbol: str, final: datetime) -> dict[str, Any] | None:

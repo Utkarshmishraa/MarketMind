@@ -6,7 +6,8 @@ Every ``serve.check_seconds`` it
    more than that (the service was down) stays empty, never back-dated;
 2. off-market only: fills what followed (the session's close from the stored day bars, after
    shared.session.day_close_settled_at) and each recorded news event's same-day and next-day move;
-3. the next session's first hour: the index level read at open + next_hour_minutes (within the grace).
+3. the next session's first hour: the index level read at open + next_hour_minutes (within the grace);
+4. just before the open: today's GIFT NIFTY estimate is read and held for the overnight cue (T-3879).
 A row still open after ``record.give_up_sessions`` sessions is no longer read (it stays without an outcome).
 Every SQLite read and write runs in a worker thread (asyncio.to_thread), never on the event loop the alert workers share.
 A mood.yaml that cannot be read turns the mood off with one plain log line; the ideas service is untouched.
@@ -126,10 +127,24 @@ def fill_news(service, now: datetime, sched=None) -> int:
     return done
 
 
+async def keep_pre_open_gift(service, now: datetime, sched) -> None:
+    """T-3879: market-data's one GIFT NIFTY estimate turns to the next session at the open, so today's has to be held
+    before it. The service held it only when a page happened to read the mood before the open; this pass reads it in the
+    last ``record.grace_minutes`` before the open, so the overnight cue counts with no page open."""
+    day = now.astimezone(IST).date()
+    if sched.is_trading_day(day) is not True:
+        return
+    opened = shared.session.session_open_at(day, "CM_CAS", sched)
+    if opened is None or not (opened - timedelta(minutes=float(service.cfg["record"]["grace_minutes"])) <= now < opened):
+        return
+    await service.keep_gift(day.isoformat())
+
+
 async def record_once(service, now: datetime | None = None, schedule=None) -> dict:
     from ideas import market_context as mc
     now = now or clk.now()
     sched = schedule or shared.session.load()
+    await keep_pre_open_gift(service, now, sched)
     out = {"stored": await store_reads(service, now, sched), "closes": 0, "news": 0,
            "next_hours": await fill_next_hours(service, now, sched)}
     if not mc.in_session(now, sched):   # the day-bar reads of the outcomes never run in session

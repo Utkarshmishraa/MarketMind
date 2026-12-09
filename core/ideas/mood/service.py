@@ -693,6 +693,11 @@ class MoodService:
                  P.sentiment(drishti, self.cfg, symbol=root, index=True, as_of=self._read_time(f"drishti:index:{root}"))]
         return self._finish(root, "index", parts, spot, now)
 
+    async def keep_gift(self, today: str) -> None:
+        """T-3879: read market-data's estimate and hold it for ``today`` (the recorder calls this before the open)."""
+        indices = await self._indices()
+        self._gift_today(indices.get("gift_nifty"), today)
+
     def _gift_today(self, gift: Any, today: str) -> tuple[Any, str | None, bool]:
         """T-4163 (live 19 Nov 2026: before the open the cue said it 'counts only in the first hour', at 09:24 that the
         estimate 'is now of the next open ... not counted': it never counted). Market-data serves ONE GIFT NIFTY estimate,

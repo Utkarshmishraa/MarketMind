@@ -24,6 +24,10 @@ export const MOVE_UNAVAILABLE = 'move today not available';
 /** T-3881: the other stocks whose price joins the page's one batched read: the rows the Other stocks card shows before
  *  "more" (./news-screens ROWS_IN_CARD; tests/t3881-news-other-moves.test.ts holds the two equal). */
 export const OTHER_PRICED = 14;
+/** T-4287 (live 20 Nov 04:05: BAJAJ-AUTO, ITC, ABB "move n/a · not read yet"): the most of your own stocks and today's
+ *  ideas in that read. It was 20, which holdings alone fill with the market closed, so later ideas were never asked. With
+ *  OTHER_PRICED it stays within the broker's recorded-close limit (live_prices_service _RECORDED_MAX_PER_READ). */
+export const OWN_PRICED = 80;
 /** why an other stock further down the card has no move (its hover) */
 export const OTHER_NOT_PRICED = `Prices are read for your own stocks, today’s ideas and the first ${OTHER_PRICED} other stocks.`;
 
@@ -373,7 +377,7 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
 
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
  *  price, capped so one batched read stays small. */
-export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'> & {other?: ReadonlyArray<SymbolRow>}, have: ReadonlyMap<string, number>, cap = 20, otherCap = OTHER_PRICED): string[] {
+export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'> & {other?: ReadonlyArray<SymbolRow>}, have: ReadonlyMap<string, number>, cap = OWN_PRICED, otherCap = OTHER_PRICED): string[] {
   // an index's move comes from the index read the shell already makes, never from a stock price read
   const own = [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
   // T-3881 (17 Nov in session: BANKBARODA, INDUSINDBK, ABB, YESBANK, CUMMINSIND each 'move n/a' under Other stocks
