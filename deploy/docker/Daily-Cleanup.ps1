@@ -171,6 +171,19 @@ if ((Get-Command docker -ErrorAction SilentlyContinue) -and -not $inSession) {
         $removed.Add('test-day sandbox outputs older than the newest 2 removed')
     }
 }
+#    8c. owner 10 Dec 2026 ("automate deleting the safety copy after each close"): the rolling hourly safety copy (volume
+#        marketmind-prod-safety, ~20 GB) only covers the session window. Emptied after the close, and only once today's
+#        after-close copy is on the external drive (copy_status.json written today) so the same data is held elsewhere.
+if ((Get-Command docker -ErrorAction SilentlyContinue) -and -not $inSession) {
+    $copyStatus = 'E:\MarketMind-Backups\copy_status.json'
+    $copiedToday = (Test-Path -LiteralPath $copyStatus) -and ((Get-Item -LiteralPath $copyStatus).LastWriteTime.Date -eq (Get-Date).Date)
+    if (-not $copiedToday) { $removed.Add('safety copy kept: no after-close copy on the external drive today') }
+    elseif ($DryRun) { $removed.Add('safety copy volume emptied (after-close copy is on the external drive)') }
+    else {
+        & docker run --rm --entrypoint sh -v marketmind-prod-safety:/v marketmind/ai:prod -c 'rm -rf /v/* 2>/dev/null; echo done' 2>&1 | Out-Null
+        $removed.Add('safety copy volume emptied (after-close copy is on the external drive)')
+    }
+}
 
 # 7. T-1083: Docker's numbers after the cleanup (read-only), so the 23:30 run records the morning's starting point
 $docker = $null
