@@ -595,8 +595,9 @@ def next_pick_row(symbol: str, live: dict, waits: str) -> dict:
     numbers = _numbers(*((f"{s} {'above' if s == 'CE' else 'below'}", price(t.get("level"))) for s, t in zip(sides, triggers)),
                        ("Grade", row_grade(live.get("grade"))))
     from ideas import desk_view_case
-    # T-3812: the pick's own "Waits for ... to open" word already says when; the status is not said twice in its case
-    said = str(live.get("word") or "").startswith("Waits for")
+    # T-3812: the pick's own "Waits for ... to open" note or word already says when; the status is not said twice in its case
+    # (live 9 Dec 2026: the note carried it, so the case said it twice)
+    said = any(str(live.get(k) or "").startswith("Waits for") for k in ("note", "word"))
     row = {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick",
            "case": desk_view_case.pick_case(symbol, live, plain, [] if said else [plain(waits)])}
