@@ -33,7 +33,7 @@ def _archive(outbox: Path, day: str, *, ticks: int = 5_000_000, receipt: bool = 
     folder = outbox / f"date={day}"
     folder.mkdir(parents=True)
     files = [{"dataset": "ticks", "file": "ticks.parquet", "rows": ticks, "sha256": "x"},
-             {"dataset": "bars_1m", "file": "bars_1m.parquet", "rows": 79_000, "sha256": "y"}]
+             {"dataset": "bars_1m_live", "file": "bars_1m_live.parquet", "rows": 79_000, "sha256": "y"}]
     (folder / "manifest.json").write_text(json.dumps({"files": files}), encoding="utf-8")
     if receipt:
         (folder / "mirrored.json").write_text("{}", encoding="utf-8")

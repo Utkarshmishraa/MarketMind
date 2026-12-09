@@ -37,13 +37,32 @@ def test_sanitize_drops_duplicates_and_off_hours_and_flags_flat_zero_volume_bars
 def test_a_day_is_written_with_checksums_and_an_empty_core_day_is_not_ok(tmp_path):
     bars = pd.DataFrame([{"symbol": "A", "ts": "2026-10-16T09:15:00+0530", "open": 1, "high": 2, "low": 1, "close": 2,
                           "volume": 5, "oi": None, "suspect": False}])
-    manifest = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
+    manifest = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m_live": bars, "ticks": None})
     day = tmp_path / "date=2026-10-16"
-    entry = next(f for f in manifest["files"] if f["dataset"] == "bars_1m")
+    entry = next(f for f in manifest["files"] if f["dataset"] == "bars_1m_live")
     assert entry["rows"] == 1 and hashlib.sha256((day / entry["file"]).read_bytes()).hexdigest() == entry["sha256"]
     assert manifest["core_ok"] is True and json.loads((day / "manifest.json").read_text())["date"] == "2026-10-16"
-    empty = kite_archive.write_day("2026-10-15", tmp_path, data={"bars_1m": None, "ticks": None})
+    empty = kite_archive.write_day("2026-10-15", tmp_path, data={"bars_1m_live": None, "ticks": None})
     assert empty["core_ok"] is False                                                   # never a quiet success
+
+
+def test_the_archive_keeps_only_what_kite_cannot_give_back(tmp_path, monkeypatch):
+    """Owner order 9 Dec 2026: stock, index and future candles are fetched again from Kite, so the archive (and with it
+    the external drive) holds none. Old: collect() also wrote bars_1m / bars_5m / bars_15m / bars_day (and --base the
+    whole candle history)."""
+    day = "2026-12-09"
+    for folder in ("minute_history/minute", "universe/5minute", "universe/15minute", "universe/day", "universe/options_minute"):
+        (tmp_path / folder).mkdir(parents=True)
+        (tmp_path / folder / "A.json").write_text(json.dumps({"symbol": "A", "candles": [[f"{day}T09:15:00+0530", 1, 2, 1, 2, 5]]}))
+    monkeypatch.setattr(kite_archive, "DATA", tmp_path)
+    monkeypatch.setattr(kite_archive, "_chain_archive", lambda d, t: None)
+    monkeypatch.setattr(kite_archive, "_account_rows", lambda d: {})
+    monkeypatch.setattr(kite_archive, "INSIGHT", tmp_path / "none")
+    got = kite_archive.collect(day)
+    assert not {"bars_1m", "bars_5m", "bars_15m", "bars_day"} & set(got)
+    assert got["options_1m"] is not None and len(got["options_1m"]) == 1            # an option contract Kite cannot refetch once expired
+    assert not hasattr(kite_archive, "write_base")
+    assert "bars_1m_live" in kite_archive.CORE and "bars_1m" not in kite_archive.CORE
 
 
 def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
@@ -56,7 +75,7 @@ def test_the_job_reports_its_result_to_the_batch_runner(tmp_path, monkeypatch):
     none = {"status": "OK", "expected": 0, "missing": [], "present_in": {}}   # T-1743: no expiring idea contract
     monkeypatch.setattr(kite_archive, "expiring_idea_contracts", lambda day, db=None: {})
     monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None, expiring_unavailable=None: {
-        "files": [{"dataset": "bars_1m", "rows": 5}], "core_ok": True, "expiring_contracts": none})
+        "files": [{"dataset": "bars_1m_live", "rows": 5}], "core_ok": True, "expiring_contracts": none})
     assert kite_archive.main(["--date", "2026-10-16", "--outbox", str(tmp_path / "box")]) == 0
     assert json.loads(out.read_text())["produced"] == 1
     monkeypatch.setattr(kite_archive, "write_day", lambda day, outbox, expiring=None, expiring_unavailable=None: {
@@ -70,20 +89,20 @@ def test_t3028_a_day_with_an_external_drive_receipt_is_never_rewritten(tmp_path)
     (5 sessions); a catch-up run of the batch for that day must not rewrite it from the now-empty stores."""
     bars = pd.DataFrame([{"symbol": "A", "ts": "2026-10-16T09:15:00+0530", "open": 1, "high": 2, "low": 1, "close": 2,
                           "volume": 5, "oi": None, "suspect": False}])
-    first = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
+    first = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m_live": bars, "ticks": None})
     (tmp_path / "date=2026-10-16" / "mirrored.json").write_text("{}", encoding="utf-8")
-    again = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": None, "ticks": None})
+    again = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m_live": None, "ticks": None})
     assert again == first and again["core_ok"] is True
-    assert (tmp_path / "date=2026-10-16" / "bars_1m.parquet").is_file()
+    assert (tmp_path / "date=2026-10-16" / "bars_1m_live.parquet").is_file()
     # lead review 6 Nov: a fuller write (every dataset at least as many rows) replaces it and drops the receipt, so
     # Mirror-Archive.ps1 makes a new verified copy; a short or seeded day never blocks the prune forever
     more = pd.concat([bars, bars.assign(ts="2026-10-16T09:16:00+0530")], ignore_index=True)
-    fuller = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": more, "ticks": None})
-    assert next(f for f in fuller["files"] if f["dataset"] == "bars_1m")["rows"] == 2
+    fuller = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m_live": more, "ticks": None})
+    assert next(f for f in fuller["files"] if f["dataset"] == "bars_1m_live")["rows"] == 2
     assert not (tmp_path / "date=2026-10-16" / "mirrored.json").exists()
     assert json.loads((tmp_path / "date=2026-10-16" / "manifest.json").read_text())["files"] == fuller["files"]
     (tmp_path / "date=2026-10-16" / "mirrored.json").write_text("{}", encoding="utf-8")
-    shorter = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m": bars, "ticks": None})
+    shorter = kite_archive.write_day("2026-10-16", tmp_path, data={"bars_1m_live": bars, "ticks": None})
     assert shorter == fuller and (tmp_path / "date=2026-10-16" / "mirrored.json").exists()
     assert not list(tmp_path.glob(".tmp-*"))
 

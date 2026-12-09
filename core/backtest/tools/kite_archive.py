@@ -38,7 +38,7 @@ INSIGHT = INSIGHT_STATE_DIR
 CHAIN_ARCHIVE: Path | None = None   # T-3023: market-data's chain archive folder; None = its one place (MM_ARCHIVE_DIR)
 OUTBOX = Path(os.getenv("MM_ARCHIVE_OUTBOX") or "/var/lib/core/archive-outbox")
 SCHEMA = "kite_archive/1"
-CORE = ("bars_1m", "ticks", "raw_ticks")   # a trading day with none of them is a failed day
+CORE = ("bars_1m_live", "ticks", "raw_ticks")   # a trading day with none of them is a failed day (9 Dec 2026: Kite's bars_1m left the archive)
 # Batch 2 review (24 Oct): an expiring idea contract that no dataset holds is lost for good (Kite keeps no expired
 # history), so a re-run cannot recover it. Its own exit code lets the batch runner record the INCIDENT without the
 # pointless retries a transient failure (exit 1) gets: batches.yaml kite_archive config_error_exit_codes: [3].
@@ -106,11 +106,12 @@ def collect(day: str) -> dict:
     import pandas as pd
     frame = lambda rows: pd.DataFrame(rows) if rows else None   # noqa: E731
     bars = lambda folder, intraday=True: sanitize(frame(_candles_of_day(folder, day)), intraday)   # noqa: E731
+    # Owner 9 Dec 2026 ("everything that can be fetched later through the Kite API must not be stored going forward"):
+    # the index, stock and future candles (minute, 5 / 15 minute, day) are fetched again from Kite, so they are not
+    # archived. Kept: what Kite cannot give back (expired option contracts, ticks, quotes, chains, the raw capture).
+    # Kite docs, "Historical candle data", https://kite.trade/docs/connect/v3/historical/ (retrieved 9 Dec 2026): archived
+    # candles for instruments "from minute to daily"; "not possible to retrieve instrument_tokens for expired contracts".
     out: dict = {
-        "bars_1m": bars(DATA / "minute_history" / "minute"),
-        "bars_5m": bars(DATA / "universe" / "5minute"),
-        "bars_15m": bars(DATA / "universe" / "15minute"),
-        "bars_day": bars(DATA / "universe" / "day", False),
         "options_1m": bars(DATA / "universe" / "options_minute"),
         "ticks": _partitions(DATA / "market_minds" / "ticks", day),
         "bars_1m_live": _partitions(DATA / "market_minds" / "bars_1m", day),
@@ -366,69 +367,6 @@ def sanitize(frame, intraday: bool = True):
     return out.sort_values(["symbol", "ts"]).reset_index(drop=True)
 
 
-def _write(frame, path: Path) -> dict:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_parquet(path, compression="zstd", index=False)
-    return {"file": str(path.relative_to(path.parents[1])), "rows": int(len(frame)), "bytes": path.stat().st_size,
-            "suspect_rows": int(frame["suspect"].sum()) if "suspect" in frame else 0, "sha256": _sha256(path)}
-
-
-def write_base(outbox: Path = OUTBOX) -> dict:
-    """The history we already hold, once, sanitized: 5-minute bars by year (the backtest's 10-year Kite download),
-    daily bars, and 1-minute bars by month. Written to <outbox>/base/ with its own manifest."""
-    import gzip as gz
-    import pandas as pd
-    base = outbox / "base"
-    tmp = outbox / ".tmp-base"
-    shutil.rmtree(tmp, ignore_errors=True)
-    files = []
-    years = sorted({p.stem.split(".")[0] for p in (DATA / "backtest" / "5minute").glob("*/*.json.gz")})
-    for year in years:
-        rows = []
-        for path in sorted((DATA / "backtest" / "5minute").glob(f"*/{year}.json.gz")):
-            try:
-                body = json.loads(gz.open(path, "rt", encoding="utf-8").read())
-            except (OSError, ValueError):
-                continue
-            symbol = path.parent.name
-            rows += [{"symbol": symbol, "ts": str(c[0]), "open": c[1], "high": c[2], "low": c[3], "close": c[4],
-                      "volume": c[5] if len(c) > 5 else None, "oi": c[6] if len(c) > 6 else None}
-                     for c in body.get("candles") or []]
-        if rows:
-            files.append({"dataset": "bars_5m", "year": year, **_write(sanitize(pd.DataFrame(rows)), tmp / "bars_5m" / f"year={year}.parquet")})
-    day_rows = []
-    for folder in (DATA / "universe" / "day",):
-        for path in sorted(folder.glob("*.json")):
-            body = json.loads(path.read_text(encoding="utf-8"))
-            day_rows += [{"symbol": body.get("symbol") or path.stem, "ts": str(c[0]), "open": c[1], "high": c[2], "low": c[3],
-                          "close": c[4], "volume": c[5] if len(c) > 5 else None, "oi": c[6] if len(c) > 6 else None}
-                         for c in body.get("candles") or []]
-    if day_rows:
-        files.append({"dataset": "bars_day", **_write(sanitize(pd.DataFrame(day_rows), intraday=False), tmp / "bars_day" / "all.parquet")})
-    by_month: dict[str, list] = {}
-    for path in sorted((DATA / "minute_history" / "minute").glob("*.json")):
-        try:
-            body = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        symbol = body.get("symbol") or path.stem
-        for c in body.get("candles") or []:
-            by_month.setdefault(str(c[0])[:7], []).append({"symbol": symbol, "ts": str(c[0]), "open": c[1], "high": c[2],
-                                                           "low": c[3], "close": c[4], "volume": c[5] if len(c) > 5 else None,
-                                                           "oi": c[6] if len(c) > 6 else None})
-    for month, rows in sorted(by_month.items()):
-        files.append({"dataset": "bars_1m", "month": month, **_write(sanitize(pd.DataFrame(rows)), tmp / "bars_1m" / f"month={month}.parquet")})
-    manifest = {"schema": SCHEMA, "base": True, "generated_at": datetime.now(timezone.utc).isoformat(), "files": files,
-                "basis": "History already downloaded from Kite (backtest 5-minute bars by year, daily bars, 1-minute bars by "
-                         "month); sanitized: duplicates dropped, sorted, outside 09:15-15:30 dropped, flat zero-volume bars "
-                         "flagged suspect; prices unchanged"}
-    tmp.mkdir(parents=True, exist_ok=True)
-    (tmp / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
-    shutil.rmtree(base, ignore_errors=True)
-    tmp.rename(base)
-    return manifest
-
-
 # --- T-3302: the reduced raw day and the D: copy of the original raw files ----------------------------------------------
 def reduced_datasets(market_minds: Path, day: str) -> dict:
     """{archive dataset: [file]} of the live raw day's verified reduced copy (collector.raw_retention), or {}."""
@@ -590,12 +528,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--date", help="one IST session YYYY-MM-DD (default: the latest trading day up to today)")
     parser.add_argument("--since", help="every trading day from this date to today")
     parser.add_argument("--outbox", type=Path, default=OUTBOX)
-    parser.add_argument("--base", action="store_true", help="the history already held, once (sanitized)")
     args = parser.parse_args(argv)
-    if args.base:
-        manifest = write_base(args.outbox)
-        print(f"base: {len(manifest['files'])} files, {sum(f['rows'] for f in manifest['files']):,} rows")
-        return 0
     today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     if args.since:
         days = trading_days(date.fromisoformat(args.since), today)
@@ -632,7 +565,7 @@ def main(argv: list[str] | None = None) -> int:
     reduced_errors = passed["errors"]
     if failed or lost or unavailable or reduced_errors:
         detail = "; ".join(
-            ([f"FAILED: no core market data recorded for {', '.join(failed)} (bars_1m and ticks both empty)"]
+            ([f"FAILED: no core market data recorded for {', '.join(failed)} (live bars, ticks and raw capture all empty)"]
              if failed else [])
             + ([f"FAILED: expiring contracts of open ideas could not be checked (idea database unreadable; the day "
                 f"was archived) - {'; '.join(unavailable)}"] if unavailable else [])
