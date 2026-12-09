@@ -2,6 +2,7 @@
 // the trades service's (core/trades/view_parts.py); a missing one is a dash with its reason behind the ?.
 import {exactMoney, fixed, signedNumber} from '@/lib/ui-core/money.js';
 import {durationText} from '@/lib/ui-core/age.js';
+import {traderName} from '@/lib/indices';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
@@ -51,7 +52,8 @@ export function shortContract(name) {
 /** The contract's short name with a future said in words: "NIFTY JAN FUT" -> "NIFTY Jan future"; an option as
  *  shortContract says it. The one contract wording of Portfolio risk and the Strategies titles. */
 export function contractWords(name) {
-  return shortContract(name).replace(/^(.+?) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
+  const words = shortContract(name).replace(/^(.+?) ([A-Z]{3}) FUT$/, (_, u, mon) => `${u} ${mon[0]}${mon.slice(1).toLowerCase()} future`);
+  return traderName(words);   // T-4261: the index's display name ("Bank NIFTY Jan future") on every page, the chart's too
 }
 
 /** Keep the gains, in a few words: "trail stop to 182.00 (locks +₹4,300.00 before charges)" (the service's stop and
