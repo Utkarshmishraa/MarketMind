@@ -397,7 +397,7 @@ export function systemAiCards(ai: OpsBoardAi | undefined | null, model: ModelChe
       {id: 'activity', title: 'Activity figures not available', w: 2, rows: [{label: 'Activity report', value: 'Not answering', tone: 'act',
         sentence: modelKnown(model) ? 'The activity report did not answer. The model status above comes from its own check.'
           : 'The activity report did not answer, and neither did the model check. Nothing here is guessed.'}]},
-      {id: 'tasks', title: 'What it does', state: 'na', reason: 'the activity report is not available'},
+      {id: 'tasks', title: 'What it does', state: 'na', reason: 'the activity report did not answer'},
     ];
   }
   if (!aiIsOn(ai)) {
