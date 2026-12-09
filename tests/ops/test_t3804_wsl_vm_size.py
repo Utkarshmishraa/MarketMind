@@ -235,7 +235,7 @@ def step(state, now, box, have=(12000.0, 12)):
 def test_the_morning_start_switches_to_the_session_size_before_the_stack_starts(box):
     m = Machine(at(MON, 8, 0), box["cfg"])                          # resting on the night size
     assert start(m, box) == 0
-    order = [m.index(WSL_DOWN), m.index(["docker", "desktop", "stop"]), m.index(["docker", "desktop", "start"]),
+    order = [m.index(WSL_DOWN), m.index(["docker", "desktop", "stop"]), m.index(["START", "explorer.exe"]),
              m.index(DESIRED)]
     assert order == sorted(order) and m.size == (16384, 16), "WSL restarts first, then the stack starts"
     assert m.index(["docker", "ps", "--format"]) < m.index(WSL_DOWN) and m.has(["wsl.exe", "-d"])   # the busy checks first
@@ -546,7 +546,7 @@ def test_the_align_stops_the_stack_sets_the_session_size_and_starts_it_again(box
     m = Machine(at(MON, 7, 45), box["cfg"], app=True, feed=True)    # woken by a release at 04:19: up on the night size
     assert align(m, box) == 0
     down = next(i for i, (_, e) in enumerate(m.events) if "Run-Docker.ps1" in " ".join(e) and "down" in e)
-    order = [down, m.index(WSL_DOWN), m.index(["docker", "desktop", "start"]), m.index(DESIRED)]
+    order = [down, m.index(WSL_DOWN), m.index(["START", "explorer.exe"]), m.index(DESIRED)]
     assert order == sorted(order) and m.size == (16384, 16)
     assert m.app == set(rc.APP_SERVICES) and m.feed == set(rc.FEED), "both projects are up again"
     assert m.last_at() < at(MON, 8, 0) and not (box["state"] / rc.RESTING_FILE).exists()

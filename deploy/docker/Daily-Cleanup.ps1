@@ -158,15 +158,6 @@ if (-not $DryRun) {
     $agentOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh 2>$null
     $removed.Add("agents: $(@($agentOut) | Select-Object -Last 1)")
 }
-# 6. T-1571: finished agent worktrees in .claude\worktrees (merged into develop, clean, idle > 2 h, not locked by a
-#    running agent). Windows git only, never WSL git (COMMANDS.md Known problem 19). Lists what it removes first.
-if (Get-Command git -ErrorAction SilentlyContinue) {
-    . (Join-Path $PSScriptRoot 'AgentWorktrees.ps1')
-    $wtLine = Remove-MmAgentWorktrees -Repo $repo -Base develop -IdleHours 2 -DryRun:$DryRun
-    if ($wtLine -like 'WARN:*') { Write-Output $wtLine }
-    $removed.Add($wtLine)
-}
-
 # 8. owner 10 Dec 2026 ("all these kind of cleanup should be part of the nightly rest every day"): caches and outputs that
 #    rebuild themselves. Each step logs one line; no live store, backup, snapshot or archive file is touched here.
 #    8a. WSL package caches (pip, npm, the GPU shader cache): rebuilt on first use. Kept while a test, study, AI run or
@@ -198,6 +189,15 @@ if ((Get-Command docker -ErrorAction SilentlyContinue) -and -not $inSession) {
         & docker run --rm --network none --user 0 --entrypoint sh -v marketmind-prod-safety:/v marketmind/ai:prod -c 'find /v -mindepth 1 -delete' 2>&1 | Out-Null
         $removed.Add($(if ($LASTEXITCODE -eq 0) { "safety copy volume emptied (today's after-close copy is on the external drive)" } else { "WARN: the safety copy volume was not emptied (exit $LASTEXITCODE)" }))
     }
+}
+
+# 6. T-1571: finished agent worktrees in .claude\worktrees (merged into develop, clean, idle > 2 h, not locked by a
+#    running agent). Windows git only, never WSL git (COMMANDS.md Known problem 19). Lists what it removes first.
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    . (Join-Path $PSScriptRoot 'AgentWorktrees.ps1')
+    $wtLine = Remove-MmAgentWorktrees -Repo $repo -Base develop -IdleHours 2 -DryRun:$DryRun
+    if ($wtLine -like 'WARN:*') { Write-Output $wtLine }
+    $removed.Add($wtLine)
 }
 
 # 7. T-1083: Docker's numbers after the cleanup (read-only), so the 23:30 run records the morning's starting point
