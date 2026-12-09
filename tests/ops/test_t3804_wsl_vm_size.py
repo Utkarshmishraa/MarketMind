@@ -31,7 +31,10 @@ def _load(name: str, path: Path):
 
 rc = _load("rest_cycle_t3804", ROOT / "deploy" / "docker" / "rest_cycle.py")
 wd = _load("watchdog_t3804", ROOT / "deploy" / "docker" / "watchdog.py")
-CONF = rc.POLICY.load_conf()
+LIVE = rc.POLICY.load_conf()
+# the switch's behaviour is tested with two different sizes; the owner's live values are asserted once, below
+CONF = {**LIVE, "WSL_VM_SESSION_MEMORY_MB": "16384", "WSL_VM_SESSION_CPUS": "16",
+        "WSL_VM_NIGHT_MEMORY_MB": "22528", "WSL_VM_NIGHT_CPUS": "20"}
 SCHEDULE = rc.POLICY.session_reader(CONF)
 IST = rc.POLICY.session_module().IST
 THU, FRI, SAT, MON = date(2026, 10, 15), date(2026, 10, 16), date(2026, 10, 17), date(2026, 10, 19)
@@ -53,7 +56,8 @@ def _switch_on(monkeypatch):
 
 
 def test_the_two_sizes_are_the_owners_values_and_the_switch_is_opt_in():
-    assert (SESSION, NIGHT) == ({"memory_mb": 16384, "cpus": 16}, {"memory_mb": 22528, "cpus": 20})   # owner 18 Nov 2026: 16 GB / 16 in session   # owner 17 Nov 22:30: 20 CPUs at night
+    assert rc.vm_sizes(LIVE) == {"session": {"memory_mb": 22528, "cpus": 16},   # owner 9 Dec: 22 GB; 10 Dec: 16 CPUs
+                                 "night": {"memory_mb": 22528, "cpus": 22}}
     assert rc.vm_sizes(CONF) == {"session": SESSION, "night": NIGHT} and "WSL_VM_SWITCH_ENABLED" not in CONF
     assert rc.vm_sizes({**CONF, "WSL_VM_NIGHT_CPUS": "x"}) is None   # a broken value switches nothing
     assert rc.vm_switch_on(ON) and not rc.vm_switch_on({}) and not rc.vm_switch_on({"MM_WSL_VM_SWITCH": "0"})
