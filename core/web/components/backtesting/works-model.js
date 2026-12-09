@@ -3,13 +3,22 @@
 // figure, tier, grade and count is the server's; this file formats them. RESEARCH / PAPER / SIMULATED, not certified: no row is an idea,
 // an alert or an order. Unknown stays a dash, never 0.
 import {fixed, percentOf, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
-import {familyName} from '@/lib/plain-words';
+import {familyName, withoutCodes} from '@/lib/plain-words';
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const count = n => (num(n) === null ? '—' : n.toLocaleString('en-IN'));
 const MARKETS = [[/\bTREND_UP\b/g, 'market trending up'], [/\bTREND_DOWN\b/g, 'market trending down'], [/\bRANGE\b/g, 'sideways market']];
+const results = n => `${count(n)} result${n === 1 ? '' : 's'}`;
+// a family key or a My strategy register name that a server label carries ('TRIAL_NIFTY_ORB60 PE', 'Retune (live My strategy dema-10-20-15-breakdown)')
+const FAMILY_KEY = /\bTRIAL_[A-Z0-9_]+/g;
+const STRATEGY_SLUG = /\((?:live|research-status) My strategy ([a-z0-9-]+)(?:, ([a-z]+))?\)/g;
+const slugWords = (slug, tail) => `(My strategy ${slug.replace(/^owner-/, '').replace(/-/g, ' ')}${tail ? `, ${tail}` : ''})`;
+/** Server words for a screen: ticket ids, family keys, register slugs and search jargon said plainly (one place for the whole Research results card). */
+export const plainServed = text => withoutCodes(String(text ?? '')
+  .replace(FAMILY_KEY, m => familyName(m)).replace(STRATEGY_SLUG, (_, slug, tail) => slugWords(slug, tail))
+  .replace(/\bHolm \/ BH\b/g, 'the multiple-testing checks'));
 /** A line's label in plain words (the library names market types in capitals). */
-export const plainLine = line => MARKETS.reduce((s, [re, w]) => s.replace(re, w), String(line || '')).replace(/\bsignal\b/i, '').replace(/^[\s·]+|[\s·]+$/g, '');
+export const plainLine = line => plainServed(MARKETS.reduce((s, [re, w]) => s.replace(re, w), String(line || ''))).replace(/\bsignal\b/i, '').replace(/^[\s·]+|[\s·]+$/g, '');
 
 export const GRADE_TONE = {PROVEN: 'ok', 'SMALL EDGE': 'watch', 'NO EDGE': 'mute'};
 // the one library word "No edge" split into what it means (the server's `state`, display only: the grade itself is never changed)
@@ -51,8 +60,8 @@ function riskFacts(r) {
 function rowOf(r) {
   const d = r.development || {}, c = r.confirmation || {}, corr = r.correction || {}, later = d.later_window || {};
   const grade = r.grade || null;
-  const name = r.kind === 'LIVE_FAMILY' ? `${familyName(r.family) || r.name} · ${r.side}` : r.name;
-  const confirmN = c.n ? ` (${count(c.n)} results${num(c.mean_net_rupees ?? c.mean_net_pct) === null ? '' : `, ${c.mean_net_rupees != null ? sentenceMoney(c.mean_net_rupees, {sign: true}) : signedNumber(c.mean_net_pct, 2, ' %')} a trade`})` : '';
+  const name = r.kind === 'LIVE_FAMILY' ? `${familyName(r.family) || r.name} · ${r.side}` : plainServed(r.name);
+  const confirmN = c.n ? ` (${results(c.n)}${num(c.mean_net_rupees ?? c.mean_net_pct) === null ? '' : `, ${c.mean_net_rupees != null ? sentenceMoney(c.mean_net_rupees, {sign: true}) : signedNumber(c.mean_net_pct, 2, ' %')} a trade`})` : '';
   return {
     key: r.key, rank: r.rank, name, line: plainLine(r.line), kind: r.kind, tier: r.tier,
     where: [r.universe, r.frame, r.vehicle].filter(Boolean).join(' · '), side: r.side || '',
@@ -64,7 +73,7 @@ function rowOf(r) {
     grade: r.state?.words || (grade ? (GRADE_WORD[grade] || grade) : 'Not graded'), tone: STATE_TONE[r.state?.code] || GRADE_TONE[grade] || 'mute',
     libraryGrade: grade ? (GRADE_WORD[grade] || grade) : 'Not graded',
     gradeWhy: (r.grade_reasons || []).join('; '), trials: num(r.trials) === null ? '' : `${count(r.trials)} tries counted by the repo`,
-    risk: riskFacts(r), search: `${name} ${r.line || ''} ${r.universe || ''}`.toLowerCase(), raw: r,
+    risk: riskFacts(r), search: `${name} ${r.name || ''} ${r.line || ''}${r.universe || ''}`.toLowerCase(), raw: r,
   };
 }
 
@@ -89,9 +98,9 @@ export function worksModel(read) {
   ];
   const used = (w.used || []).map(u => ({key: u.key, name: `${familyName(String(u.key).split('|')[0]) || u.key} · ${String(u.key).split('|')[1]}`, verdict: u.verdict,
     detail: `${count(u.n)} trades, ${num(u.mean_net_rupees) === null ? '—' : `${sentenceMoney(u.mean_net_rupees, {sign: true})} a trade`}${num(u.mean_r) === null ? '' : `, ${signedNumber(u.mean_r, 2)} R`}; `
-      + `${CONFIRM_WORDS[u.confirmation] || ''}${u.confirmation_n ? ` (${count(u.confirmation_n)} results)` : ''}`,
+      + `${CONFIRM_WORDS[u.confirmation] || ''}${u.confirmation_n ? ` (${results(u.confirmation_n)})` : ''}`,
     tone: num(u.mean_net_rupees) === null ? 'none' : u.mean_net_rupees > 0 ? 'gain' : 'loss', grade: u.state?.words || (u.grade ? (GRADE_WORD[u.grade] || u.grade) : 'Not graded')}));
-  return {state: 'ok', label: w.label, headline: lines[0], lines, used, groups, other, counts: c, basis: w.risk_basis, note: w.note, built: w.built_at, sources: w.sources || {},
+  return {state: 'ok', label: w.label, headline: lines[0], lines, used, groups, other, counts: c, basis: plainServed(w.risk_basis), note: plainServed(w.note), built: w.built_at, sources: w.sources || {},
     edge: edgeModel(w.edge_search)};
 }
 
@@ -109,7 +118,7 @@ export function edgeModel(es) {
   if (!es || !Array.isArray(es.groups)) return null;
   const c = es.counts || {};
   const groups = es.groups.map(g => ({code: g.code, title: g.title, count: g.count, items: (g.items || []).map(i => ({key: i.key, name: plainLine(i.name || i.key),
-    conclusion: i.conclusion, why: i.why, real: realLine(i.real)}))}));
+    conclusion: plainServed(i.conclusion), why: plainServed(i.why), real: realLine(i.real)}))}));
   const lists = [['notdone', 'Not done yet', es.not_done], ['forward', 'To forward paper trade from Monday', es.forward], ['weakest', 'The weakest assumptions', es.weakest],
     ['owner', 'What you decide', es.owner_decides], ['collector', 'What the collector should start recording', es.collector]]
     .filter(([, , rows]) => Array.isArray(rows) && rows.length).map(([code, title, rows]) => ({code, title, rows}));
