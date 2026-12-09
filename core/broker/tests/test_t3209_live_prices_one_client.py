@@ -30,7 +30,7 @@ def test_recorded_closes_use_one_shared_client_never_a_new_one_per_symbol(monkey
         made.append(name)
         return SimpleNamespace(get=get)
     monkeypatch.setattr(http_clients, "shared", shared)
-    symbols = [f"S{i}" for i in range(10)]
+    symbols = [f"S{i}" for i in range(60)]   # T-4287: every stock of one page's read is looked up (old limit: 25)
     quotes, errors = lp._recorded_quotes({s: [f"NSE:{s}"] for s in symbols}, {}, FINAL)
     assert errors == [] and sorted(asked) == sorted(symbols)
     assert set(made) == {"market-data-recorded"}           # the one shared client, asked for by name
