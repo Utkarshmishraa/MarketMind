@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import median
 
 from quote_tape import first_side_quote
-from ideas import clock, paper_capital
+from ideas import clock, paper_capital, reward_risk
 from ideas.paper_ledger import LIVE, PaperLedger, net_of
 from ideas.storage import Repository
 from shared.contracts.numeric import to_float
@@ -103,7 +103,7 @@ def entry_decision(row, tape, fired_at, delay, max_drift_pct=MAX_ENTRY_DRIFT_PCT
         return {"status": "STALE_QUOTE", "gap_s": gap}
     for status, failed in (("TARGET_REACHED", ask >= target), ("INVALIDATED", ask <= stop),
                            ("ENTRY_CHASED", ask > planned * (1 + max_drift_pct / 100)),
-                           ("RR_DESTROYED", min_rr is not None and (target - ask) / (ask - stop) < min_rr)):
+                           ("RR_DESTROYED", min_rr is not None and (reward_risk.value(ask, stop, [target], "t1") or 0) < min_rr)):
         if failed:
             return {"status": status, "ask": ask}
     return {"status": "FILLED", "ask": ask, "at": quoted}

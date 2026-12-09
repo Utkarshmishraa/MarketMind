@@ -101,7 +101,7 @@ function Detail({view, comparison}) {
       face={['name', 'risk', 'needs', 'passes']} />
     <p className={own.line}>{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
     <p className={own.line}>1 lot each = one lot of every idea, whatever it risks, when the cash is there.</p>
-    <p className={own.line}>Still-open ideas are skipped. Drawdown uses booked exits and excludes moves while positions are open.</p>
+    <p className={own.line}>Still-open ideas are skipped. Drawdown counts booked exits only, not moves while open.</p>
     {/* T-4313 item 5 (live 20 Nov: the result got worse with more capital, 4 lakh beat 5 lakh on 1 lot each): what the table says */}
     <p className={own.line} data-testid="paper-capital-reading">{CAPITAL_READING}</p>
     <p className={own.line}>{view.note}</p>
