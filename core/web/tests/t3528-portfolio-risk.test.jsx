@@ -40,7 +40,7 @@ describe('Trades > Today: Portfolio risk', () => {
     // T-3811: an underlying with no figure is one line with its reason, never a row of three 'unknown' cells
     expect(words).not.toMatch(/BANKNIFTY unknown unknown unknown/);
     expect(words).toMatch(/NIFTY −₹8,509 −₹1,20\d \+₹310/);
-    expect(words).toMatch(/BANKNIFTY not modelled: BANKNIFTY 25 Nov 56000 Call: no price of the underlying is held .*Kite logged in/);
+    expect(words).toMatch(/BANKNIFTY not modelled: Bank NIFTY 25 Nov 56000 Call: no price of the underlying is held .*Kite logged in/);
     expect(words).toMatch(/Margin now unknown/);
     expect(words).toMatch(/Margin now unknown: Kite is not logged in/);
     expect(words).not.toMatch(/BANKNIFTY ₹0/);

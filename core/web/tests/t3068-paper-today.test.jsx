@@ -225,7 +225,7 @@ describe('the card', () => {
   it('T-4313: the best and worst tiles name the contract in words, not by its code', () => {
     const rows = [{net: 15358, rupees: '+₹15,358', name: 'BANKNIFTY DEC 62400 CE'}, {net: -900, rupees: '−₹900', name: 'NIFTY 24th w NOV 25000 PE'}];
     const tiles = resultTiles(body([], {closed: {count: 2, priced: 2, net_rupees: 14458}}), rows);
-    expect(tiles.find(t => t.key === 'best').foot).toBe('BANKNIFTY Dec 62400 Call');
+    expect(tiles.find(t => t.key === 'best').foot).toBe('Bank NIFTY Dec 62400 Call');
     expect(tiles.find(t => t.key === 'worst').foot).toBe('NIFTY 24 Nov 25000 Put');
   });
 
