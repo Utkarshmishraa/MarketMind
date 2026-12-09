@@ -372,9 +372,6 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
     assert first == _baseline(fresh("d"), _all_on(), _five(step))               # new scenarios never touch it
     # the frozen decisions: uptrend -> alert on the first OTM strike at the ask; owner 16 Nov 2026: a downtrend has
     # its rule (D) too, so it alerts the same way (was vetoed)
-    if step < 0:   # owner 9 Dec 2026: sideways and downtrend are off (ideas.yaml by_regime): refused with the reason
-        assert first[0][4] == "REFUSED" and first[0][9] == "regime" and first[0][10] == "Not alerted: " + qualify.OFF_WORDS["downtrend"]
-        return
     assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.25,
                       first[0][7], first[0][8], None, "Alert sent")]
     assert first[0][7] < 25.25 and first[0][8][0] > 25.25   # the ask + one tick of slippage
@@ -383,15 +380,15 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
 def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_its_audit(store, judged):
     from ideas.ideas.option_lane.scenarios import registry
     p = load_params()
-    assert qualify.settings(p)["version"] == "dc3abee58990"   # owner 16 Nov 2026: the router with its downtrend rule
+    assert qualify.settings(p)["version"] == "6246531dfffb"   # owner 16 Nov 2026: the router with its downtrend rule
     book = registry.load(p)
-    assert book.baseline == {"strategy_id": "OL-BASELINE-REGIME-ROUTER", "config_hash": "dc3abee58990",
-                             "live_hash": "dc3abee58990", "matches": True,
+    assert book.baseline == {"strategy_id": "OL-BASELINE-REGIME-ROUTER", "config_hash": "6246531dfffb",
+                             "live_hash": "6246531dfffb", "matches": True,
                              "mapping": {"uptrend": "B1", "sideways": "R", "downtrend": "D"}}
     _baseline(store, baseline_only(p), _five(4.0))
     (row,) = _log(store)
     audit = row["facts"]["audit"]
-    assert audit["strategy_id"] == "OL-BASELINE-REGIME-ROUTER" and audit["config_hash"] == "dc3abee58990"
+    assert audit["strategy_id"] == "OL-BASELINE-REGIME-ROUTER" and audit["config_hash"] == "6246531dfffb"
     assert audit["scenario"]["id"] == "B1" and audit["maturity"] == "approved" and audit["scenario"]["label"] == ""
     assert audit["regime"]["state"] == "uptrend" and audit["regime"]["rule"].startswith("uptrend: 3 of")
     assert audit["contract"]["chosen"]["tradingsymbol"] == "RELIANCE26NOV1520CE"

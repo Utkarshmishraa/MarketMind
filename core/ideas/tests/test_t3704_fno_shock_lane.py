@@ -24,7 +24,6 @@ from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.store import IdeaStore
 from shared.contracts.bar import Bar
 from shared.contracts.engine_bars import Bucket
-from ideas.tests.test_t3291_regime_router import all_regimes_on
 from shared.contracts.ideas_params import load_params
 from shared.contracts.option_contract import Contract
 from ideas.tests.lane_baseline import baseline_only
@@ -260,7 +259,7 @@ def _deps(store, at, seen, pending) -> LaneDeps:
 
     async def signals(_at):
         return []
-    return LaneDeps(params=_early_close(baseline_only(all_regimes_on())), tokens={"PAGEIND": 11}, contracts={"PAGEIND": CHAIN}, index_tokens={},
+    return LaneDeps(params=_early_close(baseline_only(load_params())), tokens={"PAGEIND": 11}, contracts={"PAGEIND": CHAIN}, index_tokens={},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: None, prev_levels=lambda day, roots: {},
                     signals=signals, clock=lambda: clock, monotonic=lambda: next(ticks) * 0.01,
                     recorder=record.StoreRecorder(store), pending=pending, mine=my_strategies.Settings(),

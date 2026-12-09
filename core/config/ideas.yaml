@@ -389,13 +389,9 @@ option_lane:
       # owner 16 Nov 2026 ("No such restriction from now on for settings"): sideways uses the rule the other regimes use
       # (3 of the same 4, ADX 20; was 4 of 5 with Fisher) and a downtrend has its rule (was off: every put refused);
       # the mirror of the uptrend rule, judged on the trigger's own side (PE: -DI over +DI). UNCALIBRATED.
-      # Owner 9 Dec 2026 ("too many ideas, most hit the stop; fewer, better"): sideways and downtrend are OFF again. MEASURED, the paper
-      # ledger's 631 closed lane alerts over 20 sessions (9 Nov - 9 Dec 2026; 331 of them carry NIFTY's regime): uptrend 157 alerts,
-      # 43.3 % reached T1, 22.4 % T2, +0.148 R and profit factor 1.41 after costs; sideways 89 alerts, 28.1 % T1, 13.9 % T2, -0.261 R,
-      # PF 0.53; downtrend 83 alerts, 16.9 % T1, 6.3 % T2, -0.383 R, PF 0.20. Every cut (side, agree count, score, hour) of
-      # sideways and downtrend is negative. In-sample, one month: re-measure before widening. The rows stay in the paper ledger.
-      sideways: off
-      downtrend: off
+      sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
+      downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
+      # Owner 9 Dec 2026: no alert is blocked for backtest reasons; the live edge gate (family_standing.yaml live_edge) stops weak families instead.
   # MM-MVP-018 (owner 11 Nov 2026): an alert is priced as it could be executed: entry at the live ask plus slippage,
   # an exit at the bid minus slippage; the round trip's estimated cost per lot is shown (ideas/ideas/option_lane/
   # execution.py). UNCALIBRATED: no slippage has been measured yet; committee review 17 Nov 2026 (L27): unmeasured is not
@@ -439,7 +435,7 @@ option_lane:
     strategy_id: OPTION_LANE
     baseline:
       strategy_id: OL-BASELINE-REGIME-ROUTER
-      config_hash: dc3abee58990       # owner 16 Nov 2026: the router with the downtrend rule (was 225165d800cb)
+      config_hash: 6246531dfffb       # owner 16 Nov 2026: the router with the downtrend rule (was 225165d800cb)
       mapping: {uptrend: B1, sideways: R, downtrend: D}   # owner 16 Nov 2026: D, the downtrend rule (was veto)
     regime_states: {lookback_bars: 6, max_changes: 2}   # 5-minute closes looked back for a regime change
     common:

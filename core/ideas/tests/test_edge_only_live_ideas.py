@@ -105,7 +105,7 @@ def test_the_shipped_lane_settings_are_tightened():
     params = load_params()
     lane = params["option_lane"]
     s = qualify.settings(params)
-    assert s["by_regime"]["sideways"] is None and s["by_regime"]["downtrend"] is None and s["by_regime"]["uptrend"] is not None
+    assert all(s["by_regime"][r] is not None for r in ("uptrend", "sideways", "downtrend"))   # owner 9 Dec 2026: no alert is blocked for backtest reasons; the edge gate decides
     assert s["max_alerts_per_session"] == 10
     assert lane["min_minutes_left"] == 120
     assert "sideways" in qualify.OFF_WORDS

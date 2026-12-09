@@ -10258,15 +10258,15 @@ settings:
       regime_bars: 260
       by_regime:
         uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
-        sideways: off
-        downtrend: off
+        sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
+        downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
     execution: {slippage_ticks: 1}
     quality: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
     max_open_alerts: 3
     exit_plan: close
     scenarios:
       strategy_id: OPTION_LANE
-      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: dc3abee58990,
+      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 6246531dfffb,
                  mapping: {uptrend: B1, sideways: R, downtrend: D}}
       regime_states: {lookback_bars: 6, max_changes: 2}
       common:
@@ -10457,8 +10457,8 @@ settings:
     path: option_lane.qualification.by_regime
   default:
     uptrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
-    sideways: off
-    downtrend: off
+    sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
+    downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
   label: Options alert lane rule by NIFTY regime
   meaning: 'T-3291 regime router (owner 10 Nov 2026: the system knows when to trade, which rule to use, and when to stay out). At each trigger close NIFTY''s regime is classified by the backtest''s live classifier (classify_regime on exactly the last qualification.regime_bars, 260, CLOSED NIFTY 5-minute bars, asked for by count over up to 30 sessions; the replay reads the same bars through the same preparation, backtest.core.regime_report.prepare and classifier_window; fewer bars = unknown, logged Not alerted: fewer than 260 closed NIFTY 5-minute bars). Uptrend: 3 of ADX, breakout, average, NIFTY agree, ADX at least 20 with the DI lead above 10. Owner 16 Nov 2026 ("No such restriction from now on for settings"): sideways uses the same 3 of those 4, ADX at least 20 (was 4 of 5 with Fisher); downtrend has its rule, the uptrend rule judged on the trigger''s own side (PE: -DI leads +DI by more than 10; was off, every put refused). An unknown regime (no closed bars) fails closed the same way. Each regime block changes only components, required, min_agree, adx_min and min_di_gap of the qualification block. Removing by_regime runs the single rule above. Alerts on the owner''s own positions are not part of this lane.'
   unit: block
@@ -10605,7 +10605,7 @@ settings:
     file: core/config/ideas.yaml
     path: option_lane.scenarios
   label: Options alert lane scenario registry
-  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash dc3abee58990 since owner 16 Nov 2026; was 225165d800cb): B1 = its uptrend rule, R = its sideways rule, D = its downtrend rule (owner 16 Nov 2026, experimental; was vetoed); switching B1, R or D off refuses that regime''s lane alerts. Owner 16 Nov 2026: the put scenarios S1, S2A and S3 are on (EXPERIMENTAL) and every scenario''s instruments are every index root of option_lane.index_roots. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (max_alerts_per_session: the alerts a session on each underlying and side, T-3693; the alerts of one root never use those of another) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
+  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash 6246531dfffb since owner 16 Nov 2026; was 225165d800cb): B1 = its uptrend rule, R = its sideways rule, D = its downtrend rule (owner 16 Nov 2026, experimental; was vetoed); switching B1, R or D off refuses that regime''s lane alerts. Owner 16 Nov 2026: the put scenarios S1, S2A and S3 are on (EXPERIMENTAL) and every scenario''s instruments are every index root of option_lane.index_roots. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (max_alerts_per_session: the alerts a session on each underlying and side, T-3693; the alerts of one root never use those of another) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
   unit: block
   range: 'per entry: enabled true/false; maturity experimental / shadow-validated / approved; version 1+; timeframe 1-60 min; thresholds as checked in ideas/ideas/option_lane/scenarios/registry.py (an invalid entry makes only that scenario unavailable, refused with the reason)'
   risk_class: TRADING_RULE

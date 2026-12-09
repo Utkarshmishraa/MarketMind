@@ -39,25 +39,13 @@ CHAIN = {ROOT: [Contract(f"{ROOT}26NOV{k}CE", 700 + i, ROOT, EXPIRY, float(k), "
                 for i, k in enumerate(range(1460, 1560, 20))]}
 
 
-OLD_RULES = {"sideways": {"components": ["adx", "breakout", "ema", "market"], "min_agree": 3, "adx_min": 20, "min_di_gap": 0},
-             "downtrend": {"components": ["adx", "breakout", "ema", "market"], "min_agree": 3, "adx_min": 20, "min_di_gap": 10}}
-
-
-def all_regimes_on(p: dict | None = None) -> dict:
-    """The shipped params with sideways and downtrend given the rules of 16 Nov 2026 again: the shipped file has them OFF since
-    9 Dec 2026 (ideas.yaml by_regime), these tests exercise the router's rules, not the shipped choice."""
-    p = p or load_params()
-    q = p["option_lane"]["qualification"]
-    return {**p, "option_lane": {**p["option_lane"], "qualification": {**q, "by_regime": {**q["by_regime"], **OLD_RULES}}}}
-
-
 def _cfg() -> dict:
-    return qualify.settings(all_regimes_on())
+    return qualify.settings(load_params())
 
 
 def _downtrend_off() -> dict:
     """The shipped params with the router's downtrend set off (the switch still exists; owner 16 Nov 2026 set it on)."""
-    p = all_regimes_on()
+    p = load_params()
     q = p["option_lane"]["qualification"]
     return {**p, "option_lane": {**p["option_lane"],
                                  "qualification": {**q, "by_regime": {**q["by_regime"], "downtrend": "off"}}}}
@@ -171,7 +159,7 @@ def _run(store, five: list[Bar], judged: list, minute: int = 10, params: dict | 
 
     async def signals(_at):
         return []
-    deps = LaneDeps(params=baseline_only(params or all_regimes_on()), tokens={ROOT: TOKEN}, contracts=CHAIN, index_tokens={"NIFTY": NIFTY},
+    deps = LaneDeps(params=baseline_only(params or load_params()), tokens={ROOT: TOKEN}, contracts=CHAIN, index_tokens={"NIFTY": NIFTY},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: _body(), prev_levels=lambda d, r: {},
                     signals=signals, clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,
                     recorder=record.StoreRecorder(store), mine=my_strategies.Settings())
