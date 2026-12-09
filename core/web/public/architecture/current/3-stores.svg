@@ -52,7 +52,7 @@
 <text class="mm-t mm-small" x="18" y="492" text-anchor="start" font-size="12" fill="currentColor">Live 1-minute bars</text>
 <text class="mm-t mm-small mm-muted" x="582" y="492" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="509" text-anchor="start" font-size="12" fill="currentColor">Tick spool</text>
-<text class="mm-t mm-small mm-muted" x="582" y="509" text-anchor="end" font-size="12" fill="currentColor">3 days (signal_engine.yaml)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="509" text-anchor="end" font-size="12" fill="currentColor">1 days (signal_engine.yaml)</text>
 <text class="mm-t mm-small" x="18" y="526" text-anchor="start" font-size="12" fill="currentColor">Live signals</text>
 <text class="mm-t mm-small mm-muted" x="582" y="526" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="543" text-anchor="start" font-size="12" fill="currentColor">Minute history</text>

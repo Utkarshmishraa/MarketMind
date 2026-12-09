@@ -18,6 +18,7 @@ from backtest.tests.test_t3112_run_retention import mirror
 NOW = datetime(2026, 11, 17, 18, 0, tzinfo=timezone.utc)
 ON = {"gate_versions": {"enabled": True, "keep_newest": 2},
       "migration_backups": {"enabled": True, "keep_newest": 2, "keep_days": 14},
+      "one_off_folders": {"enabled": False, "folders": []},
       "compaction": {"min_free_mb": 200, "min_free_ratio": 0.2}}
 
 
@@ -106,15 +107,51 @@ def test_migration_copies_keep_the_newest_and_the_young_and_leave_behind_the_cop
     assert [p.exists() for p in copies] == [False, False, True, True] and all(p.exists() for p in young)
 
 
-def test_the_committed_rules_are_off_until_the_owner_says_yes_and_touch_nothing(tmp_path):
+def test_the_committed_rules_gate_versions_wait_for_the_owner_the_unused_copies_and_folders_are_on(tmp_path):
+    """Owner order 9 Dec 2026 ("clean up and remove what is not used or required"): the upgrade copies and the unread
+    replay-check folder are removed by the committed settings; the gate versions stay off until the owner says yes.
+    Old: migration_backups was off and replay-check had no rule at all."""
     settings = sr.load_settings()
-    assert settings["gate_versions"]["enabled"] is False and settings["migration_backups"]["enabled"] is False
+    assert settings["gate_versions"]["enabled"] is False
+    assert settings["migration_backups"]["enabled"] is True
+    assert settings["one_off_folders"] == {"enabled": True, "folders": ["replay-check"]}
     store = _gate(tmp_path)
     outbox = tmp_path / "outbox"
     outbox.mkdir()
     out = sr.night(NOW, outbox=outbox, store_path=store.path, current="v6", roots=[tmp_path])
-    assert out["gate_versions"] == [] and out["migration_backups"] == [] and len(out["notes"]) == 2
+    assert out["gate_versions"] == [] and out["migration_backups"] == [] and len(out["notes"]) == 1
     assert list(outbox.iterdir()) == [] and _versions(store) == ["v1", "v2", "v3", "v4", "v5", "v6"]
+
+
+def test_an_unread_one_off_folder_is_packed_whole_and_removed_only_behind_the_external_copy(tmp_path):
+    root = tmp_path / "jobs-state"
+    folder = root / "replay-check"
+    (folder / "2026-11-05").mkdir(parents=True)
+    (folder / "2026-11-05" / "events.jsonl").write_bytes(b"e" * 200)
+    (folder / "report.json").write_bytes(b"r" * 100)
+    (root / "orchestrator-paper-ledger.sqlite3").write_bytes(b"ledger")             # a neighbour is never touched
+    outbox = tmp_path / "outbox"
+    outbox.mkdir()
+    settings = {**ON, "gate_versions": {"enabled": False, "keep_newest": 2}, "one_off_folders": {"enabled": True, "folders": ["replay-check"]}}
+    first = sr.night(NOW, outbox=outbox, settings=settings, roots=[root])
+    assert [r["action"] for r in first["one_off_folders"]] == ["packed"] and folder.is_dir()
+    assert sorted(p.name for p in (outbox / "one-off=replay-check" / "files").iterdir()) == ["2026-11-05", "report.json.gz"]
+    assert [r["action"] for r in sr.night(NOW, outbox=outbox, settings=settings, roots=[root])["one_off_folders"]] == ["waiting"]
+    mirror(outbox / "one-off=replay-check")
+    third = sr.night(NOW, outbox=outbox, settings=settings, roots=[root])
+    assert [(r["action"], r["files"]) for r in third["one_off_folders"]] == [("removed", 2)]
+    assert not folder.exists() and (root / "orchestrator-paper-ledger.sqlite3").is_file()
+
+
+@pytest.mark.parametrize("bad", [{"enabled": "yes"}, {"folders": ["../jobs-state"]}, {"folders": ["a/b"]}])
+def test_a_bad_one_off_setting_stops_the_rule(tmp_path, bad):
+    import yaml
+    data = sr.load_settings()
+    data["one_off_folders"] = {**data["one_off_folders"], **bad}
+    path = tmp_path / "s.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError):
+        sr.load_settings(path)
 
 
 def test_run_retention_runs_the_store_rules_in_the_same_night(tmp_path, monkeypatch):

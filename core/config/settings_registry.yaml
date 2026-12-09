@@ -14082,7 +14082,7 @@ settings:
     file: core/config/storage_retention.yaml
     path: migration_backups
   default:
-    enabled: false
+    enabled: true
     keep_newest: 2
     keep_days: 14
   label: Copies made before database upgrades (retention)
@@ -14095,7 +14095,27 @@ settings:
   enforcement_evidence: core/backtest/sandbox/store_retention.py backup_candidates, backups_night; core/backtest/tests/test_db_audit_store_retention.py
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner review: 2 copies and 14 days, and switching it on. Also needs Mirror-Archive.ps1 to copy migration-backup=* packages (lead).'
+  note: 'Switched on by the owner''s storage order of 9 Dec 2026; owner review of 2 copies and 14 days still open.'
+- id: storage.one_off_folders
+  group: data
+  source:
+    kind: yaml
+    file: core/config/storage_retention.yaml
+    path: one_off_folders
+  default:
+    enabled: true
+    folders: [replay-check]
+  label: One-off folders nothing reads (retention)
+  meaning: 'Owner order 9 Dec 2026 (clean up what is not used): a named folder of the jobs-state volume that nothing reads (replay-check, 3.5 GB, the 8 Nov investigation) is packed whole for the external drive and removed only behind its verified copy.'
+  unit: block (switch, folder names)
+  range: 'plain folder names'
+  risk_class: OPERATIONS
+  status: OWNER_CHOICE
+  choice: 'Owner order 9 Dec 2026: only data that cannot be fetched again is kept long term; nothing reads this folder.'
+  enforcement: ENFORCED
+  enforcement_evidence: core/backtest/sandbox/store_retention.py one_off_night; core/backtest/tests/test_db_audit_store_retention.py
+  decided_by: USER
+  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
 - id: storage.compaction
   group: data
   source:
