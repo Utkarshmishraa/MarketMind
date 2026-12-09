@@ -15,9 +15,9 @@ try {
     $last = Join-Path $work 'last.txt'
     $compact = Join-Path $PSScriptRoot '..\Compact-Disks.ps1'
     $now = '2026-11-14T10:00:00+05:30'
-    function Run { $script:out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -IfDue -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName "Global\MarketMind-RunDocker-due-$PID" *>&1); $script:code = $LASTEXITCODE }   # T-3788: never the machine's own lock (the 04:30 snapshot holds it)
-    Set-Content -LiteralPath $last -Encoding ascii -Value '2026-11-12T04:00:00.0000000Z'
-    Run; Check ($code -eq 0 -and -not "$out") 'a compact two days ago: not due, nothing said, nothing done'
+    function Run { $script:out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -IfDue -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -SnapshotLockName "Global\MarketMind-NightlySnapshot-due-$PID" -RunDockerLockName "Global\MarketMind-RunDocker-due-$PID" *>&1); $script:code = $LASTEXITCODE }   # T-3788: never the machine's own lock (the 04:30 snapshot holds it)
+    Set-Content -LiteralPath $last -Encoding ascii -Value '2026-11-13T16:00:00.0000000Z'
+    Run; Check ($code -eq 0 -and -not "$out") 'a compact 12 hours ago: not due (daily since 10 Dec 2026), nothing said, nothing done'
     Set-Content -LiteralPath $last -Encoding ascii -Value '2026-11-01T04:00:00.0000000Z'
     Run; Check ($code -eq 2 -and "$out" -match 'container') 'a compact 13 days ago: due, goes on to its checks (the stub docker reports a container)'
     Remove-Item -LiteralPath $last
@@ -35,16 +35,49 @@ try {
     $rdName = "Global\MarketMind-RunDocker-due-$PID"
     $held = New-Object System.Threading.Mutex($true, $rdName)
     try {
-        $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
+        $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -SnapshotLockName "Global\MarketMind-NightlySnapshot-due-$PID" -RunDockerLockName $rdName *>&1)
         Check ($LASTEXITCODE -eq 2 -and "$out" -match 'Run-Docker lock') "a running deploy or snapshot refuses the compact ($out)"
     } finally { $held.ReleaseMutex(); $held.Dispose() }
-    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T06:30:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T06:30:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -SnapshotLockName "Global\MarketMind-NightlySnapshot-due-$PID" -RunDockerLockName $rdName *>&1)
     Check ($LASTEXITCODE -eq 2 -and "$out" -match "trading morning's start" -and "$out" -match 'Would (compact|skip)') "a trading morning at 06:30 refuses, and the dry run still names the disk plan ($out)"
-    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T01:00:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1)
+    $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now '2026-11-17T01:00:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -SnapshotLockName "Global\MarketMind-NightlySnapshot-due-$PID" -RunDockerLockName $rdName *>&1)
     Check ("$out" -notmatch "trading morning's start|Run-Docker lock") "a trading night at 01:00 is not held by the morning rule ($out)"
+    # 10 Dec 2026: never across the nightly snapshot's own later steps, and the locks are held, not only asked
+    $snapName = "Global\MarketMind-NightlySnapshot-due-$PID"
+    $held = New-Object System.Threading.Mutex($true, $snapName)
+    try {
+        $out = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $now -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -SnapshotLockName "Global\MarketMind-NightlySnapshot-due-$PID" -RunDockerLockName $rdName *>&1)
+        Check ($LASTEXITCODE -eq 2 -and "$out" -match 'nightly snapshot is still running') "a running nightly snapshot refuses the compact ($out)"
+        . (Join-Path $PSScriptRoot '..\RunDockerLock.ps1')
+        Check (-not (Test-MmMutexHeld "Global\MarketMind-nobody-$PID")) 'a lock nobody made is not held'
+    } finally { $held.ReleaseMutex(); $held.Dispose() }
+    $text = Get-Content -LiteralPath $compact -Raw
+    Check ($text.IndexOf("Enter-RunDockerLock -Action 'compact-disks'") -gt 0 -and $text.IndexOf("Enter-RunDockerLock -Action 'compact-disks'") -lt $text.IndexOf('& wsl.exe --shutdown')) 'the Run-Docker lock is taken before WSL is shut down'
+    Check ($text -notmatch '(?m)^\s*& docker desktop start' -and $text -match "'rest_cycle\.py'\) engine") 'Docker comes back through the shell start rule, never as a child of this script'
+
+    # 10 Dec 2026: the daily cleanup empties the safety copy only behind TODAY's verified after-close copy on the drive
+    # (its own function, parsed; the cleanup itself is never run here)
+    $cleanup = Join-Path $PSScriptRoot '..\Daily-Cleanup.ps1'
+    $cast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $cleanup).Path, [ref]$null, [ref]$null)
+    $covered = @($cast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-MmSafetyCopyCovered' }, $true))
+    Check ($covered.Count -eq 1) 'Daily-Cleanup.ps1 has its safety copy rule (Test-MmSafetyCopyCovered)'
+    if ($covered.Count -eq 1) {
+        . ([scriptblock]::Create($covered[0].Extent.Text))
+        $drive = Join-Path $work 'drive'
+        $null = New-Item -ItemType Directory -Path (Join-Path $drive 'PC-volume-backup-2026-12-10.partial'), (Join-Path $drive 'PC-volume-backup-2026-12-09')
+        Set-Content -LiteralPath (Join-Path $drive 'copy_status.json') -Value '{"state": "NO_SPACE"}'
+        Set-Content -LiteralPath (Join-Path $drive 'PC-volume-backup-2026-12-10.partial\COPIED_FROM') -Value 'x'
+        Set-Content -LiteralPath (Join-Path $drive 'PC-volume-backup-2026-12-09\COPIED_FROM') -Value 'x'
+        Check (-not (Test-MmSafetyCopyCovered $drive '2026-12-10' 'PC')) 'a status file written today, yesterday''s copy and a partial copy keep the safety copy'
+        $null = New-Item -ItemType Directory -Path (Join-Path $drive 'PC-volume-backup-2026-12-10')
+        Check (-not (Test-MmSafetyCopyCovered $drive '2026-12-10' 'PC')) 'a folder without COPIED_FROM keeps it'
+        Set-Content -LiteralPath (Join-Path $drive 'PC-volume-backup-2026-12-10\COPIED_FROM') -Value 'x'
+        Check (Test-MmSafetyCopyCovered $drive '2026-12-10' 'PC') 'today''s verified copy lets it be emptied'
+    }
+
     # T-3788 (d) (review 17 Nov 2026: a compact started 02:25 could still run at the 04:30 snapshot with a fixed 120 min
     # gap): the gap is COMPACT_SNAPSHOT_GAP_MINUTES (ops.conf), raised by the longest measured run
-    function Dry([string]$at) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $at -NextSnapshotAt '2026-11-15T04:30:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -RunDockerLockName $rdName *>&1) }
+    function Dry([string]$at) { @(& powershell -NoProfile -ExecutionPolicy Bypass -File $compact -DryRun -LastFile $last -Now $at -NextSnapshotAt '2026-11-15T04:30:00+05:30' -ExternalLockName "Global\MarketMind-ExternalCopy-due-$PID" -SnapshotLockName "Global\MarketMind-NightlySnapshot-due-$PID" -RunDockerLockName $rdName *>&1) }
     $out = Dry '2026-11-15T02:25:00+05:30'
     Check ("$out" -match 'nightly snapshot starts at 04:30, within 180 min \(COMPACT_SNAPSHOT_GAP_MINUTES\)') "the committed gap refuses a 02:25 compact before the 04:30 snapshot (old code: 120 min let it start) ($out)"
     $out = Dry '2026-11-15T00:30:00+05:30'

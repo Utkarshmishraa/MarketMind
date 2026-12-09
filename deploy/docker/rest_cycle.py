@@ -68,6 +68,7 @@ import shutil
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1828,12 +1829,22 @@ def engine_answering(host) -> bool:
     return code == 0
 
 
+def desktop_start_argv(app: Path) -> list[str]:
+    """10 Dec 2026 04:57:31 IST: the Claude desktop app updated itself, Windows ended every process of its app container,
+    and Docker Desktop was one of them: an agent session's `mm start` at 04:02 had started it as its own child. The
+    nightly snapshot died with "unexpected EOF". So Docker Desktop is handed to the Windows shell (explorer), which starts
+    it outside the caller's process tree and job; never `docker desktop start` and never a direct child process."""
+    return ["explorer.exe", str(app)]
+
+
 def ensure_engine(host, *, state_dir: Path, wait_minutes: float = ENGINE_WAIT_MINUTES, poll_seconds: float = 15,
-                  app=docker_desktop_app) -> tuple[bool, str]:
+                  app=docker_desktop_app, mutex=None) -> tuple[bool, str]:
     """(engine answers, plain line). A silent engine gets Docker Desktop started once, then is polled until it answers
     or ``wait_minutes`` pass. One rest-log row when Docker Desktop had to be started."""
     if engine_answering(host):
         return True, "the Docker engine answers"
+    if (mutex or mutex_busy)(COMPACT_MUTEX):
+        return False, "a disk compact is running: Docker stays stopped until it has finished"
     exe = app()
     if exe is None:
         line = "the Docker engine does not answer and Docker Desktop was not found: start Docker Desktop by hand"
@@ -1841,7 +1852,7 @@ def ensure_engine(host, *, state_dir: Path, wait_minutes: float = ENGINE_WAIT_MI
         return False, line
     host.say(f"the Docker engine does not answer: starting Docker Desktop ({exe}) and waiting up to {wait_minutes:g} min")
     try:
-        host.start([str(exe)])
+        host.start(desktop_start_argv(exe))
     except OSError as exc:
         log_row(state_dir, {"at": host.now().isoformat(), "event": "engine_start", "result": f"could not start: {type(exc).__name__}"})
         return False, f"Docker Desktop did not start ({type(exc).__name__})"
@@ -1917,6 +1928,8 @@ VM_DISTRO = "Ubuntu-22.04"
 WSL_BUSY_PATTERN = "[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools|[l]ora-venv|[a]iad.intelligence"
 RUN_DOCKER_MUTEX = r"Global\MarketMind-RunDocker"          # RunDockerLock.ps1: a deploy, the nightly snapshot
 EXTERNAL_COPY_MUTEX = r"Global\MarketMind-ExternalCopy"    # RunDockerLock.ps1: external copies and Compact-Disks
+NIGHTLY_SNAPSHOT_MUTEX = r"Global\MarketMind-NightlySnapshot"   # Nightly-Snapshot.ps1, its whole run
+COMPACT_MUTEX = r"Global\MarketMind-CompactDisks"               # Compact-Disks.ps1, while it has Docker stopped
 _WSL2_HEAD = re.compile(r"^\s*\[wsl2\]\s*(#.*)?$", re.I)
 
 
@@ -2107,12 +2120,38 @@ def mutex_busy(name: str) -> bool | None:   # pragma: no cover - a Windows kerne
         k32.CloseHandle(handle)
 
 
+@contextmanager
+def held_mutex(name: str):   # pragma: no cover - a Windows kernel object
+    """Hold the named mutex for the block; yields False when someone else holds it. Off Windows: yields True."""
+    if os.name != "nt":
+        yield True
+        return
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR)
+    k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    k32.ReleaseMutex.argtypes = k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = k32.CreateMutexW(None, False, name)
+    got = bool(handle) and k32.WaitForSingleObject(handle, 0) in (0, 0x80)
+    try:
+        yield got
+    finally:
+        if got:
+            k32.ReleaseMutex(handle)
+        if handle:
+            k32.CloseHandle(handle)
+
+
 def machine_busy(host, *, mutex=mutex_busy, containers: bool = True) -> str:
     """'' when nothing a WSL restart would cut is running, else why not: Compact-Disks.ps1's refusals (the Run-Docker
     lock, the external-copy lock, any running container, a test / gate / study / AI-training process in WSL).
     ``containers=False`` (``align_refusal``, before do_align stops the stack itself): the containers are not asked."""
     for name, why in ((RUN_DOCKER_MUTEX, "a deploy or the nightly snapshot is running (Run-Docker lock)"),
-                      (EXTERNAL_COPY_MUTEX, "a copy to the external drive or a disk compact is running (external-copy lock)")):
+                      (EXTERNAL_COPY_MUTEX, "a copy to the external drive or a disk compact is running (external-copy lock)"),
+                      (NIGHTLY_SNAPSHOT_MUTEX, "the nightly snapshot is still running"),
+                      (COMPACT_MUTEX, "a disk compact is running")):
         if mutex(name):
             return why
     code, out = host.run(["docker", "ps", "--format", "{{.Names}}"], timeout=60) if containers else (0, "")
@@ -2165,11 +2204,6 @@ def vm_restart(host, *, path: Path, want: dict, note: str, stamp: str, state_dir
                     f"WSL was not restarted: the VM keeps {before}; .wslconfig is back as it was")
     # Docker Desktop restarts itself after a WSL shutdown and then errors on its held disk (6 Nov): quit it, start it again
     host.run(["docker", "desktop", "stop"], timeout=max(1, min(VM_STEP_MAX_S, left())))
-    code, out = host.run(["docker", "desktop", "start"], timeout=max(1, min(VM_STEP_MAX_S, left())))
-    if code != 0:
-        return undo(f"docker desktop start failed (exit {code}: {error_line(out)})",
-                    "WSL is stopped and .wslconfig is back as it was: the next Docker start boots the VM on the earlier "
-                    f"size ({before})")
     ok, line = ensure_engine(host, state_dir=state_dir, wait_minutes=max(0.0, left() / 60), poll_seconds=poll_seconds,
                              app=desktop_app)
     if not ok:
@@ -2259,9 +2293,12 @@ def do_vm_size(host, *, conf: dict | None = None, schedule=POLICY.READ, state_di
         note = (f"{local:%d %b %Y %H:%M} IST: {part['part']} size {_wsl_memory(want['memory_mb'])} / {want['cpus']} CPUs "
                 f"(deploy/ops.conf WSL_VM_{part['part'].upper()}_*, T-3804; set by {by})")
         host.say(f"WSL size: {shown} -> the {part['part']} size {target} (restarting WSL and Docker, at most {lead} min)")
-        ok, line = vm_restart(host, path=wslconfig or wslconfig_path(), want=want, note=note, stamp=f"{local:%Y%m%d}",
-                              state_dir=state_dir, deadline=host.now() + timedelta(minutes=lead), have=have,
-                              desktop_app=desktop_app, poll_seconds=poll_seconds)
+        with held_mutex(RUN_DOCKER_MUTEX) as mine:   # held, not only asked: no snapshot or cleanup starts meanwhile
+            if not mine:
+                return refuse("a deploy, the nightly snapshot or the daily cleanup began (Run-Docker lock)")
+            ok, line = vm_restart(host, path=wslconfig or wslconfig_path(), want=want, note=note, stamp=f"{local:%Y%m%d}",
+                                  state_dir=state_dir, deadline=host.now() + timedelta(minutes=lead), have=have,
+                                  desktop_app=desktop_app, poll_seconds=poll_seconds)
     finally:
         try:
             flag.unlink(missing_ok=True)
@@ -2854,6 +2891,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     s.add_argument("--login-wait-minutes", type=float, default=180)
     up = sub.add_parser("ai-up", help="T-3495: start Ollama and the ai container (the watchdog, on use or for news)")
     up.add_argument("--by", choices=("use", "news"), default="use")
+    sub.add_parser("engine", help="start Docker Desktop if its engine does not answer (Compact-Disks.ps1)")
     sub.add_parser("ai-down", help="T-3495: stop the ai container after its idle spell (Ollama too while resting)")
     vs = sub.add_parser("vm-size", help="T-3804: bring the WSL VM to the size of the part of the day (deploy/ops.conf "
                                         "WSL_VM_*) with the stack at rest: restarts WSL and Docker, never inside the "
@@ -2864,6 +2902,10 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     sub.add_parser("vm-align", help="T-3804: before a session morning, stop a stack that runs on another size, set the "
                                     "session size and start it again (the watchdog; by hand in the same minutes)")
     args = ap.parse_args(argv)
+    if args.command == "engine":
+        ok, line = ensure_engine(Host(), state_dir=STATE_DIR)
+        print(line)
+        return 0 if ok else 1
     if args.command == "ai-up":
         return do_ai_up(Host(), args.by)
     if args.command == "ai-down":
