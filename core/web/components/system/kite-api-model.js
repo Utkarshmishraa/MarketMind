@@ -12,7 +12,7 @@ export const KITE_API_PATH = '/api/ideas/system/kite-api';
 export const SWITCHES_WRITE_PATH = '/api/ideas/ui-prefs/switches';
 
 export const STATUS_FILTERS = Object.freeze([
-  ['all', 'All'], ['used', 'Used'], ['helpful', 'Helpful'], ['future', 'Future'], ['never', 'Never'],
+  ['all', 'All'], ['used', 'Used'], ['helpful', 'Helpful'], ['future', 'Locked'], ['never', 'Never'],
 ]);
 const STATUS_TONE = {used: 'ok', helpful: 'info', future: 'act', never: 'dec'};
 

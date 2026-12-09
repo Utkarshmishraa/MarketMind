@@ -30,7 +30,7 @@ from shared.observability.service_token import from_this_pc, service_headers
 
 ROUTE = "/api/ideas/system/kite-api"
 OWNER_ONLY = "Only the owner's own browser can see the Kite API list."
-STATUS_WORDS = {"used": "Used", "helpful": "Helpful, not used", "future": "Future", "never": "Never"}
+STATUS_WORDS = {"used": "Used", "helpful": "Helpful, not used", "future": "Locked", "never": "Never"}
 TEST_TIMEOUT_S = 30.0   # one Kite read behind the limiter's queue (technical bound)
 
 
