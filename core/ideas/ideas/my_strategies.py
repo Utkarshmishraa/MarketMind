@@ -546,8 +546,15 @@ class Forward:
         return [round(sum(part) / len(part), 3) for part in (ordered[:cut], ordered[cut:])]
 
 
+def profit_factor(net_r: Iterable[float]) -> float | None:
+    """Gross net-R of the winning trades over the gross net-R of the losing ones (after costs); None with no losing trade."""
+    gain = sum(x for x in net_r if x > 0)
+    loss = -sum(x for x in net_r if x < 0)
+    return round(gain / loss, 2) if loss > 0 else None
+
+
 def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
-    """{family: {trades, wins, win_pct, mean_net_r, net_rupees, sessions, unpriced, t, halves}} over LIVE paper rows of My strategy
+    """{family: {trades, wins, win_pct, mean_net_r, net_rupees, profit_factor, sessions, unpriced, t, halves}} over LIVE paper rows of My strategy
     families. A row priced with no recorded quote (MODELLED) is counted apart, never in the result. Counts only; the numbers are the
     ledger's."""
     from ideas import paper_scores
@@ -571,6 +578,7 @@ def forward_results(rows: Iterable[dict]) -> dict[str, dict]:
         one.by_market.setdefault(market_of_label(row.get("regime_label")), []).append(row["net_r"])
     return {family: {"trades": f.trades, "wins": f.wins, "win_pct": round(100 * f.wins / f.trades, 1) if f.trades else None,
                      "mean_net_r": round(sum(f.net_r) / f.trades, 3) if f.trades else None, "net_rupees": round(f.rupees),
+                     "profit_factor": profit_factor(f.net_r),
                      "sessions": len(f.sessions), "unpriced": f.unpriced, "t": f.t(), "halves": f.halves(),
                      "by_market": {k: {"trades": len(v), "wins": sum(1 for x in v if x > 0), "mean_net_r": round(sum(v) / len(v), 3)}
                                    for k, v in sorted(f.by_market.items())}} for family, f in kept.items()}

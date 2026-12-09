@@ -70,7 +70,6 @@ function EdgeSearch({edge}) {
 
 function WhatWorks({model}) {
   return <div data-testid="what-works">
-    <ul data-testid="works-lines">{model.lines.map(l => <li key={l}>{l}</li>)}</ul>
     <EdgeSearch edge={model.edge} />
     <Used used={model.used} />
     {model.groups.length ? model.groups.map(g => <section key={g.code} data-testid={`works-group-${g.code.toLowerCase()}`}>
@@ -105,7 +104,8 @@ export function worksCard(q) {
   if (model.state === 'na') return NA(base, model.reason);
   const passes = model.counts.passes_correction_and_confirmed || 0;
   return {...base, urgency: 'watch', count: model.counts.results, provenance: provenanceLabel(model.label, 'backtest'),
-    chip: <Chip tone={passes ? 'ok' : 'watch'}>{passes ? `${passes} pass every check` : 'None passes every check'}</Chip>, body: <WhatWorks model={model} />,
+    chip: <Chip tone={passes ? 'ok' : 'watch'}>{passes ? `${passes} pass every check` : 'None passes every check'}</Chip>,
+    body: <ul data-testid="works-lines">{model.lines.map(l => <li key={l}>{l}</li>)}</ul>, full: <WhatWorks model={model} />,
     footer: 'Nightly · research, paper and simulated · not certified · never an alert'};
 }
 
