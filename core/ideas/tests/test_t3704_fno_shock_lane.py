@@ -24,6 +24,7 @@ from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.store import IdeaStore
 from shared.contracts.bar import Bar
 from shared.contracts.engine_bars import Bucket
+from ideas.tests.test_t3291_regime_router import all_regimes_on
 from shared.contracts.ideas_params import load_params
 from shared.contracts.option_contract import Contract
 from ideas.tests.lane_baseline import baseline_only
@@ -259,11 +260,16 @@ def _deps(store, at, seen, pending) -> LaneDeps:
 
     async def signals(_at):
         return []
-    return LaneDeps(params=baseline_only(load_params()), tokens={"PAGEIND": 11}, contracts={"PAGEIND": CHAIN}, index_tokens={},
+    return LaneDeps(params=_early_close(baseline_only(all_regimes_on())), tokens={"PAGEIND": 11}, contracts={"PAGEIND": CHAIN}, index_tokens={},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: None, prev_levels=lambda day, roots: {},
                     signals=signals, clock=lambda: clock, monotonic=lambda: next(ticks) * 0.01,
                     recorder=record.StoreRecorder(store), pending=pending, mine=my_strategies.Settings(),
                     shock=lambda day: seen)
+
+
+def _early_close(params: dict) -> dict:
+    """The shock at 14:35 is judged on the four checks' old time limit (owner 9 Dec 2026: the shipped limit is 120 minutes)."""
+    return {**params, "option_lane": {**params["option_lane"], "min_minutes_left": 15}}
 
 
 def test_the_lane_alerts_the_shock_on_its_close_labelled_experimental_never_refused_for_the_regime(store):

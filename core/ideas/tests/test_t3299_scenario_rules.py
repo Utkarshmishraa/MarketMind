@@ -100,7 +100,7 @@ def test_every_scenario_is_registered_with_id_version_hash_enabled_and_maturity(
     assert book.baseline_for("uptrend").scenario_id == "B1" and book.baseline_for("sideways").scenario_id == "R"
     # owner 16 Nov 2026: a downtrend is D's (was vetoed); an unknown regime still has none
     assert book.baseline_for("downtrend").scenario_id == "D" and book.baseline_for("unknown") is None
-    assert book.baseline["matches"] and book.baseline["config_hash"] == "a68c44b8b1f9"
+    assert book.baseline["matches"] and book.baseline["config_hash"] == "dc3abee58990"
     assert book.scenarios["R2"].label == "EXPERIMENTAL" and book.scenarios["B1"].label == ""
 
 

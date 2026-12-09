@@ -26,6 +26,7 @@ from ideas.ideas.option_lane.types import LaneDeps
 from ideas.ideas.store import IdeaStore
 from ideas.tests.lane_baseline import baseline_only
 from shared.contracts.bar import Bar
+from ideas.tests.test_t3291_regime_router import all_regimes_on
 from shared.contracts.ideas_params import load_params
 from shared.contracts.option_contract import Contract
 
@@ -110,7 +111,7 @@ def _run(store, five: list[Bar], closes: list[float], recorder=None, minute: int
 
     async def signals(_at):
         return []
-    deps = LaneDeps(params=baseline_only(load_params()), tokens={}, contracts=CHAIN, index_tokens={"NIFTY": NIFTY},
+    deps = LaneDeps(params=baseline_only(all_regimes_on()), tokens={}, contracts=CHAIN, index_tokens={"NIFTY": NIFTY},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: None,
                     prev_levels=lambda d, r: {"NIFTY": (HIGH, LOW)}, signals=signals,
                     clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,
@@ -180,7 +181,7 @@ def test_a_finnifty_level_with_no_stored_day_candle_is_decided_from_the_previous
 
         async def signals(_at):
             return []
-        deps = LaneDeps(params=baseline_only(load_params()), tokens={}, contracts={**CHAIN, "FINNIFTY": FIN_CHAIN},
+        deps = LaneDeps(params=baseline_only(all_regimes_on()), tokens={}, contracts={**CHAIN, "FINNIFTY": FIN_CHAIN},
                         index_tokens={"NIFTY": NIFTY, "FINNIFTY": FIN}, bars=bars, quote_reader=quotes,
                         watchlist=lambda day: None, prev_levels=lambda d, r: {}, signals=signals,
                         clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,

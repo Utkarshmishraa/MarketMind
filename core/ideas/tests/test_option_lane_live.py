@@ -27,7 +27,8 @@ from ideas.tests.lane_baseline import baseline_only
 def _four_checks(params: dict) -> dict:
     """These tests judge the four trading checks alone: the T-3291 qualification step is switched off here (its own
     tests: test_t3291_lane_qualification.py)."""
-    return {**params, "option_lane": {**params["option_lane"], "qualification": {"enabled": False}}}
+    return {**params, "option_lane": {**params["option_lane"], "qualification": {"enabled": False},
+                                              "min_minutes_left": 15}}   # owner 9 Dec 2026: the shipped 120 is its own test
 
 
 MUHURAT = date(2026, 11, 8)

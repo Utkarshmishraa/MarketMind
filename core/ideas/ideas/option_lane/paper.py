@@ -30,6 +30,13 @@ def mark(decisions: list, scfg: dict | None, ecfg: dict | None, families: frozen
              else d, s) for d, s in decisions]
 
 
+def without_edge(decisions, gate) -> frozenset:
+    """The families of the ALERTED ``decisions`` (Decision objects) that ``gate`` (LaneDeps.edge_gate: family, grade -> why not, or None)
+    holds to paper because they have no edge yet (owner 9 Dec 2026). Pure; no gate: none."""
+    return frozenset() if gate is None else frozenset(
+        d.trigger.family for d in decisions if d.state == "ALERTED" and gate(d.trigger.family, d.trigger.grade))
+
+
 def silence(idea, facts: dict, lines: list) -> str:
     """Make a PAPER decision's idea silent and its Desk row paper (in place); returns the row's words."""
     idea.notify = False

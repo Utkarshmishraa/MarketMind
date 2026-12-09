@@ -94,6 +94,10 @@ class LaneDeps:
     # one is recorded and tracked as an alert would be, silent (option_lane/paper.mark). Called on a worker thread (it
     # reads the paper ledger file). None: none (a replay, a test)
     paper_families: Callable[[], frozenset] | None = None
+    # owner 9 Dec 2026 ("fewer, better ideas"): (family, grade word) -> why this decision may NOT be a live idea (plain words), None when it
+    # may (ideas/family_standing.edge_hold: only a graded edge or an owner-listed family). A held ALERTED decision is turned PAPER like
+    # a paper only family's (option_lane/paper.without_edge). None: no such rule (a replay, a test)
+    edge_gate: Callable[[str, str], str | None] | None = None
 
 
 @dataclass(frozen=True)
