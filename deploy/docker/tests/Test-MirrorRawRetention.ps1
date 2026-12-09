@@ -81,7 +81,7 @@ try {
     # review 17 Nov 2026 (A2): the committed deploy\ops.conf value is 0 (owner to decide): a run with no override prunes nothing
     & powershell -NoProfile -ExecutionPolicy Bypass -File $script -Outbox $outbox -Target $target | Out-Null
     Check ((& $raw '2026-11-09') -and (& $raw '2026-11-11')) 'the committed setting keeps every raw day on the drive'
-    Check ((Select-String -LiteralPath (Join-Path $root 'deploy\ops.conf') -Pattern '^ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS=0$').Count -eq 1) 'ops.conf keeps all raw days until the owner decides'
+    Check ((Select-String -LiteralPath (Join-Path $root 'deploy\ops.conf') -Pattern '^ARCHIVE_RAW_KEEP_EXTERNAL_SESSIONS=5$').Count -eq 1) 'ops.conf keeps the newest 5 raw days on the drive (owner 9 Dec 2026)'
 } finally {
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
 }

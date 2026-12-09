@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
-| broker | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| ai | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
+| broker | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
 | collector | `2d5ec916` | 5 Dec 14:03 IST | deploy collector 2d5ec916, check passed |
-| ideas | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
-| jobs | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
-| market-data | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
-| trades | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
-| web | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| ideas | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
+| jobs | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
+| market-data | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
+| trades | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
+| web | `2f6591cd` | 9 Dec 22:03 IST | deploy/gate of 2f6591cd, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 9 Dec 22:03 IST · `2f6591cd` · deployed, check passed · every service at 2f6591cd; no ticket names this commit
+- 9 Dec 18:15 IST · `1fcac210` · deployed, check passed · every service at 1fcac210; no ticket names this commit
 - 9 Dec 16:21 IST · `fa1a6ef8` · deployed, check passed · every service at fa1a6ef8; no ticket names this commit
 - 9 Dec 16:15 IST · `fa1a6ef8` · deployed, check failed · every service at fa1a6ef8; no ticket names this commit
 - 5 Dec 14:21 IST · `4c0cd7e1` · deployed (jobs), check passed · jobs at 4c0cd7e1; no ticket names this commit
-- 5 Dec 14:19 IST · `4c0cd7e1` · deployed, check passed · T-4349, T-4350, T-4351, T-4352
-- 5 Dec 14:03 IST · `2d5ec916` · collector deployed, check passed · collector at 2d5ec916; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
