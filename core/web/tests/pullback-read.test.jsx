@@ -85,12 +85,12 @@ describe('Pullback read panel', () => {
   });
 
   // T-4295. Old code: a card whose AI record is below always saying 'fails' showed no warning beside the AI label.
-  it('T-4295: the AI label carries "measured worse than a coin" only while its record is below always saying fails', () => {
+  it('T-4295: the AI label carries "worse than a simple guess" only while its record is below always saying fails', () => {
     const worse = html({state: 'READY', read: 'FAILING', confidence: 'low', why: [], record_line: "AI right 17 of 36; saying 'fails' every time: 19 of 36, same day"});
-    expect(worse).toContain('measured worse than a coin');
+    expect(worse).toContain('worse than a simple guess');
     const better = html({state: 'READY', read: 'FAILING', confidence: 'low', why: [], record_line: "AI right 25 of 36; saying 'fails' every time: 19 of 36, same day"});
-    expect(better).not.toContain('measured worse than a coin');
-    expect(html({state: 'READY', read: 'FAILING', confidence: 'low', why: []})).not.toContain('measured worse than a coin');
+    expect(better).not.toContain('worse than a simple guess');
+    expect(html({state: 'READY', read: 'FAILING', confidence: 'low', why: []})).not.toContain('worse than a simple guess');
   });
 
   it('an add suggestion carries its arithmetic, the cap label and the averaging words', () => {

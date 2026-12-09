@@ -110,7 +110,7 @@ export function PullbackView({body}) {
     {verdict ? <p className={cs.head} data-testid="pullback-verdict"><Chip>{verdict.label}</Chip>
       <strong>{verdict.head}</strong> <span className={cs.state}>{verdict.words}</span></p> : null}
     <p className={verdict ? undefined : cs.head} data-testid="pullback-answer"><Chip tone="info">AI</Chip>
-      {aiWorseThanGuess(read.record_line) ? <Chip tone="mute" data-testid="pullback-worse-chip">measured worse than a coin</Chip> : null}
+      {aiWorseThanGuess(read.record_line) ? <Chip tone="mute" data-testid="pullback-worse-chip">worse than a simple guess</Chip> : null}
       {verdict ? <span>AI's own call, scored apart: </span> : null}<strong>{answerWords(read, body.limit_seconds)}</strong>
       {read.state === 'READY' && read.provider ? <span className={cs.state}>AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</span> : null}
     </p>
