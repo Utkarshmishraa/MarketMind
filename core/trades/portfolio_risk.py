@@ -72,7 +72,7 @@ INDEX_SECTOR = "index"
 UNKNOWN = "unknown"
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 MEASURES = {
-    "stress": "MODELLED: the change of the open legs' Black-Scholes value from now in each scenario, gross of charges; "
+    "stress": "The change of the open legs' Black-Scholes value from now in each scenario, gross of charges; "
               "a scenario, not a drawdown and not a forecast",
     "greeks": "MODELLED (Black-Scholes-Merton, European exercise) from each leg's price and the underlying's price",
     "margin": sm.MARGIN_NOTE,
@@ -205,8 +205,8 @@ def assess(positions: list[dict], groups: list[dict], now: datetime, *, closes: 
     shifts = [0.0] + [float(s) for s in grid_cfg["iv_shift_points"]]
     gaps = [float(g) for g in grid_cfg["gap_pct"]]
     out: dict[str, Any] = {"information_only": True, "as_of": now.astimezone(timezone.utc).isoformat(),
-                           "label": "Portfolio risk: MODELLED from your open legs. Information only: it never blocks "
-                                    "an alert or a trade; no orders placed",
+                           "label": "Portfolio risk, modelled from your open legs. Information only: it never blocks "
+                                    "an alert or a trade; no orders placed.",
                            "measures": MEASURES, "reference": reference, "unreadable_legs": []}
     by_id: dict[str, dict] = {}
     for pos in positions:

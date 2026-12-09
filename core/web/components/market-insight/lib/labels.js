@@ -193,8 +193,8 @@ export function dataState({ data, error, loading, session, now = Date.now(), sta
   const open = Boolean(session?.is_market_open);
   if (error && !data) return { kind: 'UNAVAILABLE', tone: 'danger', label: 'Unavailable', detail: String(error) };
   if (!data) return loading === false
-    ? { kind: 'UNAVAILABLE', tone: 'danger', label: 'No data', detail: 'The Insight data service returned nothing' }
-    : { kind: 'LOADING', tone: 'neutral', label: 'Loading', detail: 'Waiting for the Insight data service' };
+    ? { kind: 'UNAVAILABLE', tone: 'danger', label: 'No data', detail: 'No option data came back' }
+    : { kind: 'LOADING', tone: 'neutral', label: 'Loading', detail: 'Waiting for option data' };
   const status = String(data.status || '').toUpperCase();
   if (status === 'NOT_APPLICABLE') return { kind: 'NOT_APPLICABLE', tone: 'neutral', label: 'Not applicable', detail: data.reason || '' };
   if (status === 'INSUFFICIENT_DATA') return { kind: 'INSUFFICIENT', tone: 'watch', label: 'Insufficient data', detail: data.reason || 'Not enough recorded snapshots' };

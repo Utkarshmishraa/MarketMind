@@ -292,7 +292,7 @@ function plainNewsCard(plan: CardPlan, now: number): GridCard {
   return {...head, footer: extra, body: <div data-testid="news-line"><EmptyState
     state={plan.line?.startsWith('Reading ') ? 'waiting' : plan.line?.includes('could not be read') ? 'unavailable' : 'none'}
     title={plan.line || 'No stories have been recorded yet.'}
-    reason={plan.id === 'mine' ? 'Matching stories appear when the feed names one of your stocks.' : 'Stories appear as news sources publish and the feed records them.'} today={!/^(market|world)-/.test(plan.id)} /></div>};   // T-4288: no 'Market opens at 09:15' under a kind card that covers a window of days
+    reason={/^AI is off/.test(plan.line || '') ? undefined : plan.id === 'mine' ? 'Matching stories appear when the feed names one of your stocks.' : 'Stories appear as news sources publish and the feed records them.'} today={!/^(market|world)-/.test(plan.id)} /></div>};   // T-4288: no 'Market opens at 09:15' under a kind card that covers a window of days
 }
 
 /** T-4056: a news read that keeps the last answer on screen (marked Updating by the board) while a new window, filter or

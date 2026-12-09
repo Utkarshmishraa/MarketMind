@@ -350,3 +350,9 @@
      page; the pickers stay at the top of the section */
   .tablesHead { position: static; }
 }
+
+/* the verdict band: the page's first answer, one full-width card under the key figures (InsightScreen VerdictBand) */
+.verdict { width: 100%; min-width: 0; margin: 0 0 var(--sp3); border-left: 3px solid var(--act); }
+.verdictWhy { margin-top: var(--sp2); font-size: var(--f12); color: var(--mu); }
+.verdictWhy > summary { cursor: pointer; }
+.verdictWhy p { overflow-wrap: break-word; }

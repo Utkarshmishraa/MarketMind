@@ -343,3 +343,11 @@ def test_the_last_list_record_is_short_sentences_from_its_numbers():
     assert out["previous"]["text"] == ("Thu 5 Nov list: 7 of 12 shares became ideas. On paper 2 made money and 5 lost. "
                                        "Together +₹7,970 per lot.")
     assert res.fired_words(THU, {"count": 2, "fired": 0}) == "Thu 5 Nov list: 0 of 2 shares became ideas."
+
+
+def test_a_move_that_rounds_to_nothing_has_no_sign():
+    """Live 9 Dec 2026: a GIFT NIFTY gap of -0.02% was printed "−0.0%". Rounded to nothing, a move has no sign."""
+    assert res.signed(-0.02, 1) == "0.0%"
+    assert res.signed(0.02, 1) == "0.0%"
+    assert res.signed(-1.2, 1) == "\u22121.2%"
+    assert res.signed(0.5, 1) == "+0.5%"

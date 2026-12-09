@@ -132,3 +132,26 @@ def test_no_system_page_reads_raw_events_beyond_the_kept_days():
     from shared.observability import page_timing
     keep = int(settings.get('retention', 'operations_events_days'))
     assert ops_board_history.BASELINE_DAYS <= keep and page_timing.MAX_DAYS <= keep and reliability_day.MAX_CACHED_DAYS <= keep
+
+
+def test_t4247_per_call_kite_rows_keep_two_days_while_other_events_keep_seven(tmp_path, monkeypatch):
+    root = tmp_path / 'orchestrator-state' / 'archive'
+    monkeypatch.setenv('MM_ARCHIVE_ROOT', str(root))
+    settings.reload()
+    repo = _repo(tmp_path, ages=(6, 4, 0))                 # http_request rows
+    with observability_store(repo.database_path).connect() as conn:
+        for age in (6, 4, 0):
+            for kind in ('market_data_upstream', 'kite_market_request'):
+                ts = (NOW - timedelta(days=age)).replace(hour=5).isoformat()
+                conn.execute('INSERT INTO operational_events VALUES (?,?,?,?,?)',
+                             (f'k-{age}-{kind}', ts, 'MARKET', kind, json.dumps({'age': age})))
+    result = Operations(repo, {}).prune(now=NOW)
+    assert result['errors'] == []
+    with observability_store(repo.database_path).connect() as conn:
+        left = {(r[0], r[1].split('-')[1]) for r in conn.execute('SELECT event, event_id FROM operational_events')}
+    assert left == {('http_request', '6'), ('http_request', '4'), ('http_request', '0'),
+                    ('market_data_upstream', '0'), ('kite_market_request', '0')}
+    assert result['events']['archived_rows'] == result['events']['pruned_rows'] == 4
+    files = list(root.glob('*/*/ops-events-*.jsonl.gz'))
+    archived = {json.loads(line)['row']['event_id'] for f in files for line in gzip.open(f, 'rt', encoding='utf-8')}
+    assert archived == {f'k-{a}-{k}' for a in (6, 4) for k in ('market_data_upstream', 'kite_market_request')}

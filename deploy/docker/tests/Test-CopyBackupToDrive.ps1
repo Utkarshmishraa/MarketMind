@@ -47,6 +47,7 @@ try {
     Check (Test-Path -LiteralPath (Join-Path $copy 'orchestrator-state\data\nested\orchestrator.sqlite3')) 'the newest verified backup (the after-close copy) is on the target'
     Check (Test-Path -LiteralPath (Join-Path $copy 'COPIED_FROM')) 'a verified copy is marked COPIED_FROM'
     Check (-not (Test-Path -LiteralPath "$copy.partial")) 'no unfinished folder is left'
+    Check (-not (Test-Path -LiteralPath (Join-Path $copy 'NOT_FINISHED'))) 'a finished copy carries no NOT_FINISHED marker'
     Check (-not (Test-Path -LiteralPath (Join-Path $target "$env:COMPUTERNAME-snapshot-20261024-043000"))) 'a snapshot without DRILL_OK is never copied'
     $status = Get-Content -LiteralPath (Join-Path $target 'copy_status.json') -Raw | ConvertFrom-Json
     Check ($status.state -eq 'OK') 'status says OK'
@@ -147,6 +148,7 @@ try {
     Check ((Copy-Run @('-Target', $badTarget, '-LocalData', $bad, '-AllowSameDrive')) -eq 1) 'a checksum mismatch exits 1'
     Check (-not (Test-Path -LiteralPath (Join-Path $badTarget "$env:COMPUTERNAME-volume-backup-2026-10-25"))) 'a mismatch leaves no finished copy'
     Check (Test-Path -LiteralPath (Join-Path $badTarget "$env:COMPUTERNAME-volume-backup-2026-10-25.partial\FAILED")) 'the failed copy is kept as .partial with FAILED'
+    Check (Test-Path -LiteralPath (Join-Path $badTarget "$env:COMPUTERNAME-volume-backup-2026-10-25.partial\NOT_FINISHED")) 'the failed copy is marked NOT_FINISHED'
 
     Check ((Copy-Run @('-Target', 'Q:\no-such-drive\backups', '-LocalData', $data)) -eq 2) 'a missing drive exits 2 and copies nothing'
     Check ((Copy-Run @('-Target', (Join-Path $work 't2'), '-LocalData', (Join-Path $work 'empty'), '-AllowSameDrive')) -eq 1) 'no verified backup exits 1'

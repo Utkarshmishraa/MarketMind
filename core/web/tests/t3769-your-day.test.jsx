@@ -14,7 +14,7 @@ const POST = {kind: 'POST', trades: [
   {id: 'b', name: 'NIFTY 24800 PE', left: 'past_stop', words: 'left past the stop of its plan', r_multiple: -1.22, net: -2000, alerts_shown: null, alerts_sounded: null}],
   lines: [{rank: 'watch', text: '1 of 2 trades with a plan stayed inside its stop: 1 reached a first target, 0 left before its stop or first target, 1 left past its stop.'},
     {rank: 'info', text: 'Net after charges +₹4,000.'}],
-  unavailable: [{part: 'alerts_taken_vs_skipped', reason: 'kept in the Ideas day review table; not joined here yet'}]};
+  unavailable: [{part: 'alerts_taken_vs_skipped', reason: 'which alerts you took or skipped is on the Ideas page'}]};
 const MIDDAY = {kind: 'MIDDAY', lines: [{rank: 'info', text: '2 open legs, +₹900 open; 1 trade closed, +₹500 booked after charges.'}],
   unavailable: [{part: 'room_today', reason: 'kept by the Ideas service; Home shows it'}]};
 
@@ -27,7 +27,7 @@ describe('Trades > Today: Your day', () => {
     expect(words).toMatch(/left past the stop of its plan/);
     expect(words).toMatch(/5 shown, 2 sounded/);
     expect(words).toMatch(/Net after charges \+₹4,000/);
-    expect(words).toMatch(/not joined here yet/);
+    expect(words).toMatch(/is on the Ideas page/);
     expect(words).not.toMatch(CODE);
     expect(words).not.toMatch(/you should|…/i);   // facts, never advice or a cut-off text
   });

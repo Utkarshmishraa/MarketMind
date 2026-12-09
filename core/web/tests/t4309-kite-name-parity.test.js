@@ -32,4 +32,8 @@ describe('one list of contract-name cases, run by Python and by the web', () => 
     }
     expect(displayContract('')).toBe('');
   });
+  it('T-4261: a future of Bank NIFTY reads the same on Trades and Charts', () => {
+    expect(contractWords('BANKNIFTY JAN FUT')).toBe('Bank NIFTY Jan future');
+    expect(contractWords('NIFTY JAN FUT')).toBe('NIFTY Jan future');
+  });
 });

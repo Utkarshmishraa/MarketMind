@@ -45,3 +45,16 @@ paper_only:
     decided: "owner, 19 Nov 2026 21:00"
     after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"
+
+# Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): only a family with an edge may raise a LIVE idea
+# (family_standing.edge_hold, one rule for the options lane and the idea engine). An edge is the research library grade
+# PROVEN or SMALL EDGE (the one grader, ideas.my_strategies.library_grade, shown on the trigger as Proven / Small edge), or a family
+# listed under families with its measured basis. Everything else is still recorded and scored on paper (labelled Paper), never a
+# takeable alert. A missing block or a file that cannot be read holds EVERY family (fail closed); enabled: false is the one switch.
+# MEASURED on the paper ledger, LIVE rows closed after costs, 9 Nov - 9 Dec 2026: no family passes the forward proof rule yet
+# (family_standing.gate_passed: 30 ideas, 10 sessions, interval low end above zero); best, INTRADAY_BREAKDOWN 122 ideas on 20
+# sessions +267 per lot but interval -1,406 to +1,914, so it stays paper until it is graded. None is listed yet.
+live_edge:
+  enabled: true
+  grades: ["Proven", "Small edge"]
+  families: []

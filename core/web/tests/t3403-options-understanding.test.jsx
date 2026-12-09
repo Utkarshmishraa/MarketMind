@@ -12,7 +12,7 @@ import {checkNow} from '../components/market-insight/check-now.js';
 import {directionMeter} from '../components/market-insight/direction-meter.js';
 import {nearPriceLead} from '../components/market-insight/options-model.js';
 import {CARD_MEANINGS, FACE_TERMS, firstUses, termsIn} from '../components/market-insight/page-words.js';
-import {gridCards, optionsScreen, withTermNotes} from '../components/market-insight/InsightScreen.jsx';
+import {VerdictBand, gridCards, optionsScreen, withTermNotes} from '../components/market-insight/InsightScreen.jsx';
 import {glossaryEntry} from '../lib/glossary';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import {renderWithQuery} from './support/render-query';
@@ -108,6 +108,15 @@ describe('T-3403 the page: summary first, a meaning line on every card, no term 
     expect(f).toContain('Watch 25,200 (most calls, 190 pts above) and 24,900 (most puts, 110 pts below), as of 10:04 IST');
     expect(f).toMatch(/Straddle premium at the nearest strike · 215\.4 pts/);
     expect(text(renderWithQuery(<>{cards[0].detail}</>))).toMatch(/not yet tested on past data/);
+  });
+
+  it('the verdict is its own full-width band: the lean and levels in view, the working collapsed', () => {
+    const [check] = page({...SCREEN_DATA, direction});
+    const out = renderWithQuery(<VerdictBand card={check} />);
+    expect(out).toContain('data-testid="option-verdict"');
+    const open = out.slice(0, out.indexOf('<details class'));
+    expect(text(open)).toContain('NIFTY 50 leans up: direction score 66 of 100');
+    expect(text(out.slice(out.indexOf('How this is worked out')))).toMatch(/not yet tested on past data/);
   });
 
   it('every card says what it means for you first, and has its longer help', () => {

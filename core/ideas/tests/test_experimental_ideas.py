@@ -275,6 +275,14 @@ def test_every_idea_and_row_is_experimental_not_certified_and_not_takeable():
     assert body["parts"]["experimental"] == {"state": "ok"}
 
 
+def test_a_long_experimental_line_wraps_at_a_word_and_is_never_cut_with_an_ellipsis():
+    long = "not enough stored history: " + " ".join(f"word{i}" for i in range(40))
+    row = desk_view.experimental_row({**all_ideas()[0], "lines": [long], "risks": [long]})
+    assert " ".join(row["lines"][:-1] if row["lines"][-1].startswith("Paper") else row["lines"]) == long
+    assert " ".join(row["case"]["why"]) == long
+    assert not any("…" in x for x in [*row["lines"], *row["case"]["why"]])
+
+
 def test_only_certified_and_owner_approved_is_ever_takeable():
     assert ex.takeable(CFG) is False
     assert ex.takeable({"common": {"certified": True, "maturity": "EXPERIMENTAL"}}) is False

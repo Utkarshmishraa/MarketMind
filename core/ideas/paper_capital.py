@@ -203,12 +203,15 @@ def _stats(capital: float, taken: list[dict], skipped: Counter, ideas: int, path
         path.append(value)
         days[_ist_day(at)] += rupees
     net = sum(r for _, r in events)
+    positive = sum(pnl for _, pnl in events if pnl > 0)
+    negative = -sum(pnl for _, pnl in events if pnl < 0)
     worst = min(days.items(), key=lambda kv: kv[1]) if days else None
     return {"ideas": ideas, "taken": len(taken), "skipped": dict(sorted(skipped.items())),
             "skipped_total": sum(skipped.values()),
             "lots": sum(t["lots"] for t in taken if t["name"] == "lots"),
             "shares": sum(t["lots"] for t in taken if t["name"] == "shares"),
             "net_rupees": round(net, 2), "return_pct": round(net / capital * 100, 2),
+            "profit_factor": round(positive / negative, 4) if negative else None,
             "max_drawdown_pct": _drawdown(path, capital),
             "worst_day": ({"session": worst[0], "rupees": round(worst[1], 2), "pct": round(worst[1] / capital * 100, 2)}
                           if worst and worst[1] < 0 else None),
@@ -347,6 +350,21 @@ def family_names(families: list[str]) -> dict[str, str]:
     return {f: names.get(f) or derived_name(f) for f in families}
 
 
+def _pullback_shortlist(rows: list[dict], limit: int) -> list[dict]:
+    """Choose recorded candidates by entry time before the replay inspects their outcomes."""
+    by_session = defaultdict(list)
+    for row in rows:
+        if (row.get("kind"), row.get("family"), row.get("regime_label"), row.get("side")) != (
+            "EQUITY", "PULLBACK", "TREND_UP", "BUY"
+        ):
+            continue
+        entered = clk.parse_aware(row.get("entry_at"))
+        if entered is not None:
+            by_session[row["session"]].append((entered, str(row["idea_id"]), row))
+    return [row for candidates in by_session.values()
+            for _, _, row in sorted(candidates, key=lambda item: item[:2])[:limit]]
+
+
 def view(ledger: PaperLedger, capital: float | None = None) -> dict:
     """GET /api/ideas/paper-capital body: the chosen capital in full (families, reasons) and the table of every scenario."""
     cfg = settings()
@@ -362,6 +380,8 @@ def view(ledger: PaperLedger, capital: float | None = None) -> dict:
         return {**base, "status": "UNAVAILABLE", "reason": "the paper ledger holds no live rows yet"}
     capitals = cfg["scenarios_rupees"]
     chosen = replay(rows, capital, cfg)
+    candidate_limit = 3
+    pullback = replay(_pullback_shortlist(rows, candidate_limit), capital, cfg)["total"]
     month = cfg["month_sessions"] / len(names)
     table, chosen_one = [], None
     for c in capitals:
@@ -382,6 +402,15 @@ def view(ledger: PaperLedger, capital: float | None = None) -> dict:
                       "order": "ideas are taken in entry-time order and compete for cash and open risk"},
             "sessions": {"from": names[0], "to": names[-1], "count": len(names)},
             "total": chosen["total"], "families": chosen["families"],
+            "pullback_comparison": {
+                "status": "EXPLORATORY",
+                "method": "First rising-market equity pullback candidates per session by recorded entry time",
+                "max_candidates_per_session": candidate_limit,
+                "baseline": chosen["total"], "shortlist": pullback,
+                "limitations": ("Previously examined paper rows. Simulated entries can precede alerts, so these figures do not "
+                                "measure results you could execute after an alert. The replay skips still-open positions and "
+                                "drawdown uses booked exits."),
+            },
             "family_names": family_names([f["family"] for f in chosen["families"]]),
             "one_lot_each": (chosen_one or replay(rows, capital, cfg, ONE_LOT))["total"],   # T-4260: not replayed twice
             "scenarios": table, "scenario_rupees": capitals,

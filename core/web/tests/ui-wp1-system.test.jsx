@@ -63,12 +63,12 @@ describe('K2 / K3 / K5: one source for the saved key; setup folds once logged in
 });
 
 describe('A1 / A2 / ST6: AI record and settings in words', () => {
-  it('the pullback record says the AI rate beside the simple guess, and is act now while below it', async () => {
+  it('the pullback record says the AI rate beside the simple guess, and stays grey (not useful yet) while below it (T-4295)', async () => {
     const {pullbackCard} = await import('../components/ai/ai-screens.ts');
     const {aiCardUrgency} = await import('../components/ai/AiPage');
     const card = pullbackCard({pullback: {versus_fails: {local: {n: 144, right: 39, fails_right: 116}}, grounding: {}}});
     expect(card.rows.slice(0, 2).map(r => [r.label, r.value])).toEqual([['AI right', '27 % (39 of 144)'], ['Always saying "fails"', '81 % (116 of 144)']]);
-    expect(aiCardUrgency(card)).toBe('act');
+    expect(aiCardUrgency(card)).toBe('info');
   });
 
   it('settings groups and enforcement chips in plain words', async () => {

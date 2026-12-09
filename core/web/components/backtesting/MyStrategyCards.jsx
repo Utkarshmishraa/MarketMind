@@ -6,7 +6,6 @@
 // below fold into one Details, and the cards come live-with-an-edge first. T-3404: one card, one table row per setup; a
 // row's name opens its whole record in the drawer.
 import Loading from '@/components/ui/Loading';
-import {LAYOUT} from '@/lib/ui-layout.js';
 import {fixed, signedNumber} from '@/lib/ui-core/money';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
@@ -68,11 +67,12 @@ export function StrategyDetail({s, line}) {
   </div>;
 }
 
-const factOf = (face, key) => face.facts.find(f => f.key === key)?.value ?? '—';
 // T-3635 (owner 15 Nov 2026): a compact table, first on the page; the switch is its Monitoring column (was a separate list of
 // every setup and rule, with 'From the settings file' under each row); ideas today and the market-type tilt are in the drawer.
 // T-3800: short column names that fit at 1366 px; R = the result in units of the setup's own risk (its stop distance)
-export const MY_COLUMNS = Object.freeze(['Setup', 'Grade', 'Backtest trades', 'Backtest R a trade', 'Live trades', 'Live alerts', 'Caveats']);
+// Owner 9 Dec 2026 (Research page unreadable): the verdict first, then win rate, success ratio and profit factor after costs
+// (my-strategy-model recordFigures: live once it has 30 results, else the research run, named; 'not enough sessions' otherwise).
+export const MY_COLUMNS = Object.freeze(['Setup', 'Verdict', 'Win rate', 'Success ratio', 'Profit factor', 'Live alerts', 'Caveats']);
 // UI spec RR9 (16 Nov: 22 rows, each with up to three caveat chips, 1623 px in a 538 px body): the caveats are one column, a
 // mark with its count (the words in its tooltip) and one key line under the table; the card's face shows the first
 // rows (layout.json lists.groupRows), the rest open with the card's "more".
@@ -92,9 +92,9 @@ export function MyStrategiesTable({list, line, switches = {}, onSaved, withKey =
     <tbody>{list.map(s => {
       const face = strategyFace(s);
       const sw = switches[s.family];
-      const cells = [face.grade ? <Chip tone={face.grade.tone}>{face.grade.word}</Chip> : 'Not graded',
-        factOf(face, 'n'), factOf(face, 'r'),
-        <>{factOf(face, 'live')}{face.facts.some(f => f.key === 'liveR') ? <> <small title="Live result a trade after costs, in R">{factOf(face, 'liveR')} a trade</small></> : null}</>,
+      const rec = face.record;
+      const cells = [<Chip tone={face.verdict.tone} data-verdict="">{face.verdict.word}</Chip>,
+        <>{rec.win}{rec.source ? <> <small title="Where the figure comes from">{rec.source}</small></> : null}</>, rec.ratio, rec.pf,
         sw?.switch ? <SwitchButton row={sw} onSaved={onSaved} /> : (s.enabled ? 'On' : 'Off'), caveatCell(face.warnings)];
       return <tr key={s.id} data-testid="my-strategy-row" data-family={s.family} data-on={s.enabled ? 'yes' : 'no'}>
         <th scope="row" data-label={MY_COLUMNS[0]}>
@@ -107,14 +107,13 @@ export function MyStrategiesTable({list, line, switches = {}, onSaved, withKey =
   </table>{withKey && list.some(s => strategyFace(s).warnings.length) ? <p className="ui-state" data-testid="caveat-key">{CAVEAT_KEY}</p> : null}</div>;
 }
 
-export const MY_HELP = 'Your own setups that alert live, approved by you and not certified. Grade = the backtest evidence; Live alerts = whether '
+export const MY_HELP = 'Your own setups that alert live, approved by you and not certified. Verdict = the backtest evidence (Proven, Small edge, No edge, or Not enough data); win rate, success ratio (wins for each loss) and profit factor are after costs; Live alerts = whether '
   + 'it alerts you live: off any time, on only after market hours, owner only. R = a result in units of the setup\'s own risk (its stop distance). A name opens every figure.';
 
 /** The one My strategies card (T-3404: was one card per setup). `q`: the GET /api/ideas/backtest/view/my-strategies read;
  *  `onSaved` re-reads it after a switch flip. */
-const FACE_ROWS = LAYOUT.lists.groupRows;
 export function myStrategiesCard(q, onSaved) {
-  const base = {id: 'my-strategies', title: 'My strategies', w: 2, help: MY_HELP};
+  const base = {id: 'my-strategies', title: 'What may raise live ideas', w: 2, lead: true, help: MY_HELP};
   if (q.isPending) return {...base, urgency: 'watch', body: <Loading label="Loading…" lines={1} />};
   if (q.isError) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.error.message}`};
   const data = q.data?.my_strategies;
@@ -126,9 +125,8 @@ export function myStrategiesCard(q, onSaved) {
   const today = list.reduce((n, s) => n + (typeof s.today === 'number' ? s.today : 0), 0);
   return {...base, urgency: today ? 'watch' : 'info', count: list.length,
     chip: <Chip tone={edges ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${edges} with an edge`}</Chip>,
-    body: list.length ? <MyStrategiesTable list={list.slice(0, FACE_ROWS)} line={data.line} switches={switches} onSaved={onSaved} />
+    body: list.length ? <MyStrategiesTable list={list} line={data.line} switches={switches} onSaved={onSaved} />
       : <p className="ui-state" data-testid="my-strategies-none">No setup yet: a setup you approve for live alerts appears here with its backtest and live record.</p>,
-    full: list.length > FACE_ROWS ? <MyStrategiesTable list={list.slice(FACE_ROWS)} line={data.line} switches={switches} onSaved={onSaved} withKey={false} /> : undefined,
     footer: `${today} idea${today === 1 ? '' : 's'} today · research and paper`};
 }
 

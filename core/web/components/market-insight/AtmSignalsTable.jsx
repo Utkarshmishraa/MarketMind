@@ -203,7 +203,7 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
   return (
     <Panel title="Live ATM ± 2 signals & strike matrix"
       actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${indexName(symbol)} · ${entry ? 'read' : 'not recorded'}` : 'no data'}</span>}>
-      <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
+      <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the trend-line (OTT) rule check. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
         <BtnGroup label="ATM signals view" value={mode} onChange={setMode} options={MODES.map(([v, t]) => [v, v === 'TOP' && entries.length ? `${t} (${covered} indices)` : t])} />
       </div>

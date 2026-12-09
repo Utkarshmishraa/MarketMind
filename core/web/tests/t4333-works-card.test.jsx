@@ -37,7 +37,8 @@ const WORKS = {state: 'OK', label: 'RESEARCH / PAPER / SIMULATED · NOT CERTIFIE
     {key: 'INTRADAY_44EMA_PULLBACK|CE|MODELLED', verdict: 'Lost money after costs on its development record', n: 10420, mean_net_rupees: -670, mean_r: -0.21, confirmation: 'NEGATIVE', confirmation_n: 187, grade: 'NO EDGE'}]};
 const READ = {tab: 'works', works: WORKS, parts: {works: {state: 'OK'}}};
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, ' ').trim();
-const render = card => text(renderToStaticMarkup(card.body));
+// the face holds the plain lines; the full record (groups, edge search, lists) opens from the card's more (owner 9 Dec 2026: summary first)
+const render = card => text(renderToStaticMarkup(<>{card.body}{card.full}</>));
 
 describe('T-4333 What works so far', () => {
   it('groups the working results in the server tiers, best first, and keeps the rest as other scenarios', () => {

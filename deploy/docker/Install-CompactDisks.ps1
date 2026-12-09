@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  T-3026 (owner 6 Nov 2026): the weekly compact of the Docker and WSL disk files (day and time: data-volumes.json compact). Run once from
+  T-3026 (owner 6 Nov 2026): the compact (daily since 10 Dec 2026) of the Docker and WSL disk files (day and time: data-volumes.json compact). Run once from
   a PowerShell opened AS ADMINISTRATOR (the task needs the highest privileges for diskpart). -Remove unregisters it.
       powershell -NoProfile -ExecutionPolicy Bypass -File D:\MarketMind\deploy\docker\Install-CompactDisks.ps1
   Compact-Disks.ps1 refuses by itself when any container runs, in the change freeze, or while tests run in WSL, so a
@@ -24,7 +24,7 @@ $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument $arg
 # owner 6 Nov 2026: missed or refused (PC off, stack up, tests running) means tried again when the PC is back: at start, at
 # logon and every retry_minutes, and -IfDue makes each of those do nothing once a compact has succeeded within every_days
 $repeat = New-ScheduledTaskTrigger -Once -At $At -RepetitionInterval (New-TimeSpan -Minutes ([int]$spec.retry_minutes))
-$trigger = @((New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At), (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn), $repeat)
+$trigger = @($(if ($Day -eq 'Daily') { New-ScheduledTaskTrigger -Daily -At $At } else { New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At }), (New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn), $repeat)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -Hidden -ExecutionTimeLimit (New-TimeSpan -Hours 3)
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null

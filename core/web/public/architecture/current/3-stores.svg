@@ -14,7 +14,7 @@
 <text class="mm-t mm-small" x="18" y="103" text-anchor="start" font-size="12" fill="currentColor">Operations archive</text>
 <text class="mm-t mm-small mm-muted" x="582" y="103" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="120" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
-<text class="mm-t mm-small mm-muted" x="582" y="120" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small mm-muted" x="582" y="120" text-anchor="end" font-size="12" fill="currentColor">14 days (storage_retention.yaml)</text>
 <rect class="mm-box" x="10" y="151" width="580" height="82" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="18" y="168" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">tracker-state</text>
 <text class="mm-t mm-small mm-muted" x="582" y="168" text-anchor="end" font-size="12" fill="currentColor">writes: trades  ·  reads only: jobs</text>
@@ -22,7 +22,7 @@
 <text class="mm-t mm-small" x="18" y="193" text-anchor="start" font-size="12" fill="currentColor">Your trades</text>
 <text class="mm-t mm-small mm-muted" x="582" y="193" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="210" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
-<text class="mm-t mm-small mm-muted" x="582" y="210" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small mm-muted" x="582" y="210" text-anchor="end" font-size="12" fill="currentColor">14 days (storage_retention.yaml)</text>
 <rect class="mm-box" x="10" y="241" width="580" height="99" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="18" y="258" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">insight-data-state</text>
 <text class="mm-t mm-small mm-muted" x="582" y="258" text-anchor="end" font-size="12" fill="currentColor">writes: market-data, jobs  ·  reads only: collector</text>
@@ -52,7 +52,7 @@
 <text class="mm-t mm-small" x="18" y="492" text-anchor="start" font-size="12" fill="currentColor">Live 1-minute bars</text>
 <text class="mm-t mm-small mm-muted" x="582" y="492" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="509" text-anchor="start" font-size="12" fill="currentColor">Tick spool</text>
-<text class="mm-t mm-small mm-muted" x="582" y="509" text-anchor="end" font-size="12" fill="currentColor">3 days (signal_engine.yaml)</text>
+<text class="mm-t mm-small mm-muted" x="582" y="509" text-anchor="end" font-size="12" fill="currentColor">1 days (signal_engine.yaml)</text>
 <text class="mm-t mm-small" x="18" y="526" text-anchor="start" font-size="12" fill="currentColor">Live signals</text>
 <text class="mm-t mm-small mm-muted" x="582" y="526" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="543" text-anchor="start" font-size="12" fill="currentColor">Minute history</text>
@@ -66,7 +66,7 @@
 <text class="mm-t mm-small" x="18" y="611" text-anchor="start" font-size="12" fill="currentColor">Day checks and reports</text>
 <text class="mm-t mm-small mm-muted" x="582" y="611" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="628" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
-<text class="mm-t mm-small mm-muted" x="582" y="628" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small mm-muted" x="582" y="628" text-anchor="end" font-size="12" fill="currentColor">14 days (storage_retention.yaml)</text>
 <rect class="mm-box" x="10" y="659" width="580" height="99" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="18" y="676" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">server-state</text>
 <text class="mm-t mm-small mm-muted" x="582" y="676" text-anchor="end" font-size="12" fill="currentColor">writes: broker</text>
@@ -76,7 +76,7 @@
 <text class="mm-t mm-small" x="18" y="718" text-anchor="start" font-size="12" fill="currentColor">Session exports</text>
 <text class="mm-t mm-small mm-muted" x="582" y="718" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="735" text-anchor="start" font-size="12" fill="currentColor">Copies made before upgrades</text>
-<text class="mm-t mm-small mm-muted" x="582" y="735" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small mm-muted" x="582" y="735" text-anchor="end" font-size="12" fill="currentColor">14 days (storage_retention.yaml)</text>
 <rect class="mm-box" x="10" y="766" width="580" height="65" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="18" y="783" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">server-candles</text>
 <text class="mm-t mm-small mm-muted" x="582" y="783" text-anchor="end" font-size="12" fill="currentColor">writes: broker</text>
@@ -130,6 +130,6 @@
 <text class="mm-t mm-small" x="18" y="1309" text-anchor="start" font-size="12" fill="currentColor">Market data archive</text>
 <text class="mm-t mm-small mm-muted" x="582" y="1309" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
 <text class="mm-t mm-small" x="18" y="1326" text-anchor="start" font-size="12" fill="currentColor">Replay investigation (8 Nov)</text>
-<text class="mm-t mm-small mm-muted" x="582" y="1326" text-anchor="end" font-size="12" fill="currentColor">kept forever</text>
+<text class="mm-t mm-small mm-muted" x="582" y="1326" text-anchor="end" font-size="12" fill="currentColor">True switch (storage_retention.yaml)</text>
 <text class="mm-t mm-small mm-muted" x="10" y="1367" text-anchor="start" font-size="12" fill="currentColor">Copies: hourly safety copy 09:00-16:00 (keep 1); after-close copy at 16:10 (keep 1 days).</text>
 </svg>

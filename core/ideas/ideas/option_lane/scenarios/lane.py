@@ -229,6 +229,7 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
                                            {p[0].trigger.trigger_id: getattr(p[2], "current", None) for p in pending})
     pending = [(d, *rest) for d, (_, *rest) in zip(checked, pending)]
     # T-4333: an alert of a paper only family is recorded and scored but silent (the baseline's lane_paper.mark): never an alert, never an inbox row
+    standing = standing | lane_paper.without_edge((p[0] for p in pending), deps.edge_gate)   # owner 9 Dec 2026: live needs an edge
     pending = [(replace(d, state=lane_paper.PAPER) if d.state == record.ALERTED and d.trigger.family in standing else d, *rest)
                for d, *rest in pending]
     results = []

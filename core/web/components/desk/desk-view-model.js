@@ -132,7 +132,7 @@ export const whyTitleOf = row => (row?.kind === 'idea' ? 'Why it fired' : row?.k
  *  else the first Watch row; null on an empty Desk (the case cards then say there is no idea under this choice, T-4056). */
 export function defaultRow(sections) {
   const band = id => (sections || []).find(s => s.id === id)?.rows || [];
-  return band('act')[0] || band('watch')[0] || band('last')[0] || null;   // T-3637: off-market, the last session's first idea
+  return band('act')[0] || band('watch')[0] || band('last')[0] || band('info')[0] || null;   // off-market the last session's, else the first Info row
 }
 
 /** One line per part the server could not build: "Your positions could not be read: <reason>". A part a viewer may not

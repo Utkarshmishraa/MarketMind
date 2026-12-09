@@ -73,7 +73,7 @@ export function partRows(mood) {
     // service could not read (a status other than OK, or no reading) draws no lean word, only the service's reason
     const none = p.reading == null || (p.status != null && p.status !== 'OK');
     const lean = none ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
-    return {key: p.key, label: p.name, value: none ? 'No data' : `${SIGN(p.reading)} ${lean}`,
+    return {key: p.key, label: p.name, value: none ? 'No data' : p.reading === 0 ? 'Neutral' : `${SIGN(p.reading)} ${lean}`,
       tone: none ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
       sentence: inWords([sentenceOf(p.reason), p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
         .filter(Boolean).join(' '))};

@@ -12,6 +12,10 @@ job run_retention (backtest.sandbox.run_retention night), only behind a verified
   ``migration_backups.keep_newest`` copies of each database and every copy younger than ``keep_days``. Reached: only
   the folders the jobs container may write (jobs-state, replay-data, insight-data-state).
 
+* One-off folders (owner 9 Dec 2026: "clean up and remove what is not used or required"): a folder nothing reads, named
+  in ``one_off_folders.folders`` (the 8 Nov replay investigation ``replay-check/``, 3.5 GB), is packed whole as
+  ``one-off=<folder>/`` and removed on the same terms as a migration copy.
+
 Both are DATA (results and copies of databases), so the owner rule of 6 Nov 2026 applies: the same mechanism as the run
 folders (run_retention, shared.contracts.archive_copy): what would go is packed into the archive outbox
 (``gate-versions=<version>/``, ``migration-backup=<id>/``: gzip files plus manifest.json with each file's SHA-256 and
@@ -34,7 +38,7 @@ from shared.contracts import archive_copy
 
 SETTINGS_FILE = Path(__file__).resolve().parents[2] / "config" / "storage_retention.yaml"
 PACKAGE_SCHEMA = "mm.store_archive.v1"
-GATE_KIND, BACKUP_KIND = "gate-versions", "migration-backup"
+GATE_KIND, BACKUP_KIND, ONE_OFF_KIND = "gate-versions", "migration-backup", "one-off"
 MAX_WAITING_PACKAGES = 5   # packages of these kinds waiting for the external drive: stop packing (each is more on D:)
 GZIP_LEVEL = 6
 BACKUP_ROOTS_ENV = ("MIA_JOBS_STATE_DIR", "MIA_BACKTEST_DATA_DIR", "INSIGHT_DATA_CACHE")   # writable in the jobs container
@@ -54,6 +58,10 @@ def load_settings(path: Path = SETTINGS_FILE) -> dict:
                 raise ValueError(f"{path}: {key} must be a whole number of at least 1")
     if not float(compaction["min_free_mb"]) > 0 or not 0 < float(compaction["min_free_ratio"]) <= 1:
         raise ValueError(f"{path}: compaction thresholds out of range")
+    one_off = data["one_off_folders"]
+    if not isinstance(one_off.get("enabled"), bool) or not all(isinstance(f, str) and f and "/" not in f and f != ".."
+                                                              for f in one_off.get("folders") or []):
+        raise ValueError(f"{path}: one_off_folders needs enabled true/false and plain folder names")
     return data
 
 
@@ -70,7 +78,7 @@ def _read_json(path: Path) -> dict | None:
 
 
 def _waiting(outbox: Path) -> int:
-    return sum(1 for p in outbox.glob("*=*") if p.name.split("=", 1)[0] in (GATE_KIND, BACKUP_KIND)
+    return sum(1 for p in outbox.glob("*=*") if p.name.split("=", 1)[0] in (GATE_KIND, BACKUP_KIND, ONE_OFF_KIND)
                and not (p / archive_copy.RECEIPT).is_file())
 
 
@@ -85,6 +93,7 @@ def _pack(outbox: Path, name: str, kind: str, now: datetime, items: list[tuple[s
     entries = []
     for stored, source in items:
         out = tmp / "files" / f"{stored}.gz"
+        out.parent.mkdir(parents=True, exist_ok=True)   # a folder's files keep their sub-folders
         with open(out, "wb") as dst, gzip.GzipFile(filename="", mode="wb", fileobj=dst, compresslevel=GZIP_LEVEL,
                                                    mtime=0) as gz:
             if isinstance(source, bytes):
@@ -231,6 +240,33 @@ def backups_night(roots: list[Path], outbox: Path, now: datetime, settings: dict
     return out, packed
 
 
+def one_off_night(roots: list[Path], outbox: Path, now: datetime, settings: dict, *, budget: int) -> list[dict]:
+    """The named one-off folders found in a root: packed whole, removed only behind the verified external copy."""
+    out, packed = [], 0
+    for name in settings["folders"]:
+        for folder in (r / name for r in roots if (r / name).is_dir()):
+            files = sorted(p for p in folder.rglob("*") if p.is_file())
+            pkg = outbox / f"{ONE_OFF_KIND}={name}"
+            row = {"folder": str(folder)}
+            action, reason = _decide(pkg, {p.relative_to(folder).as_posix(): archive_copy.sha256_file(p) for p in files})
+            if action == "pack":
+                if packed >= budget:
+                    out.append({**row, "action": "kept", "reason": "packages already wait for the external drive copy"})
+                    continue
+                _pack(outbox, pkg.name, ONE_OFF_KIND, now, [(p.relative_to(folder).as_posix(), p) for p in files],
+                      source=str(folder))
+                packed += 1
+                out.append({**row, "action": "packed", "reason": reason or "packed into the archive outbox; removed "
+                                                                          "after its verified external-drive copy"})
+            elif action == "remove":
+                shutil.rmtree(folder)
+                shutil.rmtree(pkg)
+                out.append({**row, "action": "removed", "files": len(files)})
+            else:
+                out.append({**row, "action": action, "reason": reason})
+    return out
+
+
 # ── the night ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _gate_store_path() -> Path | None:
@@ -242,10 +278,10 @@ def _gate_store_path() -> Path | None:
 
 def night(now: datetime | None = None, *, outbox: Path, settings: dict | None = None, store_path: Path | None = None,
           current: str | None = None, roots: list[Path] | None = None) -> dict:
-    """{gate_versions: [...], migration_backups: [...], compaction: {...} | None, notes: [...]}."""
+    """{gate_versions: [...], migration_backups: [...], one_off_folders: [...], compaction: {...} | None, notes: [...]}."""
     now = now or datetime.now(timezone.utc)
     settings = settings or load_settings()
-    result: dict = {"gate_versions": [], "migration_backups": [], "compaction": None, "notes": []}
+    result: dict = {"gate_versions": [], "migration_backups": [], "one_off_folders": [], "compaction": None, "notes": []}
     budget = MAX_WAITING_PACKAGES - _waiting(outbox)
     gate = settings["gate_versions"]
     if not gate["enabled"]:
@@ -275,7 +311,14 @@ def night(now: datetime | None = None, *, outbox: Path, settings: dict | None = 
     if not backups["enabled"]:
         result["notes"].append("migration_backups is off (core/config/storage_retention.yaml): no copy touched")
     else:
-        rows, _packed = backups_night(roots if roots is not None else backup_roots(), outbox, now, backups,
-                                      budget=budget)
+        rows, packed = backups_night(roots if roots is not None else backup_roots(), outbox, now, backups,
+                                     budget=budget)
+        budget -= packed
         result["migration_backups"] = rows
+    one_off = settings.get("one_off_folders") or {"enabled": False}
+    if not one_off["enabled"]:
+        result["notes"].append("one_off_folders is off (core/config/storage_retention.yaml): no folder touched")
+    else:
+        result["one_off_folders"] = one_off_night(roots if roots is not None else backup_roots(), outbox, now, one_off,
+                                                  budget=budget)
     return result

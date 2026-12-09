@@ -64,7 +64,8 @@ describe('T-2642 performance model', () => {
     expect(view.title).toBe('Week 2026-W45');
     expect(view.lines.find(l => l.key === 'stages').text).toBe('stop hit 3');
     expect(view.lines.find(l => l.key === 'failures').text).toBe('false breakout (2)');
-    expect(view.face.map(l => l.text)).toEqual(['0 ideas · 0 closed', 'top reason: false breakout']);
+    expect(view.face.map(l => l.text)).toEqual(['0 outcome records · 0 paper closes', 'top reason: false breakout']);
+    expect(view.lines.find(l => l.key === 'types')?.head).toBe('Best paper idea types across all sessions');
     const drift = summaryLines({status: 'OK', drift: [{family: 'F', side: 'BUY', drift_rupees: -1250}, {family: 'G', side: 'SELL', drift_rupees: 40}]});
     expect(drift.lines.find(l => l.key === 'drift').text).toBe('f buy −₹1,250 · g sell +₹40');   // the rupee sign, never "Rs"
     expect(summaryLines({status: 'UNAVAILABLE', reason: 'none yet'})).toMatchObject({empty: 'No summary yet', why: 'none yet'});

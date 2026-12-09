@@ -220,6 +220,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     decisions = await fire_context.check_scored(decisions, deps, day, at, regimes)
     stages.lap(st.CHECKS)
     standing = frozenset(await asyncio.to_thread(deps.paper_families)) if deps.paper_families is not None else frozenset()
+    standing = standing | lane_paper.without_edge((d for d, _ in decisions), deps.edge_gate)   # owner 9 Dec 2026: live needs an edge
     decisions = lane_paper.mark(decisions, scfg, ecfg, standing)   # paper mode (17 Nov) and paper only families (19 Nov): no list room, cap or budget below
     # the short list: this close's alerts best score first, none past the session's limit
     decisions.sort(key=lambda pair: (pair[0].state != record.ALERTED, -pair[1]))
@@ -239,7 +240,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         was = None   # T-4012: the levels a still-alerted decision held before the list or the cap refused it
         full = (room is not None and room <= 0) or (close_room is not None and close_room <= 0)
         if decision.state == record.ALERTED and full:
-            words = (f"Not alerted: today's list is full ({per_day} alerts)" if room is not None and room <= 0
+            words = (f"Not alerted: today's limit of {per_day} live idea(s) is used up; this one ranked below them" if room is not None and room <= 0
                      else f"Not alerted: {per_close} better-scored alert(s) on this close")
             full = check.Verdict(False, qualify.LIST_FULL, True, words, dict(decision.verdict.facts))
             was = refused_paper.levels_of(decision)

@@ -98,9 +98,10 @@ def test_live_and_ready_wait_for_the_warm_and_the_first_read_after_uses_its_answ
         body = client.get("/health/ready").json()
         assert body["checks"]["warm"] is True and body["startup_warm"]["state"] == "warm"
         assert {r["status"] for r in body["startup_warm"]["reads"].values()} == {200}
-        assert len(builds) == 1                     # the warm built the Trades view (its closed legs) once
+        warm_builds = len(builds)                   # the warm's own reads of the closed legs (day score + Trades view)
+        assert warm_builds >= 1
         assert client.get(dict(trades_reads())["view"]).status_code == 200
-        assert len(builds) == 1                     # the browser's first read: the warm's kept view, no build
+        assert len(builds) == warm_builds           # the browser's first read: the warm's kept view, no new build
     assert sorted(calls) == sorted(path for _, path in trades_reads())   # concurrent: any order
 
 

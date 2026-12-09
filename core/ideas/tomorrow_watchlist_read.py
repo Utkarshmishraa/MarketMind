@@ -674,7 +674,8 @@ def view(row: dict | None, previous: dict | None, gift: Mapping | None, now: dat
                               "This is a rough guess."}
         for p in picks:
             first = (p.get("types") or [{}])[0]
-            if gap and first.get("level") is not None and (gap > 0) == (result.direction(first) == "up"):
+            # a gap that shows as 0.0% points neither way: no "higher open (+0.0%)" note
+            if round(gap, 1) and first.get("level") is not None and (gap > 0) == (result.direction(first) == "up"):
                 p["gap_note"] = (f"GIFT NIFTY points to a {'higher' if gap > 0 else 'lower'} open "
                                  f"({result.signed(gap, 1)}). The price may already be past this level at the open.")
     return out

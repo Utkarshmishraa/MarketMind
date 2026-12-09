@@ -44,9 +44,10 @@ describe('T-1221 Start AI', () => {
     const off = view({model: {state: 'unavailable', checked_at: at, detail: 'AI service unreachable (ConnectError): it may be off'} as AiModelState});
     expect(button(off)?.[0]).toContain(' disabled=""');
     expect(off).toContain('it may be off');
+    expect(button(off)?.[1]).not.toMatch(/not known/i);   // plain words on the button
     expect(view({model: null})).toContain('not checked yet');
     // T-2868 (live 5 Nov: 'Model —'): with no model named the row says why
-    expect(off).toMatch(/>Model<\/span><b[^>]*>not known: no answer<\/b>/);
+    expect(off).toMatch(/>Model<\/span><b[^>]*>no answer from the status check<\/b>/);
     expect(view({model: {state: 'idle', checked_at: at, models: []} as AiModelState})).toMatch(/>Model<\/span><b[^>]*>none loaded<\/b>/);
   });
 

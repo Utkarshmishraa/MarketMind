@@ -141,3 +141,15 @@ describe('recorded status dates (T-1625)', () => {
     expect(view.finished.map(r => r.id).sort()).toEqual(['T-31', 'T-32']);
   });
 });
+
+describe('plain titles of generated rows', () => {
+  it('reads a decision row as a decision and drops an auto-made tag', () => {
+    expect(plainTitle('D Owner decision: should a stop move?')).toBe('Decision: should a stop move?');
+    expect(plainTitle('[perf] read holdings over budget')).toBe('read holdings over budget');
+  });
+  it('the summary uses the true counts, not the few rows drawn', () => {
+    const view = boardView([row('T-1', 'TODO', 'P2 · a')], NOW, {needs_you: 0, in_progress: 0, todo: 59, built: 0, finished_week: 0});
+    expect(view.counts.todo).toBe(59);
+    expect(view.todo.length).toBe(1);
+  });
+});

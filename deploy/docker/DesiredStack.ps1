@@ -86,6 +86,9 @@ function Get-MmDesiredMap {
     if ($rec) { foreach ($s in $Services) { $e = Get-MmEffectiveSha -Rec $rec -Service $s; if ($e) { $map[$s] = $e } } }
     if (-not $GoodFile) { $GoodFile = Join-Path $LocalData $(if ($Record -eq 'collector') { 'deploy-smoke\last-good-collector.txt' } else { 'deploy-smoke\last-good.txt' }) }
     $good = Read-MmGoodSha8 $GoodFile
+    # T-4338 (4 Dec): no record and no readable last-good.txt used to mean "run a deploy first", so a Docker restart could not
+    # recover the verified stack. The newest passed commit in good-history.txt (newest first, same folder) is the next best.
+    if (-not $good -and $Record -eq 'app') { $good = Read-MmGoodSha8 (Join-Path (Split-Path $GoodFile -Parent) 'good-history.txt') }
     if ($good) { foreach ($s in $Services) { if (-not $map.ContainsKey($s)) { $map[$s] = $good } } }
     return $map
 }

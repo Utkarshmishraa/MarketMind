@@ -44,6 +44,14 @@ describe('T-3813 Charts rail: research signals grouped, counted and paged', () =
     expect(plainRuleName('', 'SOME_RULE')).toBe('SOME_RULE');
   });
 
+  it('a saved strategy is named in words, not by its file name; build asides are dropped', () => {
+    expect(plainRuleName('Retune (live My strategy banknifty-trend-calls-same-day): its own candle length x MA base')).toBe('banknifty trend calls same day (retuned)');
+    expect(plainRuleName('Retune (research-status My strategy owner-p1-index-calls-late): x')).toBe('owner p1 index calls late (retuned)');
+    expect(plainRuleName("Equity breakout, live signals, cash delivery buy (the family's own cost): baseline for BREAKOUT_FUT")).toBe('Equity breakout, live signals, cash delivery buy');
+    expect(plainRuleName('MACD(12,26,9) signal cross with ADX(14) 25 or more (the ADX filter on the existing MACD row); out at the opposite cross')).toBe('MACD(12,26,9) signal cross with ADX(14) 25 or more');
+    expect(plainRuleName('Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): all signals / none')).toBe('Sideways-day filter on EMA 9/20 cross, 30 min breakout');
+  });
+
   it('one row per rule x name x side with its signal count; the small groups first', () => {
     const rows = firedRows(FIRED);
     expect(rows).toHaveLength(40 + 1 + 1);   // not 243

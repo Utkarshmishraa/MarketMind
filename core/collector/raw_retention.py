@@ -511,14 +511,18 @@ def raw_days(root: Path) -> List[date]:
 
 def apply(root: Path, today: date, keep_sessions: int, near_money_pct: float,
           sources: Callable[[date], Tuple[Optional[Set[str]], Optional[str]]], *, outbox: Optional[Path] = None,
-          now: Callable[[], datetime] = lambda: datetime.now(UTC), group_rows: int = GROUP_ROWS) -> dict:
+          now: Callable[[], datetime] = lambda: datetime.now(UTC), group_rows: int = GROUP_ROWS,
+          dry_run: bool = False) -> dict:
     """The retention run. ``sources(day)`` -> (tradingsymbols the day's signals, ideas, lane picks and positions named,
     None) or (None, why they cannot be read). A day older than ``keep_sessions`` trading sessions is reduced (once),
-    then its originals are deleted only behind the two checks of the module docstring. 0 = keep everything whole."""
+    then its originals are deleted only behind the two checks of the module docstring. 0 = keep everything whole.
+    T-4339 ``dry_run``: read-only report of the same run: nothing is reduced, deleted or recorded; ``would_reduce`` holds
+    per day the tokens and raw rows kept forever versus reduced, ``would_remove`` the days whose originals would go."""
     import shared.session
     root = Path(root)
     cutoff = shared.session.oldest_kept_session(today, keep_sessions) if keep_sessions else None
     reduced, removed, kept, failed = [], [], {}, []
+    would_reduce: Dict[str, dict] = {}
     for day in raw_days(root):
         if cutoff is None or day >= cutoff:
             continue
@@ -534,6 +538,13 @@ def apply(root: Path, today: date, keep_sessions: int, near_money_pct: float,
                     continue
                 stats, ranges = scan(files)
                 keep = keep_reasons(stats, ranges, ledger, named, near_money_pct)
+                if dry_run:
+                    would_reduce[iso] = {
+                        "kept_tokens": sum(1 for t in stats if t in keep), "reduced_tokens": sum(1 for t in stats if t not in keep),
+                        "kept_rows": sum(v["rows"] for t, v in stats.items() if t in keep),
+                        "reduced_rows": sum(v["rows"] for t, v in stats.items() if t not in keep),
+                        "raw_bytes": sum(f.stat().st_size for f in files)}
+                    continue
                 record = reduce_day(root, day, keep, stats, files,
                                     {"keep_raw_sessions": int(keep_sessions), "near_money_pct": float(near_money_pct),
                                      "keep_tiers": list(KEEP_TIERS)}, group_rows)
@@ -544,6 +555,9 @@ def apply(root: Path, today: date, keep_sessions: int, near_money_pct: float,
             if reason:
                 kept[iso] = f"originals kept: {reason}"
                 continue
+            if dry_run:
+                removed.append(iso)
+                continue
             safe = raw_day_dir(root, day).resolve()
             for path in files:
                 if path.is_symlink() or not path.resolve().is_relative_to(safe):
@@ -553,6 +567,10 @@ def apply(root: Path, today: date, keep_sessions: int, near_money_pct: float,
             removed.append(iso)
         except Exception as exc:
             failed.append({"day": iso, "error": f"{type(exc).__name__}: {str(exc)[:200]}"})
+    if dry_run:
+        return {"schema": SCHEMA, "dry_run": True, "day": today.isoformat(), "keep_raw_sessions": int(keep_sessions),
+                "near_money_pct": float(near_money_pct), "oldest_kept": cutoff.isoformat() if cutoff else None,
+                "would_reduce": would_reduce, "would_remove": removed, "kept": kept, "failed": failed}
     record_out = {"schema": SCHEMA, "at": now().astimezone(UTC).isoformat(), "day": today.isoformat(),
                   "keep_raw_sessions": int(keep_sessions), "near_money_pct": float(near_money_pct),
                   "oldest_kept": cutoff.isoformat() if cutoff else None, "reduced": reduced, "removed": removed,

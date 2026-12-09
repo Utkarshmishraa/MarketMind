@@ -36,8 +36,10 @@ export function giftLine(gift) {
   const range = Array.isArray(gift.range_pct) && gift.range_pct.length === 2 && gift.range_pct.every(v => Number.isFinite(Number(v)))
     ? ` (likely between ${signedNumber(Number(gift.range_pct[0]), 1, '%')} and ${signedNumber(Number(gift.range_pct[1]), 1, '%')})` : '';
   const err = Number(gift.summary?.mean_abs_error_pct), n = Number(gift.summary?.sessions);
+  // once the service has enough sessions behind it (its own proven_after_sessions) the estimate is no longer "not yet proven"
+  const proved = Number.isFinite(n) && Number.isFinite(Number(gift.summary?.proven_after_sessions)) && n >= Number(gift.summary.proven_after_sessions);
   const howGood = Number.isFinite(err) && Number.isFinite(n) && n > 0
-    ? ` It is an estimate, off by about ${err.toFixed(1)}% on average over the last ${n} sessions, not yet proven.` : ' It is an estimate, not yet proven.';
+    ? ` It is an estimate, off by about ${err.toFixed(1)}% on average over the last ${n} sessions${proved ? '' : ', not yet proven'}.` : ' It is an estimate, not yet proven.';
   // T-4263 (live 20 Nov: three different gap figures): the basis is said, the estimate is against the NSE NIFTY close
   return `GIFT NIFTY points to an opening near ${signedNumber(pct, 1, '%')} against the NSE NIFTY close${range}.${howGood}`;
 }

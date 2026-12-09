@@ -22,7 +22,7 @@ import logging
 from datetime import date, datetime, timedelta
 
 import shared.session
-from ideas import bar_source
+from ideas import bar_source, family_standing
 from ideas import clock as clk
 from ideas.clock import IST
 from ideas.ideas import ban_gate, liquidity, my_strategies, pacing
@@ -341,7 +341,7 @@ class LiveLane:
                         ban=lambda day: ban_gate.status(getattr(svc, "ban_list", None), day),
                         first_bar=lambda token, day: bar_source.first_bar(token=token, day=day), bar_levels=True,
                         sleep=clk.sleep, alerted=self.confirm_soon,
-                        paper_families=self.paper_families)
+                        paper_families=self.paper_families, edge_gate=family_standing.edge_gate)
 
     def paper_families(self) -> frozenset:
         """The families that are paper only now (the owner's list and the nightly demotions, ideas/family_standing.py),

@@ -117,7 +117,7 @@ export function holdingsViewCards(view, {showRupees, kiteAt, closed = false, new
       {view.sectorsKnown ? <ul className="ui-state" data-testid="holdings-sectors">{view.sectors.map((s) => <li key={s.sector}>{s.sector} {share(s.pct)}</li>)}</ul> : null}
       {view.sectorNote ? <p className="ui-state" data-testid="holdings-sector-note">{view.sectorNote}</p> : null}
       {view.sectorSources?.length ? <p className="ui-state" data-testid="holdings-sector-source">Sectors: {view.sectorSources.join('; ')}</p> : null}
-      {view.excluded > 0 ? <p className="ui-state" data-testid="holdings-excluded">{view.excluded} holding(s) left out: value unavailable</p> : null}
+      {view.excluded > 0 ? <p className="ui-state" data-testid="holdings-excluded">{view.excluded} {view.excluded === 1 ? 'holding' : 'holdings'} left out: Kite sent no value for {view.excluded === 1 ? 'it' : 'them'}</p> : null}
       <p className="ui-state">Shares only: you set your own limits (advisory).</p>
     </div>});
   return cards;

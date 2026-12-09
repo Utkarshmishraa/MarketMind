@@ -25,6 +25,11 @@ retention:
   # totals come from operational_minutes (kept), older days stay in the verified archive files and the nightly backup.
   operations_events_days: 7
   operations_reports_days: 14
+  # T-4247: the per-call Kite rows (one row per Kite call or read: 325 k + 238 k rows in 7 days of a 905 MB file) keep
+  # only this many days raw. Their per-minute counts are folded into operational_minutes and the *_window summary rows
+  # (kept the full 7 days) carry the per-caller totals; the raw rows go to the verified archive files like any other day.
+  high_volume_events: [market_data_upstream, kite_market_request]
+  high_volume_events_days: 2
   # T-567: decision evidence (orchestrator-evidence.sqlite3) older than this is archived (verified daily
   # decision-evidence-<day>.jsonl.gz under archive.root, kept indefinitely) and only then removed from the hot file.
   # 30 days (to calibrate): covers one monthly expiry cycle, so the evidence behind any alert whose contract can still
