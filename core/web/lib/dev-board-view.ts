@@ -141,10 +141,13 @@ const SHA_RX = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/g;
 /** A ticket's words as the owner reads them: no ticket codes, commit ids or code names; who/when prefix dropped. */
 export function plainTitle(title: unknown): string {
   const raw = String(title || '');
-  let s = stripPrefixes(raw.replace(/\*\*/g, ''));
+  // a decision row's "D Owner decision: ..." marker reads "Decision: ..."; an auto-made "[perf]" tag is dropped
+  const decision = /^\s*D\s+owner\s+decision\b/i.test(raw);
+  let s = stripPrefixes(raw.replace(/\*\*/g, '').replace(/^\s*D\s+(?=owner\s+decision\b)/i, '').replace(/^\s*\[[a-z]+\]\s*/i, ''));
+  if (decision) s = `Decision: ${s}`;
   const before = s;
   s = s.replace(/^(?:owner|user)(?:,)?\s+\d{1,2}\s+[a-z]{3,9}(?:\s+20\d\d)?(?:\s+~?[\d:]+(?:\s*(?:ist|am|pm))?)?\s*(?:night|evening|morning)?\s*[:,-]\s*/i, '');
-  const prefixed = s !== before;
+  const prefixed = s !== before || decision;
   s = s.replace(CODE_RX, '').replace(SHA_RX, '');
   s = plainText(s);
   s = s.replace(/`/g, '').replace(/\(\s*[,;/]?\s*\)/g, '').replace(/\s+([,.;:)])/g, '$1').replace(/\(\s+/g, '(')

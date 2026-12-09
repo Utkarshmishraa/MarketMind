@@ -10,7 +10,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
 import {useLiveQuery} from '@/lib/use-live-query';
-import {boardView, truncationNote, groupBy, releaseRows, todayLine, todayTickets, viewRow, listRows, filterRows, sectionUrl, stateWords, severityOptions, SECTIONS, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS} from '@/lib/dev-board-view';
+import {boardView, truncationNote, groupBy, releaseRows, todayLine, todayTickets, viewRow, listRows, filterRows, sectionUrl, stateWords, severityOptions, SECTIONS, STAGES, VIEW, AREAS, GOALS, PRIORITY_WORDS, NO_PRIORITY} from '@/lib/dev-board-view';
 import styles from './DevelopmentBoard.module.css';
 import PageHeader from './ui/PageHeader';
 import IconButton from './ui/IconButton';
@@ -40,6 +40,9 @@ export const BOARD_URL = '/api/development/board';
 export const SUMMARY_URL = `${BOARD_URL}?summary=1`;
 const SEARCH_WAIT_MS = 250;   // the search asks the board once typing pauses this long
 const STAGE_LABEL = Object.fromEntries(STAGES.map(s => [s.id, s.label]));
+
+/** A status that is only the board's state word (TODO) reads as the stage's own plain meaning. */
+function statusWords(row){const stage=STAGES.find(s=>s.id===row.stage);return !row.status?'No status written':stage&&row.status.trim().toUpperCase()===String(row.state).toUpperCase()?stage.help:row.status;}
 
 function savedTime(value){const date=value?new Date(value):null;return date&&Number.isFinite(date.getTime())?`${istDateTime(date,true)} IST`:'Unavailable';}
 
@@ -191,7 +194,7 @@ function Toolbar({filters, setFilters, severities}) {
   return <div className={styles.toolbar}>
       <input aria-label="Search tasks" placeholder="Search words or a ticket number" value={query} onChange={set('query')} />
       <label>Stage <select value={stage} onChange={set('stage')}><option value="All">All</option>{STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}</select></label>
-      <label>Priority <select value={priority} onChange={set('priority')}><option value="All">All</option>{Object.values(PRIORITY_WORDS).map(word => <option key={word}>{word}</option>)}</select></label>
+      <label>Priority <select value={priority} onChange={set('priority')}><option value="All">All</option>{[...Object.values(PRIORITY_WORDS), NO_PRIORITY].map(word => <option key={word}>{word}</option>)}</select></label>
       <label>Severity <select value={severity} onChange={set('severity')}><option value="All">All</option>{severities.map(word => <option key={word}>{word}</option>)}</select></label>
       <label>Goal <select value={goal} onChange={set('goal')}><option>All</option>{GOALS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
       <label>Area <select value={area} onChange={set('area')}><option>All</option>{AREAS.map(([name]) => <option key={name}>{name}</option>)}</select></label>
@@ -258,7 +261,8 @@ function Architecture() {
  * row from the first paint (a long line wrapped About and dropped the tabs ~31 px on load: CLS 0.51 at 390x844). The
  * hidden form is display:none, so a screen reader reads only one. */
 function HeaderLine({view}) {
-  const short = `${view.waiting.length} need you · ${view.building.length} building · ${view.todo.length} to do`;
+  const {needs_you, in_progress, todo} = view.counts;
+  const short = `${needs_you} need you · ${in_progress} building · ${todo} to do`;
   return <span data-testid="dev-summary">
     <span className={styles.metaLong}>{view.summary}</span>
     <span className={styles.metaShort} title={view.summary}>{short}</span>
@@ -315,8 +319,8 @@ export default function DevelopmentBoard({initialView = 'overview'}){
     {/* T-1666: the task opens in the app's one drawer (no dimmed overlay); the board stays readable beside it */}
     <DrawerEntry open={Boolean(selected&&selectedRow)} id="dev-task" openKey={selected||''} onClose={close} title={selectedRow?.title}>
       {selectedRow?<section className={styles.task} data-testid="dev-task">
-      <p className={styles.meaning}>{selectedRow.stage?STAGE_LABEL[selectedRow.stage]:'Reference'} · {selectedRow.goal} · {selectedRow.area} · {selectedRow.dateNote}{selectedRow.stuck?` · ${selectedRow.blocked?'blocked':'stuck'}`:''} · ticket {selectedRow.id}</p>
-      <dl><dt>Where it stands</dt><dd>{selectedRow.status||'No status written'}</dd><dt>Owner</dt><dd>{selectedRow.raw.owner}</dd><dt>Reviewer</dt><dd>{selectedRow.raw.reviewer}</dd>
+      <p className={styles.meaning}>{selectedRow.dateSource==='recorded'?'':`${selectedRow.stage?STAGE_LABEL[selectedRow.stage]:'Reference'} · `}{selectedRow.goal} · {selectedRow.area} · {selectedRow.dateNote}{selectedRow.stuck?` · ${selectedRow.blocked?'blocked':'stuck'}`:''} · ticket {selectedRow.id}</p>
+      <dl><dt>Where it stands</dt><dd>{statusWords(selectedRow)}</dd><dt>Owner</dt><dd>{selectedRow.raw.owner}</dd><dt>Reviewer</dt><dd>{selectedRow.raw.reviewer}</dd>
         <dt>Files, acceptance and dependencies</dt><dd data-testid="dev-task-scope">{scopeText}</dd><dt>Section</dt><dd>{selectedRow.raw.section}</dd></dl>
       <button type="button" className="ui-btn" onClick={copyHandoff} disabled={!full}>{copied?'Copied':'Copy agent handoff'}</button></section>:null}
     </DrawerEntry>
