@@ -28,8 +28,13 @@ export const capitalChoices = (body, chosen) => (Array.isArray(body?.scenario_ru
   .map(rupees => ({rupees, label: capitalLabel(rupees), pressed: rupees === chosen}));
 
 function block(b) {
+  const hasEntries = isNum(b.taken) && b.taken > 0;
+  const hasWins = hasEntries && isNum(b.wins) && b.wins >= 0 && b.wins <= b.taken;
   return {taken: b.taken ?? 0, ideas: b.ideas ?? 0, perSession: isNum(b.taken_per_session) ? fixed(b.taken_per_session, 1) : '—',
     net: amountText(b.net_rupees), netTone: tone(b.net_rupees), ret: changeText(b.return_pct), fall: plainPct(b.max_drawdown_pct),
+    winRate: hasWins ? plainPct(100 * b.wins / b.taken) : '—',
+    winSample: hasWins ? `${b.wins} of ${b.taken} paper entries` : '',
+    meanNet: hasEntries && isNum(b.net_rupees) ? amountText(b.net_rupees / b.taken) : '—',
     worst: b.worst_day ? `${amountText(b.worst_day.rupees)} (${changeText(b.worst_day.pct)}) on ${day(b.worst_day.session)}` : 'no losing day',
     month: amountText(b.net_rupees_per_month)};
 }
@@ -49,6 +54,7 @@ export function familyRows(body) {
   const reasons = body?.reasons || {};
   return (Array.isArray(body?.families) ? body.families : []).map(f => ({
     key: f.family, title: names[f.family] || familyName(f.family), ideas: f.ideas, taken: f.taken,
+    winRate: block(f).winRate,
     lots: [f.lots ? `${f.lots} lot${f.lots === 1 ? '' : 's'}` : '', f.shares ? `${f.shares} shares` : ''].filter(Boolean).join(' · ') || 'none',
     net: amountText(f.net_rupees), tone: tone(f.net_rupees), ret: changeText(f.return_pct), fall: plainPct(f.max_drawdown_pct),
     worst: f.worst_day ? `${amountText(f.worst_day.rupees)} on ${day(f.worst_day.session)}` : '—', skips: skipText(f.skipped, reasons)}));

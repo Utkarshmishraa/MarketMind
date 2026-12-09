@@ -94,7 +94,7 @@ describe('T-2514 the restored server items on Health', () => {
     ['rec', 'Stopped: Last poll 200 s ago (one poll a minute) · no timing evidence for the evening review; nothing else is affected', 'Stopped',
       null, /Start the session recorder by hand/],
     ['market', 'Late: last update 6 min ago, it should be within 3 min', 'Late · 6 min',
-      null, /service cards on this tab/],
+      null, 'Check Data collection for stale or missing market data.'],
   ])('%s to fix: its served glance and words, and its fix in the drawer', (id, words, glance, action, todo) => {
     const s = healthSummary({board: board(servedReadiness({[id]: {level: 'act', words, glance}}))});
     expect(byId(s.items)[id]).toMatchObject({urgency: 'act', state: glance, text: words, action});

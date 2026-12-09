@@ -64,6 +64,23 @@ describe('T-2445 health summary', () => {
     expect(all.backups.action).toMatchObject({kind: 'link', href: '/system#storage-act'});   // UI refinement ST5: the stores are Health's
   });
 
+  it('points capture and calendar warnings to the relevant checks', () => {
+    const r = calm();
+    r.board.header.readiness = servedReadiness({
+      data: {level: 'watch', glance: 'Capture gap'},
+      market: {level: 'watch', glance: 'Collection gap'},
+      cal: {level: 'watch', glance: 'Ends soon'},
+    });
+
+    const items = byId(healthSummary(r).items);
+    expect(items.data.todo).toBe('Check Data collection for missing ticks or bars.');
+    expect(items.market.todo).toBe('Check Data collection for stale or missing market data.');
+    expect(items.cal).toMatchObject({
+      todo: 'Check holiday calendar coverage in Jobs.',
+      action: {kind: 'link', href: '/system#jobs-chain', label: 'Open Jobs'},
+    });
+  });
+
   it('says a read that did not answer plainly (could not check), never as fine', () => {
     const s = healthSummary({failed: {board: true, storage: true}});
     expect(s.items.every(x => x.level === 'unknown' && x.word === 'Could not check' && x.urgency === 'watch')).toBe(true);

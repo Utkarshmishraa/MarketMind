@@ -11,7 +11,7 @@ import {usePaperCapitalCard} from '../components/paper-ledger/PaperCapital';
 const REASONS = {NOT_AFFORDABLE_RISK: 'not affordable: one lot risks more than the risk budget', HEAT_CAP: 'heat cap: too much risk already open'};
 const block = (net, over = {}) => ({ideas: 100, taken: 4, skipped: {NOT_AFFORDABLE_RISK: 90, HEAT_CAP: 6}, lots: 4, shares: 0, net_rupees: net,
   return_pct: net / 1000, max_drawdown_pct: 1.5, worst_day: net < 0 ? {session: '2026-11-17', rupees: net, pct: net / 1000} : null,
-  net_rupees_per_month: net * 0.84, taken_per_session: 0.16, ...over});
+  net_rupees_per_month: net * 0.84, taken_per_session: 0.16, wins: 3, ...over});
 const body = (capital = 100000) => ({status: 'OK', capital_rupees: capital, label: 'PAPER / SIMULATED', reasons: REASONS, scenario_rupees: [100000, 200000],
   note: 'PAPER / SIMULATED: replayed', slippage: 'the paper cost basis of each session',
   rules: {risk_per_trade_pct: 0.5, risk_budget_rupees: 500, heat_cap_pct: 2, daily_loss_limit_pct: 2},
@@ -34,6 +34,9 @@ describe('paper capital model', () => {
     expect(one.label).toBe('1 lakh');
     expect(one.budget).toBe('₹500');
     expect(one.risk.net).toBe('−₹379');
+    expect(one.risk.winRate).toBe('75.0%');
+    expect(one.risk.winSample).toBe('3 of 4 paper entries');
+    expect(one.risk.meanNet).toBe('−₹95');
     expect(one.risk.skips).toEqual(['90 not affordable: one lot risks more than the risk budget', '6 heat cap: too much risk already open']);
     expect(one.oneLot.net).toBe('−₹68,720');
     expect(one.oneLot.worst).toContain('Tue 17 Nov');
@@ -51,9 +54,37 @@ describe('paper capital model', () => {
     expect(v.window).toContain('25 sessions');
     expect(capitalView({status: 'UNAVAILABLE'})).toBeNull();
   });
+  it('leaves rates and averages missing without any paper entries', () => {
+    const data = body();
+    data.scenarios[0].risk_budget = block(0, {taken: 0, wins: 0});
+    expect(scenarioRows(data)[0].risk).toMatchObject({winRate: '—', winSample: '', meanNet: '—'});
+  });
 });
 
 describe('paper capital card', () => {
+  it('shows an exploratory shortlist beside its baseline, with the paper sample and costs', () => {
+    const comparison = {
+      status: 'EXPLORATORY', max_candidates_per_session: 3,
+      limitations: 'Previously examined paper rows. Drawdown uses booked exits.',
+      baseline: block(-1745.50, {taken: 40, wins: 25, profit_factor: 0.6209, max_drawdown_pct: 2.6}),
+      shortlist: block(630.90, {ideas: 46, taken: 16, wins: 12, profit_factor: 1.4682, max_drawdown_pct: 0.81,
+        skipped: {NOT_PRICED: 25}}),
+    };
+    globalThis.__capital = () => ({data: {...body(), pullback_comparison: comparison}, error: null});
+    let out;
+    function Probe() { out = usePaperCapitalCard(); return null; }
+    renderToStaticMarkup(<Probe />);
+    const html = renderToStaticMarkup(out.detail);
+    expect(html).toContain('Rising-market pullback shortlist');
+    expect(html).toContain('Up to 3 candidates per session');
+    expect(html).toContain('12 of 16');
+    expect(html).toContain('75.0%');
+    expect(html).toContain('1.47');
+    expect(html).toContain('0.81%');
+    expect(html).toContain('25 unpriced candidates');
+    expect(html).toContain('Previously examined paper rows');
+  });
+
   it('the card carries the simulated label, the capital selector and the table of every capital', () => {
     globalThis.__capital = () => ({data: body(), error: null});
     let out;
@@ -66,7 +97,11 @@ describe('paper capital card', () => {
     expect(html).toContain('2 lakh');
     expect(html).toContain('Risk per trade ₹500');   // the sentences are in the popup: the face stays glance rows (T-2532)
     const detail = renderToStaticMarkup(out.detail);
+    expect(detail).toContain('Booked drawdown');
+    expect(detail).toContain('3 of 4 paper entries');
+    expect(detail).toContain('Still-open ideas are skipped');
     expect(detail).toContain('90 of 100 ideas risk more in one lot');
+    expect(detail).not.toContain('Rising-market pullback shortlist');
     expect(detail).toContain('data-testid="paper-capital-reading"');   // T-4313 item 5: one sentence on what the table says
     expect(detail).toContain('read each row by ideas taken');
     expect(detail).not.toMatch(/NOT_AFFORDABLE|HEAT_CAP/);

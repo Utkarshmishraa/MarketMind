@@ -522,6 +522,18 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && ARROW_D
 
 ## Tests (WSL, from PowerShell)
 
+For the detached Paper Capital timing audit, use the two extracted snapshot files described in [the timing audit](../evidence/2026-12-06-paper-timing-audit.md#reproduce).
+
+From `core/` in WSL:
+
+```bash
+/opt/marketmind/mia/.venv/bin/python -m ideas.paper_timing_audit \
+  --ledger-copy /mnt/e/marketmind-paper-audit-20261206/orchestrator-paper-ledger.sqlite3 \
+  --ideas-copy /mnt/e/marketmind-paper-audit-20261206/orchestrator.sqlite3 \
+  --capital 100000 --check-session 2026-12-04 --delays 0 5 15 30 60 120
+```
+
+
 ```powershell
 # One Python test file or folder (core services); add -k NAME to pick tests
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ideas/tests/test_t911_alert_service.py'

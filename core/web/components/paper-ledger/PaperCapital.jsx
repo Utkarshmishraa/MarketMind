@@ -9,6 +9,7 @@ import Loading from '@/components/ui/Loading';
 import {useState} from 'react';
 import {Chip, ChoiceChips, DataTable, DetailPanel} from '@/components/ui';
 import {usePaperCapital} from '@/hooks/usePaperLedger';
+import {fixed, sentenceMoney} from '@/lib/ui-core/money.js';
 import {CAPITAL_HELP, CAPITAL_TITLE, PAPER_CAPITAL_LABEL, capitalChoices, capitalLabel, capitalView} from './paper-capital';
 import own from './PaperToday.module.css';
 import fig from '@/components/backtesting/BacktestScreens.module.css';
@@ -23,10 +24,11 @@ const SCENARIO_COLUMNS = [
   col('taken', 'Ideas a day', r => r.risk.perSession, {align: 'end', label: 'Ideas taken a day (risk rule)'}),
   col('net', 'After costs', r => <span className={fig.fig} data-tone={r.risk.netTone}>{r.risk.net}</span>, {align: 'end', label: 'After costs (risk rule)'}),
   col('ret', 'Return', r => <span className={fig.fig} data-tone={r.risk.netTone}>{r.risk.ret}</span>, {align: 'end', label: 'Return (risk rule)'}),
-  col('fall', 'Biggest fall', r => r.risk.fall, {align: 'end', label: 'Biggest fall (risk rule)'}),
+  col('wins', 'Win rate', r => r.risk.winRate, {align: 'end', label: 'Win rate (risk rule)'}),
+  col('fall', 'Booked drawdown', r => r.risk.fall, {align: 'end', label: 'Booked drawdown (risk rule)'}),
   col('month', 'About a month', r => <span className={fig.fig} data-tone={r.risk.netTone}>{r.risk.month}</span>, {align: 'end', label: 'About a month (risk rule)'}),
   col('oneNet', '1 lot each', r => <span className={fig.fig} data-tone={r.oneLot.netTone}>{r.oneLot.net}</span>, {align: 'end', label: 'After costs, 1 lot of every idea'}),
-  col('oneFall', 'Fall, 1 lot each', r => r.oneLot.fall, {align: 'end', label: 'Biggest fall, 1 lot of every idea'}),
+  col('oneFall', 'Drawdown, 1 lot each', r => r.oneLot.fall, {align: 'end', label: 'Booked drawdown, 1 lot of every idea'}),
 ];
 const FACE = ['capital', 'taken', 'net', 'ret', 'oneNet'];
 
@@ -36,7 +38,8 @@ const FAMILY_COLUMNS = [
   col('lots', 'Size', r => r.lots),
   col('net', 'After costs', r => <span className={fig.fig} data-tone={r.tone}>{r.net}</span>, {align: 'end'}),
   col('ret', 'Return', r => <span className={fig.fig} data-tone={r.tone}>{r.ret}</span>, {align: 'end'}),
-  col('fall', 'Biggest fall', r => r.fall, {align: 'end'}),
+  col('wins', 'Win rate', r => r.winRate, {align: 'end'}),
+  col('fall', 'Booked drawdown', r => r.fall, {align: 'end'}),
   col('worst', 'Worst day', r => r.worst),
   col('skips', 'Not taken', r => r.skips.join(' · ') || '—'),
 ];
@@ -54,16 +57,43 @@ function Table({label, columns, rows, face}) {
   return <DataTable label={label} columns={columns} rows={rows} rowKey={r => r.key} face={face} pageSize={10} />;
 }
 
+const COMPARISON_COLUMNS = [
+  col('name', 'Paper policy', r => r.name),
+  col('wins', 'Wins', r => r.taken ? `${r.wins} of ${r.taken} (${fixed(100 * r.wins / r.taken, 1)}%)` : '—', {align: 'end'}),
+  col('profitFactor', 'Profit factor', r => Number.isFinite(r.profit_factor) ? fixed(r.profit_factor, 2) : '—', {align: 'end'}),
+  col('net', 'After costs', r => sentenceMoney(r.net_rupees, {sign: true}), {align: 'end'}),
+  col('drawdown', 'Booked drawdown', r => `${fixed(r.max_drawdown_pct, 2)}%`, {align: 'end'}),
+];
+
+function PullbackComparison({comparison}) {
+  if (!comparison?.baseline || !comparison?.shortlist) return null;
+  const rows = [
+    {key: 'baseline', name: 'Existing replay', ...comparison.baseline},
+    {key: 'shortlist', name: 'Pullback shortlist', ...comparison.shortlist},
+  ];
+  const unpriced = comparison.shortlist.skipped?.NOT_PRICED ?? 0;
+  return <section aria-label="Rising-market pullback shortlist">
+    <h3 className={fig.sub}>Rising-market pullback shortlist</h3>
+    <p className={own.line}>Up to {comparison.max_candidates_per_session} candidates per session in recorded entry order.
+      {unpriced > 0 ? ` The replay skipped ${unpriced} unpriced candidate${unpriced === 1 ? '' : 's'}.` : ''}</p>
+    <Table label="Paper shortlist and baseline" columns={COMPARISON_COLUMNS} rows={rows} />
+    <p className={own.line}>{comparison.limitations}</p>
+  </section>;
+}
+
 /** The popup: the chosen capital by idea type and by instrument, with what was not taken and why. */
-function Detail({view}) {
+function Detail({view, comparison}) {
   return <div data-testid="paper-capital-detail">
     <DetailPanel label={`Paper on ${view.capitalText}`}
       tiles={[{key: 'net', label: 'After costs', value: view.total.net, foot: `${view.total.taken} of ${view.total.ideas} ideas taken`, tone: view.total.netTone},
         {key: 'ret', label: 'Return', value: view.total.ret, foot: view.window},
-        {key: 'fall', label: 'Biggest fall', value: view.total.fall, foot: view.total.worst}]}
+        {key: 'wins', label: 'Win rate after costs', value: view.total.winRate, foot: view.total.winSample},
+        {key: 'mean', label: 'Mean net per entry', value: view.total.meanNet},
+        {key: 'fall', label: 'Booked drawdown', value: view.total.fall, foot: view.total.worst}]}
       why={<><Chip tone="dec">{PAPER_CAPITAL_LABEL}</Chip> {view.rules[0]}</>}
       rows={[{key: 'sizing', label: 'Size', value: view.rules[1]}, {key: 'limits', label: 'Limits', value: view.rules[2]},
         {key: 'skips', label: 'Not taken', value: view.total.skips?.join(' · ') || null}, {key: 'slip', label: 'Slippage', value: view.slippage}]} />
+    <PullbackComparison comparison={comparison} />
     <h3 className={fig.sub}>By idea type, {view.capitalText}</h3>
     <Table label="Paper by idea type on this capital" columns={FAMILY_COLUMNS} rows={view.families} face={['title', 'taken', 'net', 'skips']} />
     <h3 className={fig.sub}>By instrument: what one lot costs and risks</h3>
@@ -71,6 +101,7 @@ function Detail({view}) {
       face={['name', 'risk', 'needs', 'passes']} />
     <p className={own.line}>{view.rules[0]}.{view.tooBig ? ` ${view.tooBig} of ${view.total.ideas} ideas risk more in one lot than this, so they are not taken.` : ''}</p>
     <p className={own.line}>1 lot each = one lot of every idea, whatever it risks, when the cash is there.</p>
+    <p className={own.line}>Still-open ideas are skipped. Drawdown uses booked exits and excludes moves while positions are open.</p>
     {/* T-4313 item 5 (live 20 Nov: the result got worse with more capital, 4 lakh beat 5 lakh on 1 lot each): what the table says */}
     <p className={own.line} data-testid="paper-capital-reading">{CAPITAL_READING}</p>
     <p className={own.line}>{view.note}</p>
@@ -103,5 +134,5 @@ export function usePaperCapitalCard() {
       </div>
     </div>,
     footer: 'Risk rule vs 1 lot each, after costs',
-    detail: <Detail view={view} />};
+    detail: <Detail view={view} comparison={read.data.pullback_comparison} />};
 }

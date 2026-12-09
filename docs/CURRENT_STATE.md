@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
-| broker | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| ai | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| broker | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
 | collector | `2d5ec916` | 5 Dec 14:03 IST | deploy collector 2d5ec916, check passed |
-| ideas | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
-| jobs | `4c0cd7e1` | 5 Dec 14:21 IST | deploy/gate of 4c0cd7e1, check passed |
-| market-data | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
-| trades | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
-| web | `4c0cd7e1` | 5 Dec 14:19 IST | deploy/gate of 4c0cd7e1, check passed |
+| ideas | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| jobs | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| market-data | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| trades | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
+| web | `fa1a6ef8` | 9 Dec 16:21 IST | deploy/gate of fa1a6ef8, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 9 Dec 16:21 IST · `fa1a6ef8` · deployed, check passed · every service at fa1a6ef8; no ticket names this commit
+- 9 Dec 16:15 IST · `fa1a6ef8` · deployed, check failed · every service at fa1a6ef8; no ticket names this commit
 - 5 Dec 14:21 IST · `4c0cd7e1` · deployed (jobs), check passed · jobs at 4c0cd7e1; no ticket names this commit
 - 5 Dec 14:19 IST · `4c0cd7e1` · deployed, check passed · T-4349, T-4350, T-4351, T-4352
 - 5 Dec 14:03 IST · `2d5ec916` · collector deployed, check passed · collector at 2d5ec916; no ticket names this commit
-- 5 Dec 14:00 IST · `2d5ec916` · deployed, check passed · T-4346
-- 5 Dec 03:30 IST · `fec1de95` · deployed, check passed · every service at fec1de95; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
