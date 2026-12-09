@@ -23,7 +23,7 @@ def _library(rules: int = 3000) -> dict:
     """A library of the real shape (a state, a rules list of long dicts), big enough to be kept by the gzip layer."""
     return {"state": "OK", "session": "2026-11-19", "built_at": "2026-11-19T17:40:00+00:00", "fired": [],
             "rules": [{"name": f"RULE_{i}", "title": "a rule with a long title " * 4, "state": "OK",
-                       "tiers": {f"5m|stop {j}": {"tier": "NO EDGE", "n": i + j, "basis": "graded on its own net after costs " * 3}
+                       "tiers": {f"5m|stop {j}": {"tier": "NO EDGE", "n": i + j, "cost_words": "gross edge against the cost a trade " * 3}
                                  for j in range(3)}} for i in range(rules)]}
 
 
@@ -45,7 +45,7 @@ def test_the_library_is_encoded_once_while_it_is_the_same_value(tmp_path, monkey
     library = _library(40)
     encoded = []
     real = json.dumps
-    monkeypatch.setattr(http_perf.json, "dumps", lambda obj, *a, **k: encoded.append(obj is library) or real(obj, *a, **k))
+    monkeypatch.setattr(http_perf.json, "dumps", lambda obj, *a, **k: encoded.append(isinstance(obj, dict) and "rules" in obj) or real(obj, *a, **k))
     api = _app(tmp_path, lambda: library)
     first = _get(api, "/api/ideas/backtest/view/research-rules")
     second = _get(api, "/api/ideas/backtest/view/research-rules")
@@ -60,6 +60,27 @@ def test_the_library_is_encoded_once_while_it_is_the_same_value(tmp_path, monkey
     _get(api, "/api/ideas/backtest/view/research-rules")
     library_now["v"] = {**changed, "session": "2026-11-20"}
     assert _get(api, "/api/ideas/backtest/view/research-rules").json()["research_rules"]["session"] == "2026-11-20"
+
+
+def test_the_tab_sends_what_the_page_reads_and_keeps_it_per_library_value():
+    """T-4362: the grading workings and per-year splits stay in the library; the page's figures and words are sent."""
+    from ideas import backtest_view_parts as parts
+    tier = {"tier": "SMALL EDGE", "primary": {"n": 40, "mean": 0.2, "t": 2.1, "years": {}}, "forward": {"n": 3, "mean": 0.1, "t": 0.4},
+            "reasons": ["too few"], "neighbours_positive": "2/2", "cost_words": "gross +0.2", "checks": {"proven": []},
+            "forward_cost_basis": "long words", "decay": {"state": "RECOVERED", "s": 1.0, "control": "CONTROL_X"}}
+    library = {"state": "OK", "fired": [], "market_cells": [{"rule": "R", "line": "signal", "tier": "SMALL EDGE", "n": 9, "basis": "words"}],
+               "rules": [{"name": "R", "title": "A rule", "lines": {"signal": {"years": {}}}, "tiers": {"signal": tier}},
+                         {"name": "WAITING", "title": "No tiers yet", "state": "WAITING_BUDGET"}]}
+    sent = parts.research_tab(library)
+    assert sent is parts.research_tab(library), "the same library value gives the same object, so its bytes are kept"
+    rule = sent["rules"][0]
+    assert "lines" not in rule and "lines" in library["rules"][0], "the library itself is never changed"
+    got = rule["tiers"]["signal"]
+    assert got["primary"] == {"n": 40, "mean": 0.2, "t": 2.1} and got["forward"] == {"n": 3, "mean": 0.1, "t": 0.4}
+    assert (got["reasons"], got["neighbours_positive"], got["cost_words"], got["decay"]) == (["too few"], "2/2", "gross +0.2", {"state": "RECOVERED", "s": 1.0})
+    assert "checks" not in got and "forward_cost_basis" not in got
+    assert sent["rules"][1] == library["rules"][1]
+    assert sent["market_cells"] == [{"rule": "R", "line": "signal", "tier": "SMALL EDGE", "n": 9}]
 
 
 def test_kept_json_is_json_body_byte_for_byte_and_falls_back_for_what_json_cannot_write():

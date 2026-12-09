@@ -45,6 +45,15 @@ def test_only_the_card_rows_keep_the_full_risk_block():
         assert set(slim[key]["risk"]) <= set(bw.RECORD_KEYS) and "monte_carlo" not in slim[key]["risk"]
 
 
+def test_the_basis_sentences_no_screen_reads_are_not_sent_and_the_figures_are():
+    row = _row("R4|signal", "NO_EDGE", development={"n": 7, "t": 0.2, "basis": "words", "unit": "u", "selection_window": {}, "later_window": {"n": 2}},
+               confirmation={"state": "WAITING", "n": 3, "basis": "words"})
+    works = {**WORKS, "rows": [row]}
+    sent = bw.slim(works)["rows"][0]
+    assert sent["development"] == {"n": 7, "t": 0.2, "later_window": {"n": 2}} and sent["confirmation"] == {"state": "WAITING", "n": 3}
+    assert "basis" in row["development"], "the kept list itself is never changed"
+
+
 def test_which_strategies_we_used_says_good_or_bad_from_each_types_own_record():
     used = bw.answer(WORKS)
     assert [u["key"] for u in used] == ["STAGED_BREAKOUT|CE|MODELLED"] and used[0]["verdict"] == bw.ANSWER_WORDS["good"]
