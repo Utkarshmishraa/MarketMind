@@ -287,7 +287,7 @@ describe('Results: one card per kind of detail, act / watch / info first', () =>
     const html = await render();
     expect([...html.matchAll(/data-testid="my-strategy-row" data-family="([^"]+)"/g)].map(m => m[1])).toEqual(['MY_B', 'MY_A']);
     const visible = text(html);
-    for (const fact of ['Late day index calls · 15 min', 'Small edge', '+0.090 R', '630', 'Stock breakout EMA 45', '−0.025 R', '10,649', '2 live · 1 with an edge'])
+    for (const fact of ['Late day index calls · 15 min', 'Small edge', 'No edge', 'Win rate', 'Success ratio', 'Profit factor', 'not enough sessions', 'Stock breakout EMA 45', '2 live · 1 with an edge'])
       expect(visible).toContain(fact);
     expect(visible).not.toMatch(CODES);
   });

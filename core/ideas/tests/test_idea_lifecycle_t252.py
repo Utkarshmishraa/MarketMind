@@ -133,6 +133,8 @@ def test_a_family_added_later_follows_the_same_lifecycle_rules(tmp_path):
 def test_the_commit_path_treats_an_unknown_family_as_any_other(tmp_path, monkeypatch):
     from ideas.tests.fake_kite import build_service
     service, _, _ = build_service(tmp_path, symbols=3, watch=1, monkeypatch=monkeypatch)
+    from ideas import family_standing
+    monkeypatch.setattr(family_standing, "load", lambda *a, **k: family_standing.Config(edge_on=False))   # owner 9 Dec 2026: live needs an edge; this test is about the commit path
     idea = make("G", [("NEW_IDEA", "10:00", 5.1, dict(LEVELS, horizon="OPTION", underlying_invalidation=98.0, score=None))], "ACTIVE", family="SOME_NEW_ENGINE_FAMILY")   # T-3021: the 44 EMA family is paper only now
     created = asyncio.run(service._commit([idea], at("10:01").astimezone(timezone.utc), service.params(),
                                           lambda i: ([], 1)))

@@ -21,14 +21,21 @@ const FEED = {status: 'OK', label: 'UNCALIBRATED', session: '2026-11-19', last_s
 
 describe('What changed', () => {
   it('draws the pinned lines with their tier in words, the time and each line\'s record, the rest folded', () => {
-    const html = render(<WhatChangedBody data={FEED} now={NOW} />);
+    const graded = {...FEED, pinned: [line({id: 'p', tier: 'position', headline: 'Reliance 2900 call changed from hold to exit', record: {n: 12, label: 'Followed through 8 of 12 times'}}), line()]};
+    const html = render(<WhatChangedBody data={graded} now={NOW} />);
     const words = text(html);
-    expect(words).toMatch(/Reliance 2900 call changed from hold to exit Your position 10:02 · Not enough history yet/);
+    expect(words).toMatch(/Reliance 2900 call changed from hold to exit Your position 10:02 · Followed through 8 of 12 times/);
     expect(words).toMatch(/NIFTY 50 broke above yesterday's high The market/);
     expect(html).toContain('data-testid="changes-folded"');
     expect(words).toMatch(/1 more/);
     expect(words).not.toMatch(CODE);
-    expect(html).toContain('title="The market (weight 1) x size 1 x its record 1 (no record yet)"');
+    expect(html).not.toMatch(/weight 1|its record 1/);   // the ranking sum is not shown to the trader
+  });
+
+  it('with no line graded yet, "not enough history" is said once, not under every line', () => {
+    const words = text(render(<WhatChangedBody data={FEED} now={NOW} />));
+    expect(words).not.toMatch(/10:02 · Not enough history yet/);
+    expect(words.match(/enough history/g)).toHaveLength(1);
   });
   it('says the last session when off-market and the empty and failed states plainly', () => {
     expect(text(render(<WhatChangedBody data={{...FEED, last_session: true, session: '2026-11-19'}} now={NOW} />))).toMatch(/Last session, Thu 19 Nov/);

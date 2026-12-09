@@ -1,0 +1,111 @@
+"""Owner 9 Dec 2026 ("too many ideas, most hit the stop; fewer, better"): only a family with an edge raises a live idea, a daily cap
+of live ideas, and the tightened lane settings. Fixed inputs, no clock, no network. Fails on the code before: no edge_hold, no
+LaneDeps.edge_gate, no notifications.max_live_per_day, sideways and downtrend alerted, 15 minutes to the close."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from ideas import family_standing as fs
+from ideas.ideas import policy
+from ideas.ideas.option_lane import fire, qualify, record, runner, watch
+from ideas.tests.test_index_expansion_lane import _at, _deps, store  # noqa: F401
+from shared.contracts.ideas_params import load_params
+
+AT = _at(10, 35, 2)
+
+
+# -- the one rule ----------------------------------------------------------------------------------------------------------
+def test_a_graded_edge_may_be_live_and_an_ungraded_family_is_held():
+    cfg = fs.Config()
+    assert fs.edge_hold(cfg, "MY_INDEX_BREAKOUT_EMA_45", "Small edge") is None
+    assert fs.edge_hold(cfg, "MY_X", "Proven") is None
+    assert fs.edge_hold(cfg, "STAGED_BREAKOUT", "Not graded") == fs.NO_EDGE_WORDS
+    assert fs.edge_hold(cfg, "MY_X", "No edge yet") == fs.NO_EDGE_WORDS
+    assert fs.edge_hold(cfg, "BREAKOUT", "") == fs.NO_EDGE_WORDS
+
+
+def test_an_owner_listed_family_may_be_live_and_the_switch_lifts_the_rule():
+    assert fs.edge_hold(fs.Config(edge_families={"FOO": "measured"}), "FOO", "Not graded") is None
+    assert fs.edge_hold(fs.Config(edge_on=False), "FOO", "Not graded") is None
+
+
+def test_an_unreadable_config_holds_every_family(tmp_path):
+    cfg = fs.load(tmp_path / "missing.yaml")
+    assert cfg.problems and fs.edge_hold(cfg, "MY_X", "Proven") is not None
+
+
+def test_a_file_without_the_block_holds_by_default(tmp_path):
+    path = tmp_path / "f.yaml"
+    path.write_text("schema_version: 1\n", encoding="utf-8")
+    assert fs.edge_hold(fs.load(path), "MY_X", "Not graded") == fs.NO_EDGE_WORDS
+
+
+def test_the_shipped_file_has_the_rule_on_with_no_unmeasured_family():
+    cfg = fs.load()
+    assert not cfg.problems and cfg.edge_on and cfg.edge_grades == {"Proven", "Small edge"} and cfg.edge_families == {}
+
+
+# -- the idea engine: edge rule and the daily cap -------------------------------------------------------------------------
+def _idea(n, family="BREAKOUT", kind="EQUITY", score=1.0):
+    return SimpleNamespace(entry_at=datetime(2026, 12, 9, 4, 0, tzinfo=timezone.utc) + timedelta(minutes=n), score=score, symbol=f"S{n:02d}",
+                           opened_session="2026-12-09", family=family, kind=kind, side="BUY", notify=True, silent_reasons={})
+
+
+def test_the_engine_raises_at_most_the_daily_cap_and_says_why():
+    params = load_params()
+    cap = params["notifications"]["max_live_per_day"]
+    assert cap == 10
+    ideas = [_idea(i) for i in range(cap + 4)]
+    policy.apply_notification_budget(ideas, params)
+    assert [i.notify for i in ideas] == [True] * cap + [False] * 4
+    assert ideas[-1].silent_reasons["*"]["reason"] == "daily_live_limit" and "limit of 10 live ideas" in ideas[-1].silent_reasons["*"]["why"]
+
+
+def test_the_engine_holds_a_family_without_an_edge_and_it_takes_no_slot():
+    params = load_params()
+    ideas = [_idea(0, family="PULLBACK"), _idea(1, family="GRADED")]
+    gate = lambda family, grade: None if family == "GRADED" else fs.NO_EDGE_WORDS   # noqa: E731
+    policy.apply_notification_budget(ideas, params, gate)
+    assert ideas[0].notify is False and ideas[0].silent_reasons["*"]["reason"] == "no_edge"
+    assert ideas[1].notify is True
+
+
+def test_a_bad_cap_is_an_error_not_no_cap():
+    params = {"notifications": {"max_live_per_day": 0}}
+    with pytest.raises(ValueError):
+        policy.live_cap_per_day(params)
+
+
+# -- the options lane ------------------------------------------------------------------------------------------------------
+def _result(results):
+    (result,) = [r for r in results if r.source == watch.INDEX_EXPANSION]
+    return result
+
+
+def test_the_lane_turns_a_family_without_an_edge_to_paper(store):
+    deps = _deps(store, AT, {}, mode=watch.ALERT_MODE)
+    deps.edge_gate = lambda family, grade: fs.NO_EDGE_WORDS
+    result = _result(asyncio.run(runner.run_bar_close(AT, deps)))
+    assert result.state == record.PAPER
+    assert record.StoreRecorder(store).alerted(AT.date()) == 0
+
+
+def test_the_lane_still_alerts_a_family_with_an_edge(store):
+    deps = _deps(store, AT, {}, mode=watch.ALERT_MODE)
+    deps.edge_gate = lambda family, grade: None
+    assert _result(asyncio.run(runner.run_bar_close(AT, deps))).state == record.ALERTED
+
+
+# -- the shipped settings --------------------------------------------------------------------------------------------------
+def test_the_shipped_lane_settings_are_tightened():
+    params = load_params()
+    lane = params["option_lane"]
+    s = qualify.settings(params)
+    assert all(s["by_regime"][r] is not None for r in ("uptrend", "sideways", "downtrend"))   # owner 9 Dec 2026: no alert is blocked for backtest reasons; the edge gate decides
+    assert s["max_alerts_per_session"] == 10
+    assert lane["min_minutes_left"] == 120
+    assert "sideways" in qualify.OFF_WORDS

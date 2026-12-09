@@ -6,7 +6,9 @@ enabled: true                 # env MM_SIGNAL_ENGINE=off also disables
 strict_stack: true            # missing pyarrow/polars/duckdb/numba -> DISABLED MISSING_PACKAGE (design D3)
 data:
   root: null                  # null -> <mia>/replay_lab/data/market_minds ; env MM_SIGNAL_DATA_DIR overrides
-  spool_keep_days: 3
+  # Owner 9 Dec 2026 (only what cannot be fetched again is stored): the spool is a buffer of ticks the raw capture and the
+  # compacted ticks already hold, so days older than 1 go once their bars are verified (was 3).
+  spool_keep_days: 1
   # T-3028 (owner 6 Nov 2026: raw data stays 5 TRADING days in the live stores): recorded ticks (market_minds/ticks) of
   # the last N sessions before today stay; an older day is deleted only when its Kite archive day verifies on D: and its
   # external-drive copy is recorded (shared.contracts.archive_copy), else it stays and the clean-up record says why.

@@ -27,6 +27,7 @@ describe('UI refinement X10: one display-name map', () => {
   it('jobs, GTT states, AI tasks and models in words', () => {
     expect(jobName('After-close: bar parity')).toBe('After-close: Price bars check');
     expect(jobName('scheduler-second_opinion_retrain')).toBe('AI second opinion retraining');
+    expect(jobName('After-close: fo_bhavcopy_fetch')).toBe('After-close: F&O daily price file fetch');
     expect(jobName('After-close: something new')).toBe('After-close: Something new');
     expect(gttWords('no_matching_active_exit')).toBe('No Kite GTT exit found for this position');
     expect(taskName('market pullback read')).toBe('Pullback read');

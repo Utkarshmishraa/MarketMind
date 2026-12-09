@@ -144,6 +144,9 @@ def test_initialize_refuses_to_start_an_unmigrated_machine_and_sets_owners():
     assert init.index("throw \"T-946: these volumes are empty") < init.index("docker volume create")   # refuse first
     assert "com.docker.compose.project=$Project" in init and "com.docker.compose.volume=$($v.Key)" in init
     assert "chown $($v.Owner)" in init
+    # T-4337: the broker-written D: bind folders are handed back to uid 10001 on every up, same mode, not recursive
+    assert "'server-state', 'server-candles/config'" in init
+    assert "chown 10001:10001 /b/" in init and "chmod 775 /b/" in init and "chown -R" not in init and "chmod 777" not in init
     # a failed or partial migration can never be started: the marker says 'verified' only after every volume verified
     assert "$markerState -ne 'verified'" in init
     migrate = _code("Migrate-ToVolumes.ps1")

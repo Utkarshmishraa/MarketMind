@@ -79,6 +79,9 @@ const dayWord = iso => {
 const FIXES = Object.freeze({
   kite: {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}},
   ban: {todo: 'Retry the NSE fetch, or paste NSE’s list for today.', action: {kind: 'ban', label: 'Fix the ban list'}},
+  cal: {todo: 'Check holiday calendar coverage in Jobs.', action: {kind: 'link', href: '/system#jobs-chain', label: 'Open Jobs'}},
+  data: {todo: 'Check Data collection for missing ticks or bars.', action: null},
+  market: {todo: 'Check Data collection for stale or missing market data.', action: null},
   cash: {todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}},
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
@@ -92,8 +95,8 @@ export function readinessItem(x, figure = null) {
   const until = x.valid_until ? istClock(x.valid_until) : '';
   const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
   const here = !x.fix_href || x.fix_href === '/system';
-  const fix = FIXES[x.id] || (here ? {todo: `The cards on this tab say what to fix: ${ON_HEALTH}.`, action: null}
-    : {todo: `Open ${tab}: it says what to fix.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}});
+  const fix = FIXES[x.id] || (here ? {todo: 'Check the service cards below for details.', action: null}
+    : {todo: `Open ${tab} for details.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}});
   // the Kite tile follows the server's Kite state: a dev PC is never "OK", a login is OK with its end time
   const kite = x.id === 'kite' && x.level === 'info' && !figure ? {dev: {value: 'Dev PC', change: 'no login, by design'},
     connected: {value: until ? `OK until ${until}` : 'OK', change: ''}}[x.state] || null : null;

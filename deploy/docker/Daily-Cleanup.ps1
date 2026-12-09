@@ -156,6 +156,35 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     $removed.Add($wtLine)
 }
 
+# 8. owner 10 Dec 2026 ("all these kind of cleanup should be part of the nightly rest every day"): caches and outputs that
+#    rebuild themselves. Each step logs one line; no live store, backup, snapshot or archive file is touched here.
+#    8a. WSL package caches (pip, npm, the GPU shader cache): rebuilt on first use.
+if (-not $DryRun) {
+    $cacheOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash -c "rm -rf /root/.cache/pip /root/.npm/_cacache /root/.npm/_npx /root/.nv/ComputeCache; apt-get clean; echo done" 2>$null
+    $removed.Add("wsl package caches removed")
+} else { $removed.Add('wsl package caches (pip, npm, shader cache)') }
+#    8b. the Test-a-day sandbox outputs (jobs-state test-day/, ~0.6 GB a run, rebuilt on demand): the newest 2 stay.
+if ((Get-Command docker -ErrorAction SilentlyContinue) -and -not $inSession) {
+    if ($DryRun) { $removed.Add('test-day sandbox outputs older than the newest 2') }
+    else {
+        & docker run --rm --entrypoint sh -v marketmind-prod-jobs-state:/v marketmind/ai:prod -c 'cd /v/test-day 2>/dev/null && ls -1dt * | tail -n +3 | xargs -r rm -rf; echo done' 2>&1 | Out-Null
+        $removed.Add('test-day sandbox outputs older than the newest 2 removed')
+    }
+}
+#    8c. owner 10 Dec 2026 ("automate deleting the safety copy after each close"): the rolling hourly safety copy (volume
+#        marketmind-prod-safety, ~20 GB) only covers the session window. Emptied after the close, and only once today's
+#        after-close copy is on the external drive (copy_status.json written today) so the same data is held elsewhere.
+if ((Get-Command docker -ErrorAction SilentlyContinue) -and -not $inSession) {
+    $copyStatus = 'E:\MarketMind-Backups\copy_status.json'
+    $copiedToday = (Test-Path -LiteralPath $copyStatus) -and ((Get-Item -LiteralPath $copyStatus).LastWriteTime.Date -eq (Get-Date).Date)
+    if (-not $copiedToday) { $removed.Add('safety copy kept: no after-close copy on the external drive today') }
+    elseif ($DryRun) { $removed.Add('safety copy volume emptied (after-close copy is on the external drive)') }
+    else {
+        & docker run --rm --entrypoint sh -v marketmind-prod-safety:/v marketmind/ai:prod -c 'rm -rf /v/* 2>/dev/null; echo done' 2>&1 | Out-Null
+        $removed.Add('safety copy volume emptied (after-close copy is on the external drive)')
+    }
+}
+
 # 7. T-1083: Docker's numbers after the cleanup (read-only), so the 23:30 run records the morning's starting point
 $docker = $null
 . (Join-Path $PSScriptRoot 'DockerFootprint.ps1')

@@ -77,6 +77,8 @@ def test_drawdown_is_the_largest_fall_from_a_peak_of_the_booked_capital():
             row("L2", entry="10:30", exit_="10:40", risk_points=100.0, lot=5, net=-300.0, session="2026-11-19")]
     got = total(rows)                    # 100,000 -> 100,200 -> 99,900 -> 99,600
     assert got["max_drawdown_pct"] == pytest.approx((100200 - 99600) / 100200 * 100, abs=0.01)
+    assert got["profit_factor"] == pytest.approx(1 / 3, abs=0.0001)
+    assert total(rows[:1])["profit_factor"] is None
 
 
 def test_rows_with_no_figure_are_counted_and_named_never_guessed():
@@ -131,6 +133,30 @@ def ledger_with(tmp_path, rows):
             conn.execute(f"INSERT INTO paper_ledger ({','.join(pl.COLUMNS)}) VALUES ({','.join('?' for _ in pl.COLUMNS)})",
                          [full[c] for c in pl.COLUMNS])
     return ledger
+
+
+def test_shortlist_compares_the_first_three_candidates_before_scoring(tmp_path):
+    def candidate(idea, **kwargs):
+        return {**row(idea, kind="EQUITY", family="PULLBACK", risk_points=100.0, **kwargs),
+                "regime_label": "TREND_UP"}
+
+    rows = [
+        candidate("LATE_WIN", entry="10:00", net=10000.0),
+        candidate("OPEN", entry="09:31", status="OPEN", net_value=None),
+        candidate("LOSS", entry="09:32", net=-500.0),
+        candidate("EARLY_WIN", entry="09:33", net=200.0),
+        {**candidate("RANGE", entry="09:30"), "regime_label": "RANGE"},
+        candidate("NEXT_SESSION", session="2026-11-18", net=100.0),
+    ]
+    body = pc.view(ledger_with(tmp_path, rows), 100000)
+    comparison = body["pullback_comparison"]
+    assert comparison["status"] == "EXPLORATORY"
+    assert "Simulated entries can precede alerts" in comparison["limitations"]
+    assert comparison["max_candidates_per_session"] == 3
+    assert comparison["baseline"] == body["total"]
+    assert comparison["shortlist"] == total([rows[1], rows[2], rows[3], rows[5]])
+    assert comparison["shortlist"]["taken"] == 3
+    assert comparison["shortlist"]["skipped"] == {pc.STILL_OPEN: 1}
 
 
 def test_the_endpoint_returns_the_chosen_capital_and_every_scenario(tmp_path):

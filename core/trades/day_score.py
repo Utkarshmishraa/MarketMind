@@ -149,7 +149,7 @@ def post_market(session: str, items: list[dict], shown_by_id: dict[str, dict | N
                                       "shown": sum(r["alerts_shown"] for r in with_alerts),
                                       "sounded": sum(r["alerts_sounded"] for r in with_alerts)} if with_alerts else None,
                            "unavailable": [{"part": "alerts_taken_vs_skipped",
-                                            "reason": "kept in the Ideas day review table; not joined here yet"}]}
+                                            "reason": "which alerts you took or skipped is on the Ideas page"}]}
     inside = counts["at_target"] + counts["between"]
     out["score"] = ({"inside_plan": inside, "of": counts["with_plan"],
                      "text": f"{inside} of {_plural(counts['with_plan'], 'trade', 'trades')} with a plan stayed inside "
@@ -230,8 +230,8 @@ def midday(session: str, now: datetime, at: str, open_legs: list[dict], closed_t
             "open": {"legs": len(open_legs), "unrealised": open_net, "rows": rows},
             "booked": {"trades": len(closed_today), "net": booked_net},
             "since_open": changed, "alerts_sounded": sounded, "lines": lines,
-            "unavailable": [{"part": "room_left", "reason": "kept by the Ideas service; Home shows it"},
-                            {"part": "market_change", "reason": "kept by the Ideas service; not joined here yet"}]}
+            "unavailable": [{"part": "room_left", "reason": "Home shows it"},
+                            {"part": "market_change", "reason": "what changed in the market is on the Ideas page"}]}
 
 
 # ── the read ──────────────────────────────────────────────────────────────────────────────────────────────────────────

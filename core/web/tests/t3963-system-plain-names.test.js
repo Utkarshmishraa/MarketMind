@@ -20,7 +20,7 @@ describe('T-3963 System › Health: a slow read is named in words', () => {
     expect(readName({id: 'read:/api/option-chart/candles/{symbol}'})).toBe('Option chart · candles');
     expect(readName({id: '/api/broker/zerodha/candles/history'})).toBe('Kite · candles history');
     expect(readName({id: '/api/broker/zerodha/chart/mine'})).toBe('Kite · chart yours');
-    expect(readName({id: 'INSIGHT_DATA /api/kite/charges/legs'})).toBe('Kite · charges legs');
+    expect(readName({id: '/api/ideas/ui-prefs/switches'})).toBe('Ideas · display settings switches');    expect(readName({id: 'INSIGHT_DATA /api/kite/charges/legs'})).toBe('Kite · charges legs');
     // T-3963 (live 19 Nov): the Option chain tools are named as the page names them, never 'buildup lab' or 'oi'
     expect(readName({id: '/api/market/buildup-lab/timeline/BANKNIFTY'})).toBe('Market data · build-up by strike timeline Bank NIFTY');
     expect(readName({id: '/api/ideas/price-vs-oi/data'})).toBe('Ideas · price vs positions data');

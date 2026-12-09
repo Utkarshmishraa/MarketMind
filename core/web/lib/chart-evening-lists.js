@@ -134,9 +134,17 @@ export function nextUpSection(read, {error = false, sectorOf = null} = {}) {
  *  Stock breakout, DEMA 9/20, 45 min"). The full title stays the heading's tooltip. */
 export function plainRuleName(title, rule = '') {
   const t = str(title) || str(rule) || 'Research rule';
+  // "Retune (live My strategy banknifty-trend-calls-same-day): ..." names a saved strategy by its file name: say it in words
+  const named = /^Retune \((?:live|research-status) My strategy ([^)]+)\)/i.exec(t);
+  if (named) return `${named[1].replace(/-/g, ' ')} (retuned)`;
+  // "Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): ..." names the filter and what it filters
+  const filter = /^(Sideways-day filter): ([^:]*?)(?: \(live My strategy\))?:/i.exec(t);
+  if (filter) return `${filter[1]} on ${filter[2]}`;
   const m = /^(Retune|My strategy \(live\))\s*:\s*/i.exec(t);
   let rest = (m ? t.slice(m[0].length) : t).split(';')[0].trim();
   if (!m) rest = rest.split(': ')[0].trim();
+  // an aside about how the rule was built ("(the family's own cost)", "(the ADX filter on the existing MACD row)") is not a trader's name for it
+  rest = rest.replace(/\s*\(the [^)]*\b(?:family|existing)\b[^)]*\)/gi, '').trim();
   if (!rest) rest = t;
   if (!m) return rest;
   return /^retune$/i.test(m[1]) ? `${rest} (retuned)` : `My strategy: ${rest}`;

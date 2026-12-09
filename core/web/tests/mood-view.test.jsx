@@ -34,7 +34,7 @@ describe('mood model', () => {
 
   it('lists every part in words, a missing part as no data with its reason, and the part record', () => {
     const rows = partRows(NIFTY_MOOD);
-    expect(rows.map(r => r.value)).toEqual(['-1 bearish', '-1 bearish', '0 neutral', 'No data', '+1 bullish']);
+    expect(rows.map(r => r.value)).toEqual(['-1 bearish', '-1 bearish', 'Neutral', 'No data', '+1 bullish']);
     expect(rows[0].sentence).toContain('Not measured yet: 12 of the 40 sessions needed.');
     expect(rows[3].sentence).toContain('first hour');
   });

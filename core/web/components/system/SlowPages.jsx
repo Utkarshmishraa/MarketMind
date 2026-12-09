@@ -18,7 +18,8 @@ const SERVICE = {ideas: 'Ideas', trades: 'Trades', market: 'Market data', 'marke
 // T-3963 (live 19 Nov: 'Market data · buildup lab timeline Bank NIFTY', 'Price vs oi · data'): the Option chain tools by the
 // names the page gives them
 const PART_WORDS = {mine: 'yours', desk: 'Ideas page', zerodha: 'Kite', kite: 'Kite', 'buildup-lab': 'build-up by strike',
-  'price-vs-oi': 'price vs positions', 'smart-oi': 'position flow', oi: 'positions'};
+  'price-vs-oi': 'price vs positions', 'smart-oi': 'position flow', oi: 'positions',
+  'ui-prefs': 'display settings'};
 const isPlaceholder = w => /^\{.*\}$|^:\w+$|^%7B.*%7D$/i.test(w);
 /** UI refinement S3 (review of 16 Nov 2026: "Mine", "View", "History" with no context): a read as "Service · part". */
 export function readName(i) {

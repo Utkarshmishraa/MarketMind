@@ -23,7 +23,7 @@ GROUPS = (("wait", "Waiting for the run", ("wait",)), ("detected", "Bars and tri
           ("quote", "Quote read and re-reads", ("quotes", "reread")),
           ("gates", "Contract, qualification and checks", ("choose", "qualify", "checks")),
           ("write", "Decision written", ("write",)))
-LABEL = "UNCALIBRATED budget: 10 s typical, 20 s hard (config/ideas.yaml option_lane)"
+LABEL = "Budget, not yet measured against live results: 10 s typical, 20 s hard"
 
 
 def pct(values: list[float], p: float) -> float | None:

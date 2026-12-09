@@ -309,6 +309,8 @@ def test_commit_backtest_gate_settings_never_read_sqlite_on_the_loop(tmp_path, m
     from ideas.storage import Repository
     from ideas.tests.test_monitor_links import at, make_idea
     service, _, _, _ = _service(tmp_path, monkeypatch, symbols=2, watch=1)
+    from ideas import family_standing   # owner 9 Dec 2026: live needs an edge; this test is about the loop
+    monkeypatch.setattr(family_standing, "load", lambda *a, **k: family_standing.Config(edge_on=False))
     repo = Repository(service.store.database_path)
     # (capital_snapshot._get creates its own table)
     capital_snapshot.bind(repo)

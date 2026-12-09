@@ -165,6 +165,49 @@ def test_storage_view_real_catalogue_names_known_volumes():
             assert ret["key"].split(".")[-1] + ":" in text, store["id"]
 
 
+KEEP = {"decisions", "evidence", "operations-log", "operations-archive", "paper-ledger", "job-history", "market-events",
+        "trades", "option-chain", "instruments", "market-data-archive", "quote-tapes", "live-ticks", "raw-capture",
+        "raw-spool", "capture-coverage", "live-bars", "engine-signals", "option-minute-bars", "day-checks",
+        "server-news", "session-exports", "ai-news", "ai-knowledge", "ai-app"}
+REFETCHABLE = {"history-days-cache", "minute-history", "stock-candles", "backtest-cache", "chart-candles", "fo-eod"}
+TRANSIENT = {"replay-check", "upgrade-copies", "tick-spool"}
+
+
+def test_t_storage_order_9_dec_every_store_is_keep_refetchable_or_transient_and_only_keep_is_backed_up():
+    """Owner order 9 Dec 2026: only what cannot be fetched again is stored long term. Old: no store had a class, the
+    candle caches, the 5.9 GB F&O end-of-day store and the upgrade copies were 'kept forever' and in every backup."""
+    cat = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+    by_id = {s["id"]: s for s in cat["stores"]}
+    assert set(by_id) == KEEP | REFETCHABLE | TRANSIENT
+    for sid, store in by_id.items():
+        want = "keep" if sid in KEEP else "refetchable" if sid in REFETCHABLE else "transient"
+        assert store["class"] == want, sid
+    for sid in REFETCHABLE:   # a refetchable store names its source and is in no backup (the Kite candles also in no archive)
+        store = by_id[sid]
+        assert store["refetch"].strip() and (sid == "fo-eod" or "https://kite.trade/docs/connect/v3/historical/" in store["refetch"]
+                                              and "retrieved 9 Dec 2026" in store["refetch"]), sid
+        # chart-candles is 0.19 GB on the server-candles volume, whose folder is not its key (the snapshot cannot name it)
+        assert sid == "chart-candles" or store["snapshot"]["excluded"] is True, sid
+    for sid in KEEP:      # what Kite cannot give back is never left out of a backup (the raw originals reach E: by the archive)
+        assert not by_id[sid].get("snapshot", {}).get("excluded") or sid == "raw-capture", sid
+    # a transient store has a rule that removes it, with a setting that exists
+    for sid in TRANSIENT:
+        ret = by_id[sid]["retention"]
+        assert ret.get("config") and not ret.get("kept"), sid
+    assert by_id["upgrade-copies"]["retention"]["key"] == "migration_backups.keep_days"
+    assert by_id["replay-check"]["retention"]["key"] == "one_off_folders.enabled"
+
+
+def test_t_storage_order_9_dec_the_survey_carries_the_class_and_the_spool_keeps_one_day(tmp_path):
+    cat = json.loads((ROOT / "core" / "config" / "storage_stores.json").read_text(encoding="utf-8"))
+    store = next(s for s in cat["stores"] if s["id"] == "tick-spool")
+    row = ss.measure_store(store, tmp_path, {"replay-data": []}, ROOT / "core" / "config", "2026-12-09")
+    assert row["class"] == "transient" and row["retention"]["value"] == 1     # was 3 days: the raw capture holds the packets
+    import yaml
+    off = yaml.safe_load((ROOT / "core" / "config" / "storage_retention.yaml").read_text(encoding="utf-8"))
+    assert off["migration_backups"]["enabled"] is True and off["one_off_folders"]["folders"] == ["replay-check"]
+
+
 def _jsonl(path: Path, rows: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")

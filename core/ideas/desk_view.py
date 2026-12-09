@@ -35,7 +35,7 @@ from ideas.clock import ist_hhmm
 from ideas.alerts import lifecycle, needs_you
 from ideas.ideas import desk_action, my_strategies
 from ideas.ideas import desk_row_kinds
-from ideas.ideas.strategy_ideas.card import LINE_MAX
+from ideas.ideas.strategy_ideas.card import LINE_MAX, _flat as wrap_lines
 from shared.contracts.alert_types import STRATEGY_IDEA, SYSTEM_KINDS
 from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES, contract_name
@@ -595,8 +595,9 @@ def next_pick_row(symbol: str, live: dict, waits: str) -> dict:
     numbers = _numbers(*((f"{s} {'above' if s == 'CE' else 'below'}", price(t.get("level"))) for s, t in zip(sides, triggers)),
                        ("Grade", row_grade(live.get("grade"))))
     from ideas import desk_view_case
-    # T-3812: the pick's own "Waits for ... to open" word already says when; the status is not said twice in its case
-    said = str(live.get("word") or "").startswith("Waits for")
+    # T-3812: the pick's own "Waits for ... to open" note or word already says when; the status is not said twice in its case
+    # (live 9 Dec 2026: the note carried it, so the case said it twice)
+    said = any(str(live.get(k) or "").startswith("Waits for") for k in ("note", "word"))
     row = {"key": f"pick:{symbol}", "band": WATCH, "group": "pick", "label": plain(symbol), "status": waits,
            "numbers": numbers, "why": plain(live.get("call"), WHY_MAX) or None, "at": None, "kind": "pick",
            "case": desk_view_case.pick_case(symbol, live, plain, [] if said else [plain(waits)])}
@@ -741,7 +742,8 @@ def experimental_row(idea: dict) -> dict:
             "legs": [contract_words(x) for x in idea.get("legs") or [] if isinstance(x, str)],
             "facts": [{**f, "value": contract_words(f["value"])} if isinstance(f.get("value"), str) else f
                       for f in idea.get("facts") or [] if isinstance(f, dict)]}
-    lines = [plain(x, LINE_MAX) for x in [*(idea.get("lines") or []), paper_line] if isinstance(x, str)]
+    # owner 16 Nov 2026: a line is wrapped at a word, never cut with an ellipsis (live 9 Dec: a hedge reason ended 'so no index…')
+    lines = wrap_lines(plain(x) for x in [*(idea.get("lines") or []), paper_line] if isinstance(x, str))
     return {"key": f"exp:{idea.get('producer')}:{idea.get('key')}", "band": WATCH,
             "group": EXPERIMENTAL_GROUP.get(str(idea.get("idea_kind")), "other"),
             "label": plain(idea.get("label")) or "Experimental idea", "status": plain(idea.get("status")) or "Experimental",
@@ -752,7 +754,7 @@ def experimental_row(idea: dict) -> dict:
             "experimental": True,
             "lines": [x for x in lines if x], "chips": chips, "takeable": takeable,
             "maturity": idea.get("maturity"), "certified": idea.get("certified") is True, "family": idea.get("family"),
-            "case": {"why": [plain(x, LINE_MAX) for x in idea.get("risks") or [] if isinstance(x, str)], "levels": [],
+            "case": {"why": wrap_lines(plain(x) for x in idea.get("risks") or [] if isinstance(x, str)), "levels": [],
                      "chart": {"symbol": idea.get("underlying")} if idea.get("underlying") else None},
             "facts": [{"name": plain(f.get("name")), "value": plain(str(f.get("value")))} for f in idea.get("facts") or []
                       if isinstance(f, dict) and f.get("value") not in (None, "")],

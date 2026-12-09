@@ -255,7 +255,7 @@ def measure_store(store: dict, root: Path, listing: dict[str, list], config_dir:
     vols = _volumes(store.get("volume"))
     out = {"id": store["id"], "name": store.get("name", store["id"]), "holds": store.get("holds", ""), "volumes": vols,
            "paths": store.get("paths", []), "dates_from": DATES_FROM.get((store.get("dates") or {}).get("kind", "none")),
-           "snapshot": snapshot_rule(store)}
+           "snapshot": snapshot_rule(store), "class": store.get("class"), "refetch": store.get("refetch")}
     try:
         out["retention"] = retention(store.get("retention"), config_dir)
     except Exception as exc:  # noqa: BLE001

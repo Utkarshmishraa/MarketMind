@@ -73,7 +73,7 @@ user_strategies:
   max_active: 5                  # strategies replayed each night
   max_conditions: 5              # all of them must hold (AND) on a closed bar
   timeframes: [1m, 5m, 15m]
-  session: {earliest_entry: "09:20", latest_entry: "15:00", latest_exit: "15:20"}
+  session: {earliest_entry: "09:20", latest_entry: "15:00", latest_exit: "15:30"}
   stop_atr: {min: 0.5, max: 3.0}       # stop distance = this x ATR(14) of the signal bar's timeframe = 1R
   target_r: {min: 0.5, max: 4.0}       # target in R
   lengths:

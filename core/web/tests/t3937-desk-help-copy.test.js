@@ -25,6 +25,7 @@ describe('the Ideas help sheet copy', () => {
     expect(SOUND_HELP).toMatch(/tone/);
     expect(SOUND_HELP).toMatch(/volume/);
     expect(SOUND_HELP).toMatch(/voice/);
+    expect(SOUND_HELP).not.toMatch(/the volume and the voice/);
     expect(SOUND_HELP).not.toMatch(/loudness = your system volume/);
   });
 });

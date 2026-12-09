@@ -655,7 +655,9 @@ class Operations:
         try:
             result = archive_operations(self.store, root,
                                         int(get_setting('retention', 'operations_events_days')),
-                                        int(get_setting('retention', 'operations_reports_days')), now)
+                                        int(get_setting('retention', 'operations_reports_days')), now,
+                                        tuple(get_setting('retention', 'high_volume_events')),
+                                        int(get_setting('retention', 'high_volume_events_days')))
         except Exception as exc:   # archive root not writable, disk full, ...: keep everything
             _log.warning('operations_prune_skipped: archive unavailable (%s: %s); no rows were deleted',
                          type(exc).__name__, exc)

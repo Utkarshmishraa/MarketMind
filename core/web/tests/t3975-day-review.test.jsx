@@ -69,7 +69,23 @@ describe('Trades > Day review', () => {
   });
   it('says so while loading and when the read failed', () => {
     expect(render(<DayReviewBoard table={null} loading />)).toContain('day-loading');
-    expect(text(render(<DayReviewBoard table={null} error="no answer" />))).toMatch(/could not be read: no answer/);
+    // live 9 Dec: the service answered 503; the page says so in plain words with Retry, never an HTTP code, never an endless loader
+    const failed = render(<DayReviewBoard table={null} error="HTTP 503" onRetry={() => {}} />);
+    expect(failed).toContain('day-unreadable');
+    expect(failed).toContain('data-control="retry"');
+    expect(failed).not.toContain('day-loading');
+    expect(text(failed)).toMatch(/Could not read the day’s ideas/);
+    expect(text(failed)).not.toMatch(/503|HTTP/);
+    // a failed filter read is said, not shown as the unfiltered table
+    expect(render(<DayReviewBoard table={TABLE} filters={{verdict: 'WORKED'}} filterError="unreadable" />)).toContain('day-filter-unreadable');
+    expect(render(<DayReviewBoard table={TABLE} />)).not.toContain('day-filter-unreadable');
+  });
+  it('a row shows the rule by its trader name and does not say the same reason twice', () => {
+    const row = ROW({rule: 'Scenario - scenario s2a', state: 'Paper only: no edge yet', reason: 'Paper only: no edge yet', alerted: false, alert_at: null});
+    const words = text(render(<DayTable table={{...TABLE, rows: [row]}} />));
+    expect(words).toContain('Pullback short in a rising market');
+    expect(words).not.toMatch(/scenario s2a/i);
+    expect(words.match(/Paper only: no edge yet/g)).toHaveLength(1);
   });
   it('T-4309 item 5: a rule key shows its trader name, never the code-style id', () => {
     expect(ruleLabel('Scenario - scenario s2a')).toBe('Scenario - Pullback short in a rising market');

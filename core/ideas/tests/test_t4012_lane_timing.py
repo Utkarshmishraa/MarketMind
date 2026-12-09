@@ -54,7 +54,7 @@ def test_every_decision_stores_its_stage_record_and_the_chain_reads_back(store):
     assert body["over_target"] == 1 and body["over_hard"] == 0         # 16 s is over the 10 s target, inside the 20 s limit
     chain = {c["key"]: c for c in body["chain"]}
     assert chain["confirmation"]["p50_s"] == 11.0 and chain["shown"]["p50_s"] == 1.5 and chain["wait"]["p50_s"] == 5.0
-    assert "UNCALIBRATED" in body["label"] and "half arrived within 16 s" in body["text"]
+    assert "not yet measured" in body["label"] and "half arrived within 16 s" in body["text"]
 
 
 def test_an_alert_still_confirming_has_no_total_and_is_never_counted_as_zero(store):

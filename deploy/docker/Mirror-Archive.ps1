@@ -52,7 +52,7 @@ $drive = Split-Path -Qualifier $Target
 function Get-Hash([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
 function Get-ArchiveDays([string]$Root) {
     @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue |
-        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*' -or $_.Name -like 'gate-versions=*' -or $_.Name -like 'migration-backup=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
+        Where-Object { ($_.Name -like 'date=*' -or $_.Name -eq 'base' -or $_.Name -like 'test-day=*' -or $_.Name -like 'setup-run=*' -or $_.Name -like 'gate-versions=*' -or $_.Name -like 'migration-backup=*' -or $_.Name -like 'one-off=*') -and (Test-Path -LiteralPath (Join-Path $_.FullName 'manifest.json')) } |
         Sort-Object Name)
 }
 function Test-ArchiveFolder([string]$Dir, [switch]$WithExternalOnly) {
@@ -172,16 +172,16 @@ if (-not (Test-Path -LiteralPath $readme)) {
 MarketMind Kite-data archive (written by deploy/docker/Mirror-Archive.ps1)
 
 date=YYYY-MM-DD\   one IST trading session: <dataset>.parquet (zstd) or .csv.gz, plus manifest.json with each file's
-                   row count and SHA-256. Datasets: bars_1m / bars_5m / bars_15m / bars_day (Kite bars), options_1m,
-                   ticks and bars_1m_live (the live collector), oi_chain / oi_chain_rows / index_snapshots (option-chain
-                   snapshots), quotes_tape (recorded bid / ask), instruments_<EXCHANGE> (Kite instrument list),
-                   account_positions / account_orders / account_order_events / account_position_events (your trades).
-base\              the history held before the archive started (5-minute bars by year, daily bars, 1-minute bars by
-                   month), sanitized: duplicates dropped, sorted, outside the regular session dropped, flat zero-volume bars
-                   flagged 'suspect'; prices never changed.
+                   row count and SHA-256. Datasets: options_1m, ticks and bars_1m_live (the live collector), raw_*
+                   (the raw capture), oi_chain / oi_chain_rows / index_snapshots (option-chain snapshots), quotes_tape
+                   (recorded bid / ask), instruments_<EXCHANGE> (Kite instrument list), account_positions /
+                   account_orders / account_order_events / account_position_events (your trades). Only what Kite cannot
+                   give back (owner 9 Dec 2026): index, stock and future candles are fetched again from Kite, not archived.
+base\              the history held before 9 Dec 2026 (5-minute bars by year, daily bars, 1-minute bars by month; Kite
+                   candles); no longer written.
 test-day=<run>\    one SIMULATED Test a day run: files\<path>.gz (report, events, its sandbox copy of the decisions store)
 setup-run=<run>\   one Test a setup run (RESEARCH): files\<path>.gz (its result and charts)
-gate-versions=<v>\ / migration-backup=<id>\   old backtest gate versions and pre-upgrade database copies packed by
+gate-versions=<v>\ / migration-backup=<id>\ / one-off=<folder>\   old backtest gate versions, pre-upgrade database copies and unread one-off folders packed by
                    core/backtest/sandbox/store_retention.py (gzip files + manifest.json), removed on D: only behind the receipt
 bhavcopy-inbox\    the NSE bhavcopy zips as fetched (fo\ F&O, cm\ cash) with manifest.json (size, write time, SHA-256 of
                    each file); the source of the F&O end-of-day store. Files are added, never removed here

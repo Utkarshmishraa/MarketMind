@@ -92,7 +92,7 @@ function holdingsKpiList({kite, kiteAt, kiteReason, broker, needsLook, showRupee
   return [
     {id: 'value', label: 'Holdings value', ...base, loading, value: shown(k.total), reason: why || (k.total === null && kite ? 'Kite sent no last price for any holding' : undefined),
       change: count, help: HOLDINGS_KPI_HELP.value, source: 'Your Kite holdings: quantity times last price, added up',
-      detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} holding(s) left out: Kite sent no value for them.</p> : null}</>},
+      detail: <>{broker ? <p>{broker.title}: {broker.detail}</p> : null}{k.excluded ? <p>{k.excluded} {k.excluded === 1 ? 'holding' : 'holdings'} left out: Kite sent no value for {k.excluded === 1 ? 'it' : 'them'}.</p> : null}</>},
     // T-3811 (live 17 Nov 08:25: "Today: Not available", "Needs a look: Not available"): before the open the tiles say so
     {id: 'today', label: preOpen ? 'Today' : dayMoveLabel(closed, lastSession), ...base, loading: loading && !preOpen, value: preOpen ? 'Not open' : shown(k.dayRs, {sign: true}) ?? (showRupees === false && isNum(k.dayPct) ? percentWords(k.dayPct) : null),
       reason: preOpen ? undefined : (kite && k.dayPct === null ? 'Kite sent no day change for these holdings' : why || undefined),

@@ -19,7 +19,7 @@ def test_every_variant_has_the_same_stop_target_and_exit():
     specs = [study.spec_for("NIFTY 50", "5m", side, slow, flt) for side in ("CE", "PE") for slow in (20, 21)
              for flt in ("NONE", "TREND", "MOMENTUM")]
     assert {(s.stop_atr, s.target_r, s.entry_from, s.entry_until, s.exit_by) for s in specs} == {
-        (1.0, 2.0, "09:20", "14:30", "15:15")}
+        (1.0, 2.0, "09:20", "14:45", "15:30")}
     assert len(study.VARIANTS) == 64 and study.VARIANTS[0].endswith("|NONE")
     base = study.spec_for("NIFTY BANK", "15m", "PE", 21, "NONE")
     assert len(base.conditions) == 1 and base.conditions[0].op == "crosses_below"

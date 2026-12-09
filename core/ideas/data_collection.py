@@ -100,7 +100,7 @@ def day_folders(base: Path | None) -> dict[str, int] | None:
 
 
 # T-3374: the Kite archive's dataset name of each live dataset (backtest.tools.kite_archive manifest.json)
-ARCHIVE_DATASET = {"ticks": "ticks", "bars_1m": "bars_1m", "quote_tape": "quotes_tape"}
+ARCHIVE_DATASET = {"ticks": "ticks", "bars_1m": "bars_1m_live", "quote_tape": "quotes_tape"}   # 9 Dec 2026: Kite's bars_1m is no longer archived
 
 
 def archived_sessions(outbox: Path | None) -> dict[str, dict[str, bool]]:

@@ -178,6 +178,23 @@ export function repeatWords(group, now = Date.now()) {
   return `×${group.count} · ${rowTime(group.firstAt, now)}-${istClock(group.lastAt, true)}`;
 }
 
+/** The service's own sentence for a trader: no code file or line, thread, error class or machine state words ("inbox.py:429:select
+ *  took 2.4 s (..., thread ideas-worker_13, threads 27)", "culprit ideas/batch_health.py:486 _mtime ...", "[TimeoutError]",
+ *  "FAILED, -"). The full raw line stays in the row's details ("As logged"). */
+export function serverWords(text) {
+  const s = String(text || '').trim()
+    .replace(/\b[\w-]+\.py:\d+:\w+ took\b/g, 'a read took')
+    .replace(/,\s*culprit\s.*$/i, '')
+    .replace(/\s*\((?:working s [\d.]+, )?in write (?:yes|no), thread [^,)]+, threads \d+\)/g, '')
+    .replace(/;\s*write log [\d.]+ MB\)/g, ')').replace(/,\s*write log [\d.]+ MB\)/g, ')').replace(/\s*\(write log [\d.]+ MB\)/g, '')
+    .replace(/\s*\[[A-Z][A-Za-z]*(?:Error|Exception)\]/g, '')
+    .replace(/event loop lag ms (\d+), threshold ms (\d+), gc pause ms \d+/i, 'held up $1 ms (limit $2 ms)')
+    .replace(/event loop lag ms (\d+)/i, 'held up $1 ms')
+    .replace(/,\s*-\s*$/, '')
+    .replace(/\bstudy\.json\b/g, 'a study file');
+  return plainLogText(s.replace(/^(Event loop) (blocked|unblocked|lag):/i, (_m, _e, what) => `Service ${what.toLowerCase() === 'lag' ? 'slow' : what.toLowerCase()}:`));
+}
+
 /** "21:32:05" today, "11 Nov, 21:32:05" on another IST day. */
 export function rowTime(at, now = Date.now()) {
   const day = istDate(at);
@@ -189,7 +206,7 @@ export function rowTime(at, now = Date.now()) {
 export function rowText(row) {
   // T-3807 (live 19 Nov 2026: 'Sqlite slow', 'Monitor build slow', 'Watchdog incident' with no detail): the service's own sentence
   // (ideas/operations_logs words_of: shared.observability.console_text, the line `docker logs` shows) is the headline
-  if (typeof row?.words === 'string' && row.words.trim()) return row.words.trim();
+  if (typeof row?.words === 'string' && row.words.trim()) return serverWords(row.words);
   const event = String(row?.event || '');
   const message = String(row?.message || '').trim().replace(CODE_HEAD, (code) => plainLabel(code));
   const named = event && event !== 'application_log' ? plainLabel(event) : '';

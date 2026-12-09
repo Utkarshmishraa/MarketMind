@@ -45,7 +45,7 @@ CLARIFY_PICK = "Which one do you mean?"
 POSITION_SOURCE = "Trades service: your open positions (the Trades page's figures)"
 IDEA_SOURCE = "MarketMind ideas: open ideas of the latest session"
 POSITION_FIELDS = ("name", "symbol", "underlying", "side", "product", "qty", "lots", "entry", "now", "stop",
-                   "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_first",
+                   "stop_note", "target", "word", "keep", "risk", "plan_exit", "expired", "help", "opened_at", "stop_first",
                    "pnl", "pnl_pct", "pnl_help")   # T-4297: the open P&L the Trades page shows (rupees, % and why it is not known)
 # T-4256: a protective hedge's leg: its stop is the PAIR's, a level of the protected future (never a premium), and its
 # premium targets are no facts a trader needs; it is told by what it protects, what it cost, what it is worth, its expiry

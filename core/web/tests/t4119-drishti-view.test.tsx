@@ -62,6 +62,8 @@ describe('T-4119 the Drishti view in plain words', () => {
     expect(viewState({...BODY, status: 'EMPTY'}).id).toBe('empty');
     const off = viewState({store_status: 'UNAVAILABLE', reason: 'The AI service is off'});
     expect(off).toEqual({id: 'unavailable', text: 'Drishti view not available · The AI service is off'});
+    expect(viewState({store_status: 'UNAVAILABLE', reason: 'The AI service is not configured on this machine (no client token)'}).text)
+      .toBe('Drishti view not available · AI is off, so the news store was not read');
     expect(viewState(null).id).toBe('unavailable');
   });
 

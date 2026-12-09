@@ -36,6 +36,12 @@ def test_an_untested_pick_says_what_that_means_once_in_its_case():
     assert {"name": "Grade", "value": "Paper proven"} in tested["numbers"]
 
 
+def test_a_pick_whose_note_says_when_it_waits_does_not_say_it_twice():
+    live = {"call": "CE, bullish", "note": "Waits for Thu 10 Dec to open", "triggers": [{"level": 405.65, "side": "CE"}]}
+    why = desk_view.next_pick_row("ETERNAL", live, "Waits for Thu 10 Dec open")["case"]["why"]
+    assert sum(w.startswith("Waits for") for w in why) == 1
+
+
 def test_a_holding_review_reads_in_plain_words():
     row = desk_view.review_row(REVIEW)
     nums = {n["name"]: n["value"] for n in row["numbers"]}

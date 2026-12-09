@@ -1,7 +1,7 @@
 'use client';
 // T-3800 (owner 17 Nov 2026: the "Pullback read record" read as run-together text: "AI right44 % (82 of 187)",
-// "VerdictVerdict record: ..."): the record as a card of figures. The level first in one line (act now while the AI read
-// is worse than always saying "fails"), then one table: each read (the AI, each verdict source) with its share right and
+// "VerdictVerdict record: ..."): the record as a card of figures. The level first in one line ("Not useful yet", grey, while the AI
+// read is worse than always saying "fails"; T-4295), then one table: each read (the AI, each verdict source) with its share right and
 // the always-"fails" share on the same reads beside it, the counts as secondary text and the comparison in a word; the
 // hallucinations as a labelled figure; the prompt versions as a small table. Every count is the AI service's
 // (./ai-screens pullbackRecord); presentation only, nothing here approves or places a trade.
@@ -35,7 +35,7 @@ export default function PullbackRecord({record}: {record: PullbackRecordSpec}) {
   const h = record.hallucinations;
   return <div data-testid="ai-pullback-record" data-level={record.level}>
     <p className="ui-state" data-testid="ai-pullback-level" title={[record.levelWhy, ...record.sentences].join(' · ')}>
-      <Chip tone={record.level}>{LEVEL_WORD[record.level]}</Chip> <span>{record.levelWords}</span></p>
+      <Chip tone={record.notUseful ? 'mute' : record.level}>{record.notUseful ? 'Not useful yet' : LEVEL_WORD[record.level]}</Chip> <span>{record.levelWords}</span></p>
     {record.lines.length ? <DataTable columns={LINE_COLUMNS} rows={record.lines} rowKey={(r) => r.label} label="Right against always saying fails, same day" />
       : <p className="ui-state">No scored read yet.</p>}
     <FactRows label="Hallucinations" testId="ai-pullback-hallucinations" rows={[{key: 'hallucinations', label: 'Wrong figure or fact',
