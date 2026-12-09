@@ -55,9 +55,10 @@ export function experimentalRows(strategies) {
     const list = g.scenarios, word = String(g.maturity).toLowerCase(), Word = `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
     const on = list.filter(s => s.enabled).length;
     const one = list.length === 1;
+    const held = list.find(s => s.paper_only)?.paper_only;   // the server's plain reason: the live lane holds it to paper
     return {key: `exp-${word}`, testId: 'winning-experimental', label: one ? `Scenario ${list[0].id}` : `${list.length} ${word} scenarios`,
-      value: one ? `${Word} · ${on ? 'on' : 'off'}` : `${Word} · ${on === list.length ? 'all on' : on ? `${on} on` : 'all off'}`, level: 'watch',
-      sentence: `${list.map(s => `Scenario ${s.id} ${s.enabled ? 'on' : 'off'}`).join(', ')}: ${word}, so their alerts carry that word. Not approved for live money yet.`};
+      value: held ? 'Paper only' : one ? `${Word} · ${on ? 'on' : 'off'}` : `${Word} · ${on === list.length ? 'all on' : on ? `${on} on` : 'all off'}`, level: 'watch',
+      sentence: `${list.map(s => `Scenario ${s.id} ${s.enabled ? 'on' : 'off'}`).join(', ')}: ${word}. ${held ? `${held}.` : 'Not approved for live money yet.'}`};
   });
 }
 

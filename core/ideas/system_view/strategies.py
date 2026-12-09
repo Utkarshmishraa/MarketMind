@@ -48,6 +48,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from ideas import family_standing
+
 SCHEMA = "mm.strategy_status.v1"
 POST_TUNING_WORDS = "post-initial-tuning comparison — not independent validation"
 TOP_REASONS = 3
@@ -548,10 +550,11 @@ def maturity_block(book: Any) -> dict:
         return _unread("The scenario settings", book.reason)
     groups = {"approved": [], "shadow-validated": [], "experimental": []}
     for s in (book.scenarios.values() if book is not None else []):
-        groups.setdefault(s.maturity, []).append({"id": s.scenario_id, "enabled": bool(s.enabled)})
+        groups.setdefault(s.maturity, []).append({"id": s.scenario_id, "enabled": bool(s.enabled),
+                                                  "paper_only": family_standing.edge_gate(f"SCENARIO_{s.scenario_id}", "")})
     return {"status": "ok", "groups": [{"maturity": MATURITY_WORDS.get(k, k), "scenarios": v,
                                         "on": sum(1 for x in v if x["enabled"])} for k, v in groups.items()],
-            "text": "a switched-on scenario that is not approved alerts titled with its maturity"}
+            "text": "a switched-on scenario raises a live alert only with a proven edge; without one it is recorded on paper"}
 
 
 # ---------------------------------------------------------------------------------------------------------- capacity

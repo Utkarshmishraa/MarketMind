@@ -4,7 +4,7 @@
 // graded yet folded into one count per group; plus the numbers of the page's summary card. Pure: every grade and figure is
 // the server's (switch_list of GET /api/ideas/backtest/view/my-strategies, the research-rules read); this only groups the
 // rules by the registry's name convention (core/backtest/studies/research_rules.yaml: <FAMILY>_<rule>[_FAST]_<INDEX|STOCKS>).
-import {GRADE_BADGE} from './my-strategy-model';
+import {GRADE_BADGE, alertMode} from './my-strategy-model';
 
 export const RULE_GROUPS = Object.freeze([
   {id: 'osc', title: 'Oscillators', test: /^OSC_/},
@@ -102,8 +102,8 @@ export function resultsSummary({strategies, switchRows, research, backtestFinish
   // Research rules card; the tiers' own count where an older read has no coverage
   const cov = research?.coverage || {};
   return {
-    live: list ? list.filter(s => s.enabled).length : null,
-    liveEdge: list ? list.filter(s => s.enabled && EDGE(s.grade)).length : null,
+    live: list ? list.filter(s => alertMode(s) === 'live').length : null,
+    liveEdge: list ? list.filter(s => alertMode(s) === 'live' && EDGE(s.grade)).length : null,
     setups: list ? list.length : null,
     linesScored: research ? num(cov.lines_scored) ?? lines.filter(t => t.tier && t.tier !== 'NOT SCORED YET').length : null,
     lines: research ? num(cov.lines_registered) ?? lines.length : null,
