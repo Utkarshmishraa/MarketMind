@@ -75,8 +75,12 @@ def _read_keys(path: Path, key: str) -> set[str] | None:
 
 
 def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days: int, root: Path, prefix: str,
-                       now: datetime | None = None, delete_connect=None, before_delete=None, batch_commit=False) -> dict:
+                       now: datetime | None = None, delete_connect=None, before_delete=None, batch_commit=False,
+                       where: tuple[str, tuple] = ('', ())) -> dict:
     """Archive then delete every complete UTC day older than `keep_days` of `table`.
+
+    T-4247: ``where`` = (SQL condition, params) limits the pass to those rows (the short window of the high-volume event
+    kinds); the other rows of the same days wait for their own pass.
 
     `connect` returns a context-managed sqlite3 connection (Repository.connect); `delete_connect` (default: connect)
     is used for the DELETE only (T-567: the evidence store lifts its no-delete trigger there). Rows are deleted by key and only
@@ -92,17 +96,19 @@ def archive_table_days(connect, table: str, ts_col: str, key_col: str, keep_days
     the evidence prune lifts its no-delete trigger inside its one transaction and must stay atomic."""
     now = now or datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=int(keep_days))).date().isoformat()   # days strictly before this are complete
+    cond, cond_params = (f' AND ({where[0]})', tuple(where[1])) if where[0] else ('', ())
     out = {'cutoff_day': cutoff, 'days': {}, 'archived_rows': 0, 'pruned_rows': 0, 'errors': []}
     with connect() as conn:
         days = [r[0] for r in conn.execute(
-            f'SELECT DISTINCT substr({ts_col},1,10) FROM {table} WHERE {ts_col} < ? ORDER BY 1', (cutoff,))]
+            f'SELECT DISTINCT substr({ts_col},1,10) FROM {table} WHERE {ts_col} < ?{cond} ORDER BY 1',
+            (cutoff, *cond_params))]
     for day in days:
         if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day or ''):
             out['errors'].append(f'{table}: unparseable day {day!r}; rows kept')
             continue
         try:
             result = _archive_one_day(connect, table, ts_col, key_col, day, Path(root), prefix, delete_connect or connect,
-                                      before_delete, batch_commit)
+                                      before_delete, batch_commit, cond, cond_params)
         except Exception as exc:   # never prune after a failure; report and carry on with the other days
             out['errors'].append(f'{table} {day}: {type(exc).__name__}: {exc}')
             continue
@@ -132,7 +138,7 @@ DELETE_PAUSE_S = 0.02
 
 
 def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_connect=None, before_delete=None,
-                     batch_commit=False) -> dict:
+                     batch_commit=False, cond='', cond_params=()) -> dict:
     nxt = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
     folder = month_dir(root, day)
     folder.mkdir(parents=True, exist_ok=True)
@@ -142,7 +148,8 @@ def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_
         if keys:
             already |= keys
     with connect() as conn:
-        cur = conn.execute(f'SELECT * FROM {table} WHERE {ts_col} >= ? AND {ts_col} < ? ORDER BY {ts_col}', (day, nxt))
+        cur = conn.execute(f'SELECT * FROM {table} WHERE {ts_col} >= ? AND {ts_col} < ?{cond} ORDER BY {ts_col}',
+                           (day, nxt, *cond_params))
         names = [d[0] for d in cur.description]
         rows = [dict(zip(names, r)) for r in cur.fetchall()]
     fresh = [r for r in rows if str(r[key_col]) not in already]
@@ -180,16 +187,33 @@ def _archive_one_day(connect, table, ts_col, key_col, day, root, prefix, delete_
             'file': str(written) if written else None}
 
 
-def archive_operations(repository, root: Path, events_days: int, reports_days: int, now: datetime | None = None) -> dict:
+def archive_operations(repository, root: Path, events_days: int, reports_days: int, now: datetime | None = None,
+                      high_volume_events: tuple = (), high_volume_days: int | None = None) -> dict:
     """Archive-before-prune for the Operations collector tables. `repository` is anything with connect(): since T-567
     the Orchestrator passes its observability store (orchestrator-observability.sqlite3), not the trading database.
 
     T-489: every pruned raw event row is folded into operational_minutes in the DELETE's transaction. T-1204: the
     session-bundle gate is gone with the retired WSL session bundle; a day leaves the hot store only after its
-    verified daily ops-events file holds it (the T-251 rule)."""
+    verified daily ops-events file holds it (the T-251 rule).
+
+    T-4247: the high-volume event kinds (one row per Kite call or read, 560 k rows in 7 days) stay only
+    `high_volume_days` in the hot store; every other kind keeps `events_days`. Both passes archive and fold the same way."""
     from shared.observability.ops_minutes import fold_rows
-    ev = archive_table_days(repository.connect, 'operational_events', 'timestamp', 'event_id', events_days, root,
-                            'ops-events', now, before_delete=fold_rows, batch_commit=True)
+    marks = ','.join('?' * len(high_volume_events))
+    passes = [(events_days, (f'event NOT IN ({marks})', tuple(high_volume_events)) if marks else ('', ()))]
+    if marks and high_volume_days is not None and int(high_volume_days) < int(events_days):
+        passes.insert(0, (high_volume_days, (f'event IN ({marks})', tuple(high_volume_events))))
+    ev = None
+    for days, where in passes:
+        part = archive_table_days(repository.connect, 'operational_events', 'timestamp', 'event_id', days, root,
+                                  'ops-events', now, before_delete=fold_rows, batch_commit=True, where=where)
+        if ev is None:
+            ev = part
+            continue
+        ev['days'].update({d: r for d, r in part['days'].items() if d not in ev['days']})
+        for key in ('archived_rows', 'pruned_rows'):
+            ev[key] += part[key]
+        ev['errors'] += part['errors']
     rp = archive_table_days(repository.connect, 'operational_reports', 'captured_at', 'captured_at', reports_days,
                             root, 'ops-reports', now, batch_commit=True)
     return {'events': ev, 'reports': rp, 'errors': ev['errors'] + rp['errors']}
