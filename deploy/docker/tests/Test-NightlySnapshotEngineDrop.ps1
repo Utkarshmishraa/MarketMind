@@ -14,7 +14,8 @@ $base = Join-Path ([System.IO.Path]::GetTempPath()) ("mm-t2147-" + [guid]::NewGu
 $failures = @()
 function Check([bool]$Condition, [string]$Message) { if (-not $Condition) { $script:failures += $Message } }
 
-function New-Case([string]$Name, [int]$ProbeExit) {
+$canceled = 'time="2026-10-28T07:18:35+05:30" level=error msg="Error waiting for container: Canceled: grpc: the client connection is closing: context canceled"'
+function New-Case([string]$Name, [int]$ProbeExit, [string]$Dropped = $canceled) {
     $dir = Join-Path $base $Name
     $snap = Join-Path $dir 'snapshots'
     New-Item -ItemType Directory -Path $snap -Force | Out-Null
@@ -27,7 +28,7 @@ Add-Content -LiteralPath '$calls' -Value `$Action
 `$n = @(Get-Content -LiteralPath '$calls').Count
 if (`$n -eq 1) {
     New-Item -ItemType Directory -Path (Join-Path '$snap' '20261028-070135') -Force | Out-Null
-    [Console]::Error.WriteLine('time="2026-10-28T07:18:35+05:30" level=error msg="Error waiting for container: Canceled: grpc: the client connection is closing: context canceled"')
+    [Console]::Error.WriteLine('$Dropped')
     exit 1
 }
 `$d = Join-Path '$snap' '20261028-072000'
@@ -61,6 +62,10 @@ try {
     Check ($r.line.files -eq 2) "manifest of the newest folder not read (files=$($r.line.files))"
     Check ($r.line.detail -match 'engine connection dropped') "the detail must say the engine connection dropped: $($r.line.detail)"
     Check ($r.exit -eq 0) "a verified second try must exit 0, got $($r.exit)"
+
+    # 10 Dec 2026 04:57: the engine was killed under the run and the CLI said only 'unexpected EOF'
+    $r = Invoke-Case (New-Case 'engine-killed' 0 'time="2026-12-10T04:57:31+05:30" level=error msg="error waiting for container: unexpected EOF"')
+    Check ($r.calls -eq 2 -and $r.line.ok -eq $true) "unexpected EOF: expected a second try, got $($r.calls) call(s), ok=$($r.line.ok)"
 
     $r = Invoke-Case (New-Case 'engine-gone' 1)
     Check ($r.calls -eq 1) "engine never answered: Run-Docker called $($r.calls) time(s), expected 1"

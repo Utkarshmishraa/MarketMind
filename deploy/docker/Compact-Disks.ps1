@@ -24,6 +24,8 @@ param(
     [string]$Now = '',
     [string]$ExternalLockName = 'Global\MarketMind-ExternalCopy',
     [string]$RunDockerLockName = 'Global\MarketMind-RunDocker',
+    [string]$SnapshotLockName = 'Global\MarketMind-NightlySnapshot',   # Nightly-Snapshot.ps1 holds it for its whole run
+    [string]$CompactLockName = 'Global\MarketMind-CompactDisks',       # held while Docker is stopped here (rest_cycle.py)
     # 16 Nov 2026: no compact this close before the nightly snapshot's next start (Docker is stopped meanwhile). T-3788:
     # -1 = deploy\ops.conf COMPACT_SNAPSHOT_GAP_MINUTES (settings registry), raised to the measured longest run (below)
     [int]$SnapshotGapMinutes = -1,
@@ -70,13 +72,14 @@ if ($freeze.Held) { Refuse "the change freeze holds until $($freeze.End) IST." }
 # T-3084: never across a copy to the external drive (which no longer holds the Run-Docker lock); held until this run ends
 try { $externalLock = Enter-MmExternalCopyLock -Action 'Compact-Disks' -WaitMinutes 0 -Name $ExternalLockName }
 catch { Refuse 'a copy to the external drive is running. Try again when it finishes.' }
-# 16 Nov 2026: Docker is stopped for the compact, so never while a deploy or the nightly snapshot holds the Run-Docker lock
-# (asked without creating it: an elevated owner could lock the others out), nor so close to the nightly snapshot that it
-# would start with Docker stopped (the snapshot task's own next start, never a clock time here)
-$rdLock = $null; $rdHeld = $false   # the same question as watchdog.py run_docker_running
-try { $rdHeld = [System.Threading.Mutex]::TryOpenExisting($RunDockerLockName, [ref]$rdLock); if ($rdLock) { $rdLock.Dispose() } }
-catch { $rdHeld = $true }   # access denied: it exists (another user's process); anything else: not safe to go on
-if ($rdHeld) { Refuse 'a deploy or the nightly snapshot is running (Run-Docker lock). Try again when it finishes.' }
+# 16 Nov 2026: Docker is stopped for the compact, so never while a deploy or the nightly snapshot runs, nor so close to
+# the nightly snapshot that it would start with Docker stopped (the snapshot task's own next start, never a clock time).
+# 10 Dec 2026: the Run-Docker lock is HELD to the end of this run, not only asked once: a deploy, a snapshot step, the
+# daily cleanup or a WSL size switch that begins during the compact waits or skips instead of running without Docker
+try { $rdLock = Enter-RunDockerLock -Action 'compact-disks' -WaitMinutes 0 -Name $RunDockerLockName }
+catch { Refuse 'a deploy, the nightly snapshot or the daily cleanup is running (Run-Docker lock). Try again when it finishes.' }
+# the snapshot's later steps (copy, restore drill) hold no Run-Docker lock
+if (Test-MmMutexHeld $SnapshotLockName) { Refuse 'the nightly snapshot is still running (its copy or restore drill). Try again when it finishes.' }
 # T-3788 (review 17 Nov 2026: a compact of the 106 GB Docker disk started about 02:25 could still run at the 04:30
 # snapshot): the gap is the conservative COMPACT_SNAPSHOT_GAP_MINUTES (deploy\ops.conf, settings registry) or, when
 # longer, the longest of the last measured runs (<LastFile>.minutes, one line per run) with a quarter more and 15 min
@@ -112,7 +115,7 @@ if ($morning -match '^(.+?)([-+]\d+)m$') {
 $running = @(& docker ps -q 2>$null)
 if ($running.Count) { Refuse "$($running.Count) container(s) still run. Compact only at rest (scripts\mm.ps1 rest, or after the night rest)." }
 # A gate, the nightly suite, a study or an AI training / scoring run (T-3648) in WSL would die at the shutdown: skip this run instead.
-$busy = "$(& wsl.exe -d $Distro -u root -- bash -c "pgrep -fc '[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools|[l]ora-venv|[a]iad.intelligence'" 2>$null)".Trim()
+$busy = "$(& wsl.exe -d $Distro -u root -- bash -c "pgrep -fc '$MmWslBusyPattern'" 2>$null)".Trim()
 if ($busy -and $busy -ne '0') { Refuse "$busy test or study process(es) run in WSL. Try again when they finish." }
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $before = @{}; foreach ($d in $Disks) { $before[$d] = SizeGb $d; Write-Host "$d : $($before[$d]) GB" }
@@ -131,6 +134,8 @@ if (-not $admin) { Write-Host 'Refused: open PowerShell as administrator (diskpa
 $attemptAt = if ($Now) { [datetimeoffset]::Parse($Now).UtcDateTime } else { [datetime]::UtcNow }
 Set-Content -LiteralPath $AttemptFile -Encoding ascii -Value ($attemptAt.ToString('o'))
 $runStarted = Get-Date
+$compactLock = New-MmMutex $CompactLockName
+try { [void]$compactLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { }
 & wsl.exe --shutdown
 $failed = 0
 # Docker Desktop restarts itself after a WSL shutdown and then errors on its held disk ('no sd* disk ... wwid', 6 Nov):
@@ -155,7 +160,12 @@ else {
     & wsl.exe --manage $Distro --set-sparse true 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0) { Write-Host "Note: could not make $Distro's disk sparse (exit $LASTEXITCODE); compacting still worked." }
 }
-& docker desktop start 2>&1 | Out-Host
+# 10 Dec 2026: never `docker desktop start` here: Docker Desktop would be a child of whoever ran this script and die
+# with it (rest_cycle.py desktop_start_argv). The one engine start rule starts it through the Windows shell.
+$compactLock.ReleaseMutex()
+$py = @(Get-MmPythonCandidates) | Select-Object -First 1
+if ($py) { $pre = @($py | Select-Object -Skip 1); & $py[0] @pre (Join-Path $PSScriptRoot 'rest_cycle.py') engine | Out-Host }
+if (-not $py -or $LASTEXITCODE -ne 0) { Write-Host 'Docker Desktop is not answering: open it from the Start menu.' }
 Write-Host "D: free $free GB -> $([math]::Round((Get-PSDrive D).Free / 1GB, 1)) GB. Start again with: scripts\mm.ps1 start"
 # T-3788: every run's length (a failed one took its time too) feeds the gap before the next snapshot; the last 10 kept
 $runs = @(Get-Content -LiteralPath $RunsFile -ErrorAction SilentlyContinue) + @(([math]::Round(((Get-Date) - $runStarted).TotalMinutes, 1)).ToString([Globalization.CultureInfo]::InvariantCulture))

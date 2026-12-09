@@ -3,7 +3,7 @@
   T-3026 (owner 6 Nov 2026): the compact (daily since 10 Dec 2026) of the Docker and WSL disk files (day and time: data-volumes.json compact). Run once from
   a PowerShell opened AS ADMINISTRATOR (the task needs the highest privileges for diskpart). -Remove unregisters it.
       powershell -NoProfile -ExecutionPolicy Bypass -File D:\MarketMind\deploy\docker\Install-CompactDisks.ps1
-  Compact-Disks.ps1 refuses by itself when any container runs, in the change freeze, or while tests run in WSL, so a
+  Compact-Disks.ps1 refuses by itself while a deploy, the nightly snapshot or the daily cleanup runs, when any container runs, in the change freeze, or while tests run in WSL, so a
   week with the stack up then (a special session, a deploy) simply skips. Its output goes to
   local-data\compact-disks.log.
 #>

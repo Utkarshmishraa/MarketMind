@@ -21,6 +21,7 @@ fi
 # local-data), writes a shared path under local-data, sets machine-wide state or reads another test's output.
 # Format: "<file>|<reason>"; tests/ops/test_t2632_win_script_tests_parallel.py checks every member and its reason.
 SERIAL=(
+  "Test-CompactDue.ps1|runs Compact-Disks.ps1, which now holds the Run-Docker lock (test-only name)"
   "Test-RunDockerLock.ps1|takes the Run-Docker lock (test-only name) and asserts on its holder's fixed waits"
   "Test-RunDockerCaptureHold.ps1|runs Run-Docker.ps1 up to the Run-Docker lock (test-only names) with a holder process"
   "Test-SnapshotRetention.ps1|takes the Run-Docker lock (test-only name) through Snapshot-Retention.ps1 on snapshot folders"

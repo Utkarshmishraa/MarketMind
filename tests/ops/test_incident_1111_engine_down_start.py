@@ -70,7 +70,7 @@ class Host:
 
     def start(self, argv):
         self.started.append(list(argv))
-        if argv and str(argv[0]).endswith("Docker Desktop.exe"):
+        if argv and str(argv[-1]).endswith("Docker Desktop.exe"):
             self.desktop_at = self.clock
 
     def now(self):
@@ -101,7 +101,7 @@ def rows(state: Path) -> list[dict]:
 def test_mm_start_starts_docker_desktop_first_when_the_engine_does_not_answer(evening):
     host = Host(at(16, 12))
     assert rc.do_start(host, state_dir=evening, wait_login=False, desktop_app=lambda: DESKTOP) == 0
-    assert host.started[0] == [str(DESKTOP)]                                   # old: never started
+    assert host.started[0] == ["explorer.exe", str(DESKTOP)]                   # old: never started; 10 Dec: via the shell
     first_up = host.commands.index(rc.START_DESIRED)
     assert all(c[:2] == ["docker", "version"] for c in host.commands[:first_up])   # only engine checks before it
     engine = [r for r in rows(evening) if r["event"] == "engine_start"]
@@ -187,3 +187,42 @@ def test_the_perf_line_names_why_the_probe_was_skipped(tmp_path):
     note = pc.perf_step(conf, tmp_path, tmp_path / "p", ROOT, time.time(), dry_run=False, paused=True, port=4000,
                         **fakes)
     assert note["probe"] == "skipped: a deploy is running (maintenance flag)"
+
+
+def test_10_dec_2026_docker_is_never_a_child_of_whoever_starts_it():
+    """04:57:31 IST: a desktop app's update ended its process tree, Docker Desktop (started by a session's `mm start`)
+    with it. Docker Desktop is started through the Windows shell only: no `docker desktop start` anywhere."""
+    assert rc.desktop_start_argv(DESKTOP) == ["explorer.exe", str(DESKTOP)]
+    for script in (ROOT / "deploy" / "docker").glob("*.ps1"):
+        code = [l for l in script.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+                if not l.lstrip().startswith("#")]
+        assert not [l for l in code if l.lstrip().startswith("& docker desktop start")], script.name
+    assert '"docker", "desktop", "start"' not in (ROOT / "deploy" / "docker" / "rest_cycle.py").read_text(encoding="utf-8")
+
+
+def test_10_dec_2026_compact_snapshot_cleanup_and_rest_never_stop_docker_under_each_other(tmp_path):
+    class Silent:
+        started: list = []
+
+        def run(self, argv, timeout=3600):
+            return (1, "") if argv[:2] == ["docker", "version"] else (0, "0")
+
+        def start(self, argv):
+            self.started.append(argv)
+
+    # a compact has Docker stopped: no start, by mm start or the watchdog
+    ok, line = rc.ensure_engine(Silent(), state_dir=tmp_path, app=lambda: DESKTOP, mutex=lambda n: n == rc.COMPACT_MUTEX)
+    assert not ok and "compact" in line and Silent.started == []
+    # the WSL size switch of the night rest / morning start refuses under each of them
+    for held in (rc.RUN_DOCKER_MUTEX, rc.EXTERNAL_COPY_MUTEX, rc.NIGHTLY_SNAPSHOT_MUTEX, rc.COMPACT_MUTEX):
+        assert rc.machine_busy(Silent(), mutex=lambda n: n == held), held
+    scripts = {n: (ROOT / "deploy" / "docker" / n).read_text(encoding="utf-8-sig")
+               for n in ("Compact-Disks.ps1", "Daily-Cleanup.ps1", "Nightly-Snapshot.ps1")}
+    # the PowerShell side uses the same names, and the cleanup holds the lock before it touches Docker or WSL
+    assert "'Global\\MarketMind-CompactDisks'" in scripts["Compact-Disks.ps1"]
+    assert "'Global\\MarketMind-NightlySnapshot'" in scripts["Nightly-Snapshot.ps1"]
+    cleanup = scripts["Daily-Cleanup.ps1"]
+    lock = cleanup.index("Enter-RunDockerLock -Action 'cleanup' -WaitMinutes 0")
+    assert lock < cleanup.index("& docker image prune") and lock < cleanup.index("# 4. WSL leftovers")
+    # and it never deletes Test a day run folders (backtest.sandbox.run_retention owns them, behind a verified copy)
+    assert "jobs-state:/v" not in cleanup and "copy_status.json'" not in cleanup

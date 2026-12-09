@@ -134,15 +134,6 @@ class Machine:
         if argv[:3] == ["docker", "desktop", "stop"]:
             self.engine = False
             return 0, ""
-        if argv[:3] == ["docker", "desktop", "start"]:
-            if self.desktop_start_exit:
-                return self.desktop_start_exit, "Docker Desktop failed to start"
-            self.engine = not self.engine_never
-            if not self.ignores:
-                text = self.path.read_text(encoding="utf-8")
-                self.size = (int(re.search(r"^memory=(\d+)GB", text, re.M).group(1)) * 1024,
-                             int(re.search(r"^processors=(\d+)", text, re.M).group(1)))
-            return 0, ""
         if "Run-Docker.ps1" in " ".join(argv):
             if "down" in argv:   # the night rest's own stop (the switch never runs it)
                 self.app, self.feed = set(), set()
@@ -165,6 +156,12 @@ class Machine:
     def start(self, argv):
         self.started.append(argv)
         self.events.append((self.clock, ["START", *[str(a) for a in argv]]))
+        if str(argv[-1]).endswith("Docker Desktop.exe") and not self.desktop_start_exit:   # Docker Desktop opened
+            self.engine = not self.engine_never
+            if not self.ignores:
+                text = self.path.read_text(encoding="utf-8")
+                self.size = (int(re.search(r"^memory=(\d+)GB", text, re.M).group(1)) * 1024,
+                             int(re.search(r"^processors=(\d+)", text, re.M).group(1)))
 
     def now(self):
         return self.clock
@@ -194,6 +191,10 @@ def box(tmp_path, monkeypatch):
     data = tmp_path / "docker"
     (data / "watchdog").mkdir(parents=True)
     (data / "ai-mode").write_text("on-demand", encoding="utf-8")
+    desktop = tmp_path / "Programs" / "DockerDesktop" / "Docker Desktop.exe"   # what docker_desktop_app() finds
+    desktop.parent.mkdir(parents=True)
+    desktop.write_bytes(b"")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     monkeypatch.setattr(rc, "acquire_deploy_lock", lambda *a, **k: rc._NoLock())   # never the machine's real lock
     monkeypatch.setattr(rc, "deploy_lock", lambda *a, **k: "")
     monkeypatch.setattr(rc, "last_good", lambda root=rc.ROOT, name="last-good.txt": "1234567890abcdef")
@@ -326,7 +327,7 @@ def test_the_hard_rule_is_asked_again_just_before_the_restart(box):
 
 # ── bounded: a slow or failing restart ───────────────────────────────────────────────────────────────────────────
 def test_at_0804_a_slow_restart_with_a_silent_engine_gives_up_before_the_window(box):
-    m = Machine(at(MON, 8, 4), box["cfg"], slow={"docker desktop start": 240}, engine_never=True)
+    m = Machine(at(MON, 8, 4), box["cfg"], slow={"docker desktop stop": 240}, engine_never=True)
     assert switch(m, box, desktop_app=lambda: None) == 1
     assert m.last_at() <= at(MON, 8, 14), "every step counted down to the deadline, before the 08:15 window"
     assert box["cfg"].read_bytes() == OWNER_WSLCONFIG.encode("utf-8")
@@ -352,7 +353,7 @@ def test_a_hanging_wsl_shutdown_times_out_and_the_vm_keeps_its_size(box):
 def test_a_failed_docker_desktop_start_says_which_size_boots_next(box):
     m = Machine(at(MON, 8, 0), box["cfg"], desktop_start_exit=1)
     assert switch(m, box) == 1 and box["cfg"].read_bytes() == OWNER_WSLCONFIG.encode("utf-8")
-    assert "the next Docker start boots the VM on the earlier size" in vm_rows(box["state"])[-1]["reason"]
+    assert "a VM that boots from now on gets the earlier size" in vm_rows(box["state"])[-1]["reason"]
 
 
 def test_docker_back_on_the_wrong_size_says_the_size_in_force(box):
@@ -499,7 +500,7 @@ def test_a_wake_never_switches_a_stack_that_is_not_at_rest_and_stops_the_deploy_
     news = Machine(at(MON, 6, 27), box["cfg"])
     news.others = {"marketmind-prod-ai"}                            # the ai container up for a news run
     assert wake(news, box) == 0 and not news.has(WSL_DOWN) and "container(s) still run" in vm_rows(box["state"])[-1]["reason"]
-    dead = Machine(at(MON, 6, 27), box["cfg"], engine_never=True, slow={"docker desktop start": 240})
+    dead = Machine(at(MON, 6, 27), box["cfg"], engine_never=True, slow={"docker desktop stop": 240})
     assert wake(dead, box, desktop_app=lambda: None, engine_wait_minutes=1) == 1
     assert any("Docker is not answering" in line for line in dead.lines)
 
