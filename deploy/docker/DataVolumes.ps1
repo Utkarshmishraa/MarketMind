@@ -232,6 +232,21 @@ function Initialize-MmDataVolumes {
         & docker run --rm --network none --user 0 @mounts $Image sh -c ($fix -join ' && ') | Out-Null
         if ($LASTEXITCODE -ne 0) { throw 'T-946: could not set the data volumes'' owners' }
     }
+    # T-4337: after a WSL restart the D: bind folders the broker writes (the Kite env file, the market config) show root:root
+    # 0775 to uid 10001 and the credential save fails. Hand the top folder to the broker uid again on every up, at the same
+    # mode (never wider, never recursive: the secret files inside keep their own owner and mode).
+    $binds = @('server-state', 'server-candles/config')
+    $bindMounts = @(); $bindFix = @()
+    foreach ($b in $binds) {
+        $hostDir = Join-Path $DataRoot $b
+        if (-not (Test-Path -LiteralPath $hostDir)) { continue }
+        $bindMounts += @('-v', "$((Resolve-Path -LiteralPath $hostDir).Path.Replace('', '/')):/b/$($bindFix.Count)")
+        $bindFix += "chown 10001:10001 /b/$($bindFix.Count) && chmod 775 /b/$($bindFix.Count)"
+    }
+    if ($bindFix) {
+        & docker run --rm --network none --user 0 @bindMounts $Image sh -c ($bindFix -join ' && ') | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'T-4337: could not hand the Kite bind folders to the broker user' }
+    }
 }
 
 function Get-MmVolumeTool {
