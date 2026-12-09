@@ -41,6 +41,8 @@ export interface PromptFigure { version: string; inUse: boolean; called: number;
   brier: number | null; brierBase: number | null; hallucinationPct: number | null; flagged: boolean; why: string | null }
 export interface PullbackRecordSpec {
   level: 'act' | 'watch' | 'info'; levelWords: string; levelWhy: string;
+  /** T-4295: the AI read is measured worse than always saying 'fails': shown grey as "Not useful yet", not as act now */
+  notUseful: boolean;
   lines: RecordFigure[];
   hallucinations: {count: number; answers: number; pct: number | null} | null;
   prompts: PromptFigure[];
@@ -266,7 +268,6 @@ export function pullbackCard(ai: OpsBoardAi | undefined | null): AiCardSpec {
     // AI's hit rate beside the simple guess in words; below that guess the row is critical, so the card is act now
     ...(totals.n ? [
       {label: 'AI right', value: `${Math.round((100 * totals.right) / totals.n)} % (${totals.right} of ${totals.n})`,
-        tone: totals.right < totals.fails ? 'crit' as const : undefined,
         sentence: `${totals.right < totals.fails ? 'Worse than a simple guess: always saying "fails" would be right more often. ' : ''}${str(p.record_line) || ''}`.trim() || undefined},
       {label: 'Always saying "fails"', value: `${Math.round((100 * totals.fails) / totals.n)} % (${totals.fails} of ${totals.n})`,
         sentence: 'The simple guess the AI must beat: answer "fails" on every read.'},
@@ -310,14 +311,14 @@ export function pullbackRecord(p: Rec, totals: {n: number; right: number; fails:
       flagged: v.no_worse_than_base_rate === false, why: str(v.why)};
   });
   const ai = lines[0]?.label === 'AI read' ? lines[0] : null;
-  const level: PullbackRecordSpec['level'] = ai?.versus === 'worse' ? 'act'
-    : (hallucinations && hallucinations.count > 0) || prompts.some((v) => v.flagged) ? 'watch' : 'info';
-  const levelWords = level === 'act' ? 'Worse than always saying "fails"' : level === 'watch' ? 'Check: wrong figures or weak prompt' : ai ? 'Beats always saying "fails"' : 'No record yet';
-  const levelWhy = level === 'act'
-    ? `Act now: the AI read was right ${ai?.pct} % of the time; answering "fails" on every read would have been right ${ai?.failsPct} %. Do not lean on the AI read until it beats that.`
+  const notUseful = ai?.versus === 'worse';
+  const level: PullbackRecordSpec['level'] = !notUseful && ((hallucinations && hallucinations.count > 0) || prompts.some((v) => v.flagged)) ? 'watch' : 'info';
+  const levelWords = notUseful ? 'Worse than always saying "fails"' : level === 'watch' ? 'Check: wrong figures or weak prompt' : ai ? 'Beats always saying "fails"' : 'No record yet';
+  const levelWhy = notUseful
+    ? `Not useful yet: the AI read was right ${ai?.pct} % of the time; answering "fails" on every read would have been right ${ai?.failsPct} %. Do not lean on the AI read until it beats that.`
     : level === 'watch' ? 'Watch: some AI answers stated a figure or fact not in the evidence, or a prompt version does worse than the base rate.'
       : ai ? 'Info: the AI read beats answering "fails" every time on the same reads.' : 'Info: no scored read yet.';
-  return {level, levelWords, levelWhy, lines, hallucinations, prompts,
+  return {level, notUseful, levelWords, levelWhy, lines, hallucinations, prompts,
     sentences: [str(p.record_line), str(p.verdict_record_line), str(p.hallucination_line)].filter((x): x is string => Boolean(x))};
 }
 
