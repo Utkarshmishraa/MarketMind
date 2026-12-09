@@ -15,9 +15,13 @@ export const TIER_WORDS = Object.freeze({position: 'Your position', watch: 'A na
 /** The read's path for a tier ('position' on Trades; none = every tier on Home). */
 export const changesPath = tier => (tier ? `${CHANGES_PATH}?tier=${encodeURIComponent(tier)}` : CHANGES_PATH);
 
-function Line({item, now}) {
-  const record = item.record?.label;
-  return <li data-testid="change-line" data-tier={item.tier} title={item.why_ranked}>
+// live 9 Dec 2026: "Not enough history yet" under all seven lines. When no line has a record it is said once, under the list.
+// The ranking sum (why_ranked: weights, sizes) is for the service, not for the trader, so it is not a tooltip.
+const hasRecord = item => Boolean(item.record?.n);
+
+function Line({item, now, showRecord}) {
+  const record = showRecord ? item.record?.label : '';
+  return <li data-testid="change-line" data-tier={item.tier}>
     <b data-testid="change-headline">{item.headline}</b>{' '}
     <span className="ui-chip" data-tone={item.tier === 'position' ? 'act' : 'info'}>{TIER_WORDS[item.tier] || 'The market'}</span>
     <br /><small>{whenText(item.at, now)}{record ? ` · ${record}` : ''}</small>
@@ -42,14 +46,15 @@ export function WhatChangedBody({data, error = '', now = Date.now(), tier = null
   const mine = focus ? splitByTrade([...pinned, ...folded], focus) : null;
   const first = mine ? mine.own : pinned;
   const rest = mine ? mine.others : folded;
+  const showRecord = [...first, ...rest].some(hasRecord);
   return <div data-testid="changes">
     {data.last_session && data.session ? <p className="ui-state" data-testid="changes-last-session">Last session, {dayWords(data.session)}</p> : null}
     {focus ? <p className="ui-state" data-testid="changes-own-heading"><b>{first.length ? `This trade: ${focus.name}` : `Nothing changed on ${focus.name} itself.`}</b></p> : null}
-    {first.length ? <ul aria-label="What changed">{first.map(i => <Line key={i.id} item={i} now={now} />)}</ul> : null}
+    {first.length ? <ul aria-label="What changed">{first.map(i => <Line key={i.id} item={i} now={now} showRecord={showRecord} />)}</ul> : null}
     {focus && rest.length ? <p className="ui-state" data-testid="changes-others-heading"><b>Other positions in your book</b></p> : null}
     {rest.length ? <details data-testid="changes-folded" open={Boolean(focus)}><summary>{rest.length} {focus ? 'on other positions' : 'more'}</summary>
-      <ul aria-label="More changes">{rest.map(i => <Line key={i.id} item={i} now={now} />)}</ul></details> : null}
-    <p className="ui-state"><small>{data.note}</small></p>
+      <ul aria-label="More changes">{rest.map(i => <Line key={i.id} item={i} now={now} showRecord={showRecord} />)}</ul></details> : null}
+    <p className="ui-state"><small>{data.note}{showRecord ? '' : ' None of these kinds of change has enough history yet to say how often it followed through.'}</small></p>
   </div>;
 }
 
