@@ -57,11 +57,13 @@ def test_the_newest_open_idea_on_the_contract_is_the_signal_plan(tmp_path):
     assert store.latest_signal_plan("NIFTY26NOV99999CE", "BUY", OPEN_STATUSES) is None
 
 
-def test_replay_rows_and_unusable_levels_are_never_a_signal(tmp_path):
+def test_replay_rows_are_never_a_signal_and_an_idea_without_a_stop_is_a_plan_without_one(tmp_path):
     store = _store(tmp_path)
     _idea(store, "replay", "2026-11-05T10:00:00+05:30", 450.0, [600.0], mode="REPLAY")
-    _idea(store, "nostop", "2026-11-05T10:05:00+05:30", None, [600.0])
     assert store.latest_signal_plan(SYMBOL, "BUY", OPEN_STATUSES) is None
+    _idea(store, "nostop", "2026-11-05T10:05:00+05:30", None, [600.0])   # T-4329: not "no idea"
+    plan = store.latest_signal_plan(SYMBOL, "BUY", OPEN_STATUSES)
+    assert plan["idea_id"] == "nostop" and plan["stop"] is None and plan["targets"] == [600.0]
 
 
 def test_the_route_answers_active_no_signal_and_unavailable(tmp_path):

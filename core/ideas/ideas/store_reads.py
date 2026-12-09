@@ -356,8 +356,9 @@ class IdeaReadsMixin:
         """T-2792 (owner 5 Nov 2026): the newest idea of this store's mode whose position is open (``open_statuses``,
         picks_rows.OPEN_STATUSES) on this exact contract (the F&O ``contract.tradingsymbol``, else a stock idea's symbol)
         and side, quarantined replay rows left out. {idea_id, family, status, stop, targets, signal_at, levels_at};
-        ``levels_at`` = its last stop move (STOP_TRAILED / STOP_TO_COST), else its entry. None when there is none or its
-        levels are unusable (no positive stop, no target). Read-only."""
+        ``levels_at`` = its last stop move (STOP_TRAILED / STOP_TO_COST), else its entry. None when there is none. T-4329: an idea
+        whose levels are unusable (no positive stop, no target) is still the plan, with ``stop`` None / ``targets``
+        empty, so the Tracker can tell "no usable stop" from "no idea". Read-only."""
         symbol, side = str(tradingsymbol or "").strip().upper(), str(side or "").strip().upper()
         statuses = sorted({str(s) for s in open_statuses})
         if not symbol or side not in ("BUY", "SELL") or not statuses:
@@ -389,8 +390,6 @@ class IdeaReadsMixin:
             return out if out == out and out > 0 else None
         stop = number(payload.get("stop"))
         targets = [t for t in (number(v) for v in payload.get("targets") or []) if t is not None]
-        if stop is None or not targets:
-            return None
         return {"idea_id": row["idea_id"], "family": payload.get("family"), "status": row["status"], "stop": stop,
                 "targets": targets, "signal_at": row["entry_at"],
                 "levels_at": (moved["at"] if moved and moved["at"] else row["entry_at"])}
