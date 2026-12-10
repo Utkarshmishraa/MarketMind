@@ -42,7 +42,6 @@ vi.mock('@/hooks/useSystemView', async (orig) => {
 vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSchedule: () => F.schedule}));
 vi.mock('@/hooks/useServiceRestart', () => ({useRestartState: () => read({}), useRequestRestart: () => ({mutate() {}, isPending: false})}));
 vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSession: () => null}));
-vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartAi: () => ({mutate() {}, isPending: false, error: null})}));
 vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined}), usePaperScorecard: () => ({data: undefined}), usePaperCapital: () => ({data: undefined})}));   // owner 19 Nov 2026: its own test is paper-capital.test.jsx
 vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
 vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null, postAction: async () => ({})}));   // T-2733 (own test)
@@ -188,11 +187,6 @@ const VIEWS = {
     return <QueryClientProvider client={new QueryClient()}><V /></QueryClientProvider>;
   },
   'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteView.jsx')).default; return <V config={CONFIG} />; },
-  'AI': async () => {
-    const {AiPage} = await import('../components/ai/AiPage.tsx');
-    const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
-    return <QueryClientProvider client={new QueryClient()}><AiPage /></QueryClientProvider>;
-  },
   // T-3404: Results holds Idea types, My strategies and Research rules; Test holds Test a day (its cards here) and Test a setup
   'Research › Results': async () => { const V = (await import('../components/backtesting/ResultsTab.jsx')).default; return <V />; },
   'Research › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },

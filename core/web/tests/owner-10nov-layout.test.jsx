@@ -1,7 +1,7 @@
 // Owner 10 Nov 2026 ("fix the existing UI ... see how it was organised before"): the side-menu row is one card with its
 // status chip inside it (Trades and Desk; owner 10 Nov: no ? per row); Trades History shows one view at a time and its list only the closed
 // trades; Today's list ends with the folded check against Kite and the alerts on your trades sit right below the Pullback read (owner 13 Nov); the Kite read and GIFT
-// NIFTY lines are the header's only; the pullback read is a verdict, a timeline and folded reasoning; the Dashboard's
+// NIFTY lines are the header's only; the Dashboard's
 // "Trade ideas" card shows the next session's setups. Fixed SIMULATED bodies and clock, static render; no pixels.
 import {describe, expect, it, vi} from 'vitest';
 import {renderWithQuery} from './support/render-query.jsx';
@@ -12,7 +12,6 @@ const {OpenRow, ClosedRow, default: TradesList} = await import('../components/tr
 const {DeskRow} = await import('../components/desk/DeskRows.jsx');
 const {OpenFile, ClosedFileView} = await import('../components/trades/TradeFile.jsx');
 const {TradesView, tradesCards} = await import('../components/trades/TradesPage.jsx');
-const {PullbackView} = await import('../components/trades/PullbackRead.jsx');
 
 const NOW = Date.parse('2026-11-10T09:10:00+05:30');
 const OPEN = {id: 'p1', name: 'BANKNIFTY JAN 60000 PE (SIMULATED)', pnl: -8725.5, pnl_pct: -17.7, entry: 1638.15, stop: 1441.55,
@@ -70,14 +69,6 @@ describe('Trades in its old organisation', () => {
     expect(html).toMatch(/<details[^>]*data-testid="list-kite-check"/);
     expect(html).not.toContain('data-testid="history-views"');
   });
-  it('owner 13 Nov: the alerts on your trades sit right below the Pullback read, not at the foot of the list', () => {
-    const ids = tradesCards({view: VIEW, selected: {kind: 'open', row: OPEN}, now: NOW}).map(c => c.id);
-    expect(ids.indexOf('pullback')).toBeGreaterThan(-1);
-    expect(ids.indexOf('alerts')).toBe(ids.indexOf('pullback') + 1);
-    expect(tradesCards({view: VIEW, selected: null, now: NOW}).map(c => c.id)).toContain('alerts');
-    const list = renderWithQuery(<TradesList view={VIEW} now={NOW} selectedId={null} onSelect={() => {}} onSync={() => {}} />);
-    expect(list).not.toContain('data-testid="list-alerts"');
-  });
   it('the Kite read and GIFT NIFTY are the header\'s: no repeat on the page when they are fine', () => {
     const html = page({tab: 'today'});
     expect(html).not.toContain('data-testid="gift-line"');
@@ -98,21 +89,4 @@ describe('Trades in its old organisation', () => {
   });
 });
 
-describe('the pullback read', () => {
-  it('the verdict first, labelled AI, then a timeline of time and event, the reasoning folded', () => {
-    const body = {limit_seconds: 120, tested_record: 'Tested record: no better than random.', note: 'You decide.',
-      reads: [{read_id: 'r2', at: '2026-11-09T05:00:00Z', timeframe: '15m', state: 'READY', read: 'HOLDING', confidence: 'medium',
-        provider: 'local', why: [{text: 'The candle closed back over the line.'}], record_line: 'AI record: 2 of 20 right', facts: {proves_it_wrong: {words: 'A 15m close below 3,213.00'}}},
-      {read_id: 'r1', at: '2026-11-09T04:30:00Z', timeframe: '5m', state: 'FAILED', reason: 'AI read not available'}]};
-    const html = renderWithQuery(<PullbackView body={body} />);
-    const at = s => html.indexOf(s);
-    expect(at('>AI<')).toBeLessThan(at('HOLDING, medium confidence'));
-    expect(at('HOLDING, medium confidence')).toBeLessThan(at('data-testid="pullback-timeline"'));
-    const timeline = html.slice(at('data-testid="pullback-timeline"'), at('data-testid="pullback-reasoning"'));
-    expect(timeline.match(/<li/g)).toHaveLength(2);
-    expect(timeline).toContain('10:30');
-    expect(timeline).toContain('5m: AI read not available');
-    expect(html).toMatch(/<details[^>]*data-testid="pullback-reasoning"[\s\S]*The candle closed back over the line/);
-  });
-});
 

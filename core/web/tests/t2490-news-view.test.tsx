@@ -150,12 +150,10 @@ describe('T-2490 KPI strip', () => {
     expect(loading.slice(0, 2).every((x) => x.loading)).toBe(true);
     expect(loading[4].value).toBe('Partial');
   });
-  it('feed: loading, failed, AI off, AI busy (info, never "off"), closed market', () => {
+  it('feed: loading, failed, closed market', () => {
     expect(newsKpis([undefined], {stories: [], view}).every((k) => k.loading)).toBe(true);
     expect(newsKpis([undefined], {stories: [], view, failed: true}).every((k) => k.reason === 'the news feed did not answer')).toBe(true);
     const ok = {...page, ingestion: {sourceCount: 4, errors: []}};
-    expect(byId(newsKpis([ok], {stories, view, aiOff: true, now: NOW})).feed).toMatchObject({value: 'Stored', change: 'AI is off', state: 'act'});
-    expect(byId(newsKpis([ok], {stories, view, aiBusy: 'AI busy · status 40 s old', now: NOW})).feed).toMatchObject({value: 'OK', change: 'AI busy · status 40 s old', state: 'info'});
     expect(byId(newsKpis([ok], {stories, view, now: NOW})).feed).toMatchObject({value: 'OK', change: '4 outlets', state: 'ok', failures: []});
     expect(newsKpis([ok], {stories, view, now: NOW, closed: true}).every((k) => k.closed === true)).toBe(true);
   });

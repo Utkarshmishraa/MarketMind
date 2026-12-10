@@ -17,7 +17,6 @@ vi.mock('next/navigation', () => ({usePathname: () => '/', useRouter: () => ({pu
 const {holdingsAgeNote, toCard} = await import('../components/ai/news/NewsBoard.tsx');
 const {EventsBody} = await import('../components/dashboard/parts.jsx');
 const {CheckNowFace} = await import('../components/market-insight/InsightScreen.jsx');
-const {localModelCard} = await import('../components/ai/AiPage.tsx');
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const html = node => renderToStaticMarkup(node);
@@ -71,17 +70,6 @@ describe('News: the last good holdings with their time', () => {
   });
 });
 
-describe('AI settings in the Local model card', () => {
-  it('the Local model card holds the AI settings under its start button; no card of its own', () => {
-    const ready = {urgency: 'info', state: 'ready', text: 'Ready', todo: null};
-    const settings = {id: 'ai-settings', title: 'AI settings', body: <div data-testid="system-settings">two settings</div>, detail: <p>words</p>};
-    const card = localModelCard({ready, chip: null, settings});
-    expect(card.id).toBe('start');
-    const out = text(html(<QueryClientProvider client={new QueryClient()}>{card.body}</QueryClientProvider>));
-    expect(out).toMatch(/AI settings two settings$/);
-    expect(text(html(card.detail))).toContain('words');
-  });
-});
 
 describe('lead line, a few bullets, the rest behind more', () => {
   it('leadBullets keeps the layout config\'s count; firstClause cuts at the first break', () => {

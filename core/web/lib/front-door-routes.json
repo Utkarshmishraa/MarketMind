@@ -57,7 +57,6 @@
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/home", "why": "user 8 Oct: these never had a page; old bookmarks land on Home"},
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
     {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
-    {"sources": ["/chat"], "destination": "/ai", "why": "T-1225: the old AI web app is retired; T-3409: its home is the AI page"},
     {"sources": ["/holdings"], "destination": "/trades?tab=holdings", "why": "live check 29 Oct: /holdings was a 404; Holdings is Trades > Holdings (/trades?tab=holdings, lib/page-names.ts)"}
   ],
   "removed": [

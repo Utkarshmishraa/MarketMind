@@ -269,7 +269,7 @@ describe('fact registry (lib/fact-homes.json)', () => {
     const must = ['index-price', 'index-day', 'session-state', 'kite-state', 'data-freshness', 'open-risk', 'trade-risk', 'net-today',
       'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
       'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
-      'jobs', 'ban-list-load', 'storage', 'ai-state', 'evening-notes', 'readiness', 'previous-day-range', 'chart-high-low', 'idea-outcomes',
+      'jobs', 'ban-list-load', 'storage', 'evening-notes', 'readiness', 'previous-day-range', 'chart-high-low', 'idea-outcomes',
       'paper-results', 'kite-login', 'service-restart'];   // T-3266: room-today and strike-context went with the old Desk; nifty-plan with the Dashboard card
     expect(FACTS.map(f => f.id)).toEqual(expect.arrayContaining(must));
   });
@@ -482,8 +482,6 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   const {strategyKpis} = await import('../components/system/strategies-model.js');
   const {setupKpis} = await import('../components/system/setup-model.js');
   out['/system?view=setup'] = setupKpis(strategyKpis(null, {loading: true}), storageKpis(null));
-  const {systemAiKpis} = await import('../components/ai/ai-screens.ts');
-  out['/ai'] = systemAiKpis(null);
   return out;
 }
 

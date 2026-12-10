@@ -66,7 +66,6 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
     const html = renderToStaticMarkup(<HoldingsTable rows={v.watch} showRupees testid="holdings-watch" />);
     expect([...html.matchAll(/data-symbol="(\w+)"/g)].map(m => m[1])).toEqual(['BBB', 'AAA']);
     for (const c of HOLDING_COLUMNS.slice(0, 5)) expect(html).toContain(`>${c}</th>`);
-    expect(html).toMatch(/Ask AI <span[^>]*data-ai-label="on"/);   // HO10: the one AI label heads the Ask column
     expect(text(html)).toMatch(/BBB .*−30\.0%/);
   });
   it('the review head says when it was built and that its settings are not tested yet, in words', () => {

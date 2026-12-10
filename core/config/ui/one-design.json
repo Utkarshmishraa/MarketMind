@@ -27,25 +27,11 @@
   "components/RouteBoundaryState.tsx": {
    "inlineStyle": 4
   },
-  "components/ai/AiBoard.module.css": {
-   "spacePx": 1
-  },
-  "components/ai/AiRoundCards.tsx": {
-   "inlineStyle": 3
-  },
-  "components/ai/AiRounds.module.css": {
-   "gridRule": 1,
-   "spacePx": 1
-  },
   "components/ai/news/News.module.css": {
    "spacePx": 19
   },
   "components/alerts-global/AlertBox.module.css": {
    "spacePx": 19
-  },
-  "components/ask/AskMarketMind.module.css": {
-   "gridRule": 3,
-   "spacePx": 6
   },
   "components/backtesting/BacktestScreens.module.css": {
    "gridRule": 8,

@@ -9,7 +9,6 @@ import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DeskScreen, tourPhase} from '../components/desk/DeskView';
 import {ideaCards, quickContract} from '../components/desk/case/IdeaCase';
 import {BODIES} from '../components/desk/case/CaseCards';
-import {AiNoteView, briefText, noteState} from '../components/desk/case/AiNote';
 import {CARD_NAMES, caseCardIds, caseStrings, deskKeyOf, eventIdOf, keyHelpLines, neighbour} from '../components/desk/case/case-model';
 import SIZE from '../lib/desk-logic/size-view.js';
 import TOUR from '../lib/desk-logic/desk-tour.js';
@@ -42,11 +41,11 @@ const IDEA = {event_id: 'O1', idea_id: 'I-O1', lane: 'items',
 describe('the selected idea case (owner 9 Nov: restored)', () => {
   it('lists every case card in the old Desk order, the page-read ones included', () => {
     // T-3828: what speaks against the idea (the plan check, the type's record) right after the decision
-    expect(caseCardIds(IDEA)).toEqual(['decision', 'plan', 'past', 'size', 'levels', 'strike', 'events', 'ai', 'process']);
+    expect(caseCardIds(IDEA)).toEqual(['decision', 'plan', 'past', 'size', 'levels', 'strike', 'events', 'process']);
     const cards = ideaCards(IDEA, {now: NOW});
     expect(cards.map(c => c.title)).toEqual(['Decision', 'Against the plan', 'Past results', CARD_NAMES.size, 'Trade levels',
-      'Option strike context', "This idea's alerts", 'AI note', 'Your process note']);
-    expect(cards.map(c => c.urgency)).toEqual(['act', 'act', 'act', 'act', 'watch', 'info', 'info', 'info', 'info']);   // T-3828
+      'Option strike context', "This idea's alerts", 'Your process note']);
+    expect(cards.map(c => c.urgency)).toEqual(['act', 'act', 'act', 'act', 'watch', 'info', 'info', 'info']);   // T-3828
     expect(cards.find(c => c.id === 'past').provenance).not.toBe(cards.find(c => c.id === 'levels').provenance);
   });
 
@@ -72,32 +71,7 @@ describe('the selected idea case (owner 9 Nov: restored)', () => {
     expect(SIZE.sizeView(IDEA.size.sizing, {}).rows.length).toBeGreaterThan(0);
   });
 
-  it('the AI note is labelled AI with its provider; pending, off and withheld say so', () => {
-    const ready = {available: true, ai: true, provider: 'local Qwen', text: 'Why it fired: a breakout above the high. What to check: the stop.'};
-    expect(noteState(ready)).toBe('ready');
-    expect(text(render(<AiNoteView body={ready} brief />))).toContain('a breakout above the high.');
-    expect(render(<AiNoteView body={ready} brief />)).toMatch(/AI/);
-    expect(briefText(ready.text)).toBe('a breakout above the high.');
-    expect(noteState({available: false, pending: true})).toBe('pending');
-    expect(noteState({available: false, ai_off: true, reason: 'AI is off: start it on System'})).toBe('off');
-    expect(text(render(<AiNoteView body={{available: false, withheld: true, reason: 'AI text withheld: it mentioned sizing wording.'}} />))).toContain('withheld');
-  });
 
-  it('T-3920: the opened AI card says the AI label once, and a missing note says why once', () => {
-    // the card grid draws the card's face and, opened ("more"), the whole note under it. Old code: both carried the
-    // 'AI · qwen3:8b (local model) · not advice' line, and a pending or off note said its one line twice
-    const ready = {available: true, ai: true, provider: 'local Qwen', text: 'Why it fired: a breakout above the high. What to check: the stop.'};
-    const opened = body => render(<><AiNoteView body={body} brief /><AiNoteView body={body} under /></>);
-    expect(opened(ready).match(/data-ai-label="on"/g)).toHaveLength(1);
-    expect(text(opened(ready))).toContain('What to check: the stop.');
-    const ai = ideaCards(IDEA, {now: NOW}).find(c => c.id === 'ai');
-    expect(ai.body.props).toMatchObject({brief: true});
-    expect(ai.full.props).toMatchObject({under: true});
-    const pending = opened({available: false, pending: true});
-    expect(pending.match(/The AI is writing this explanation/g)).toHaveLength(1);
-    expect(opened({available: false, ai_off: true, reason: 'AI is off: start it on System'}).match(/AI is off: start it on System/g)).toHaveLength(1);
-    expect(render(<><AiNoteView body={null} ownerScreen brief /><AiNoteView body={null} ownerScreen under /></>).match(/owner’s screen only/g)).toHaveLength(1);
-  });
 });
 
 describe('the Desk keys, help sheet and tour (owner 9 Nov: restored)', () => {

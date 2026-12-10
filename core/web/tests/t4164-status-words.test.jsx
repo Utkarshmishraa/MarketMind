@@ -14,7 +14,6 @@ import {readinessWords} from '../lib/readiness';
 import {marketPanelView, statusSummary} from '../components/shell/market-panel.js';
 import {chromeSign} from '../components/shell/StatusChips.jsx';
 import {healthKpis, healthSummary, servicesFigure, servicesSentence} from '../components/system/health-summary';
-import {AI_SOURCES, systemAiKpis} from '../components/ai/ai-screens';
 import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
@@ -87,14 +86,3 @@ describe('the Services tile\'s popup says the tile\'s own count', () => {
   });
 });
 
-describe('the AI page\'s key figures name their source in plain words', () => {
-  it('no tile\'s source is a field path or a route', () => {
-    for (const ai of [BOARD_AI_ON.ai, BOARD_AI_OFF.ai, null]) {
-      for (const k of [...systemAiKpis(ai), ...systemAiKpis(ai, {state: 'loaded', models: [{name: 'qwen3:8b'}]}), ...systemAiKpis(ai, {state: 'unavailable'})]) {
-        expect(k.source, k.id).toMatch(/^The AI service’s /);
-        expect(k.source, k.id).not.toMatch(/\w\.\w|\[|^GET |_/);
-      }
-    }
-    expect(Object.values(AI_SOURCES).every(s => /^The AI service’s /.test(s))).toBe(true);
-  });
-});

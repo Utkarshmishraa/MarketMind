@@ -6,9 +6,7 @@
 // a write without the owner's service token. Places, modifies or cancels no order.
 import {useQueryClient} from '@tanstack/react-query';
 import {useSystemView} from '@/hooks/useSystemView';
-import {AI_SWITCH_KEY} from '@/lib/ai-visibility';
 import {buildControls} from '@/lib/session-controls';
-import {splitAiSettings} from '@/components/ai/ai-settings';
 import {SettingsList, SettingsWords} from './EverySetting';
 import {calibrationView} from './calibration-due';
 import {SETTINGS_CARD_COLS} from './storage-model';
@@ -22,17 +20,12 @@ export function controlsOf(part) {
     dayLoss: lost('day_loss') ? null : body('day_loss') ?? undefined, switches: lost('switches') ? null : body('switches')?.switches});
 }
 
-/** After the owner saved a control: that part is read back at once; a saved switch also refreshes the header's AI
- *  switch read (every page hides or shows AI from it). */
-export async function afterSave(view, client, parts) {
+/** After the owner saved a control: that part is read back at once. */
+export async function afterSave(view, parts) {
   await view.rebuild(parts).catch(() => view.refetch());
-  if (parts.includes('switches')) await client.invalidateQueries({queryKey: AI_SWITCH_KEY});
 }
 
-const CARDS = {
-  rest: {id: 'settings', title: 'Every setting', help: 'Every setting and the owner’s live switches; the AI’s are on the AI page.'},
-  ai: {id: 'ai-settings', title: 'AI settings', help: 'The AI demo switch, the local AI check and the AI’s limits.'},
-};
+const CARD = {id: 'settings', title: 'Every setting', help: 'Every setting and the owner’s live switches.'};
 
 /** T-3751 (1): the calibration-due card on System › Settings, from the same overview read as Every setting. */
 export function useCalibrationCard() {
@@ -54,20 +47,18 @@ export function useCalibrationCard() {
         <dd>{c.title}: {v.state}.{v.why ? ` ${v.why}` : ''}{v.next ? ` Next: ${v.next}` : ''}{v.earliest ? ` Study can run from: ${v.earliest}.` : ''}</dd></div>))}</dl> : null};
 }
 
-/** The one settings card: `only` = 'rest' (System › Settings) or 'ai' (the AI page). */
-export function useSettingsCard(only = 'rest') {
+/** The one settings card (System › Settings). */
+export function useSettingsCard() {
   const view = useSystemView('settings');
-  const client = useQueryClient();
   const settings = view.part('settings');
   const all = Array.isArray(settings.body?.settings) ? settings.body.settings : [];
-  const mine = splitAiSettings(all, view.isPending ? [] : controlsOf(view.part))[only];
+  const mine = {rows: all, controls: view.isPending ? [] : controlsOf(view.part)};
   const overview = {data: settings.body ? {...settings.body, settings: mine.rows} : settings.body,
     isError: settings.failed && !settings.body, isPending: settings.loading};
-  const saved = parts => () => afterSave(view, client, parts);
-  const spec = CARDS[only];
-  return {id: spec.id, title: spec.title, help: spec.help, urgency: 'info', w: SETTINGS_CARD_COLS, count: mine.rows.length + mine.controls.length,
+  const saved = parts => () => afterSave(view, parts);
+  return {id: CARD.id, title: CARD.title, help: CARD.help, urgency: 'info', w: SETTINGS_CARD_COLS, count: mine.rows.length + mine.controls.length,
     ...(overview.isError ? {reason: `The settings list could not be read: ${settings.reason}`} : {}),
     body: <SettingsList overview={overview} controls={mine.controls} onCapSaved={saved(['alert_cap'])}
-      onDayLossSaved={saved(['day_loss'])} onSwitchSaved={saved(['switches'])} open={only === 'ai'} />,
+      onDayLossSaved={saved(['day_loss'])} onSwitchSaved={saved(['switches'])} />,
     detail: <SettingsWords rows={mine.rows} />};
 }

@@ -22,8 +22,7 @@ import {indexEntry as oneIndex, indexName, optionExchange} from '@/lib/indices.j
 
 export const RESEARCH_PAGE = 'research';
 export const DEFAULT_SYMBOL = 'NIFTY';
-export const SECTION_TITLES = Object.freeze({ideas: label => `Past ideas on ${label}`, ask: 'Ask about this'});
-export const ASK_SLOT_TEXT = 'Ask about this symbol: answers use only the facts shown, with their source.';
+export const SECTION_TITLES = Object.freeze({ideas: label => `Past ideas on ${label}`});
 const IDEAS_SHOWN = 8;
 const SYMBOL = /^[A-Z0-9&._-]{1,30}$/;
 
@@ -138,11 +137,6 @@ export function ideasSection({subject, ideas = null}) {
     note: 'Ideas are scored on paper: how the idea played out, not your own trade.'};
 }
 
-/** The named slot for "Ask about this" (T-2450 chat, opened with the mm:ask event). */
-export function askSection({subject}) {
-  return {id: 'ask', title: SECTION_TITLES.ask, urgency: 'info', state: 'slot', subject: subject.symbol, label: subject.label || subject.symbol, reason: ASK_SLOT_TEXT};
-}
-
 /**
  * The research cards for one symbol: {subject, sections} with sections in the research order of this market phase
  * (order.json "research"; a section holding a watch item moves ahead of info ones). `reads` = {ideas} as
@@ -152,7 +146,6 @@ export function researchPageModel({symbol, reads = {}, phase = 'session'}) {
   const subject = researchSymbol(symbol) || researchSymbol(DEFAULT_SYMBOL);
   const sections = [
     ideasSection({subject, ideas: reads.ideas}),
-    askSection({subject}),
   ];
   return {subject, sections: orderedSections(RESEARCH_PAGE, phase, sections, s => s.urgency)};
 }

@@ -22,7 +22,6 @@ import {provenanceLabel} from '@/lib/ui-core/provenance.js';
 import {BODIES} from './CaseCards';
 // T-4237: the signal chart's code (and the chart library under it) is downloaded only when a case with a trigger opens
 const TriggerSnippet = lazy(() => import('@/components/chart/TriggerSnippet'));
-import AiNote from './AiNote';
 import OptionWallsLine from './OptionWallsLine';
 import ProcessNote from './ProcessNote';
 import SizeCard from './SizeCard';
@@ -114,8 +113,6 @@ export function ideaCards(idea, {now = null, readOnly = true, band = null} = {})
     if (id === 'signal') return {...base, provenance: live, body: <Suspense fallback={<p className={styles.state} role="status">Loading the chart…</p>}><TriggerSnippet trigger={idea.trigger} /></Suspense>};
     if (id === 'size') return {...base, provenance: live, body: <SizeCard size={idea.size} />};
     if (id === 'strike') return {...base, provenance: live, body: <OptionWallsLine subject={idea.strike} now={now} />};
-    // the card grid draws `full` under `body` when the card is opened: the whole note, without the face's label again
-    if (id === 'ai') return {...base, body: <AiNote ideaId={idea.idea_id} brief />, full: <AiNote ideaId={idea.idea_id} under />};
     return {...base, body: <ProcessNote key={idea.idea_id} ideaId={idea.idea_id} readOnly={readOnly} save={saveProcess} />};
   });
 }

@@ -39,7 +39,7 @@ describe('section 19: the new research and news tabs', () => {
 });
 
 describe('X14: the phone header', () => {
-  const pages = PAGES.map((p, i) => ({...p, active: i === 8}));
+  const pages = PAGES.map((p, i) => ({...p, active: i === PAGES.length - 1}));
   const tabs = pageTabs('/logs', '', true);
 
   it('two menus name the open page and the open tab', () => {

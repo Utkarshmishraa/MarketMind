@@ -75,7 +75,7 @@ describe('T-3274 System › Health: the jobs’ cards (the Jobs tab joined Healt
   });
 });
 
-describe('T-3274 System › Settings: Every setting; the AI page: AI settings (T-3409)', () => {
+describe('T-3274 System › Settings: Every setting', () => {
   const SETTINGS = {settings: [{id: 'alerts.budget', label: 'Alerts budget', group: 'Alerts', value: {stock_per_session: 5}, enforcement: 'ADVISORY'},
     {id: 'ops.ai_hidden', label: 'Hide AI for a demo (file)', group: 'ops', value: false, enforcement: 'ADVISORY'},
     {id: 'rules.pullback_read_ai_limit_seconds', label: 'Pullback read: the stated time limit for the AI', group: 'rules', value: 30, enforcement: 'ADVISORY'}]};
@@ -92,30 +92,7 @@ describe('T-3274 System › Settings: Every setting; the AI page: AI settings (T
     expect(codesOnScreen(out)).toEqual([]);
   });
 
-  it('the AI’s settings and switches are on the AI page only, the rest on Setup only: each setting has one home', async () => {
-    F.view = viewOf(parts);
-    const rest = await settingsHtml('rest'), ai = await settingsHtml('ai');
-    expect(ai).toContain('data-card="ai-settings"');
-    for (const text of ['Hide AI for a demo', 'Pullback read: the stated time limit for the AI', 'AI analysis (local)']) {
-      expect(ai, text).toContain(text);
-      expect(rest, text).not.toContain(text);
-    }
-    expect(ai).not.toContain('Alerts budget');
-    expect(rest).toContain('Alerts budget');
-  });
 
-  it('a saved switch is read back at once and the header’s AI switch read is refreshed; a saved cap only its part', async () => {
-    const {afterSave} = await import('../components/system/SettingsCards.jsx');
-    const rebuilt = [], invalidated = [];
-    const view = {rebuild: async parts => { rebuilt.push(...parts); }, refetch: async () => {}};
-    const client = {invalidateQueries: async ({queryKey}) => { invalidated.push(queryKey.join(' ')); }};
-    await afterSave(view, client, ['switches']);
-    expect(rebuilt).toEqual(['switches']);
-    expect(invalidated).toEqual(['orchestrator /api/ideas/ui-prefs/switches']);
-    await afterSave(view, client, ['alert_cap']);
-    expect(rebuilt).toEqual(['switches', 'alert_cap']);
-    expect(invalidated).toHaveLength(1);
-  });
 });
 
 describe('T-3274 Kite and accounts: the broker accounts card', () => {

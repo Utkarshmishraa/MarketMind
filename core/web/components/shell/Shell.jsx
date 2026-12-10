@@ -18,7 +18,6 @@ import {isTrustedAppLocation} from '@/lib/app-access';
 import {requestRefresh, MIA_REFRESHED_EVENT} from '@/lib/mia-refresh';
 import {useShellStatus} from '@/lib/use-shell-status';
 import {useDataset, useScreenAccess} from '@/hooks/query-core';
-import {useAiHidden} from '@/lib/ai-visibility';
 import GlobalAlerts from '../alerts-global/GlobalAlerts';
 import {ALERT_FOCUS_EVENT, ALERTS_SEEN_KEY, alertsClick, DESK_PATH, focusFromSearch} from '../alerts-global/alert-count';
 import CardGuide, {PageAbout} from '../CardGuide';
@@ -34,7 +33,6 @@ import {clearChunkFlagWhenHealthy, noteBuilds} from '@/lib/page-crash';
 import {soundToggle} from '@/components/alerts-global/sound-toggle';
 import {quoteStaleLimit} from '@/lib/ui-core/age.js';
 import {ContractQuickViewDrawer, ContractQuickViewProvider} from '../chart/quick-view-context';
-import AskLauncher from '../ask/AskLauncher';   // T-2524: the Ask panel and its model load on first use
 import {DrawerProvider} from '../ui/Drawer';
 import {EmptySessionContext} from '../ui/EmptyState';
 import {useDismiss, useNonModalPanel, useOneOpen} from '../ui/Popover';
@@ -81,9 +79,6 @@ export const ALERTS_CONTROL = '[data-testid="alerts-button"]';
 export const PANEL_VARS = Object.freeze({'--alerts-panel-w': `${LAYOUT.alertsPanel.width}px`,
   '--alerts-panel-max-h': `${LAYOUT.alertsPanel.maxHeightPct}vh`, '--alerts-sheet-max-h': `${LAYOUT.alertsPanel.phoneMaxHeightPct}vh`});
 
-/** T-4162: the room a page of cards keeps free after its last card, so the floating Ask button never covers its last
- *  words (layout.json askButton.endRoom; Shell.module.css draws it after a card grid's main column). */
-export const ASK_VARS = Object.freeze({'--ask-end-room': `${LAYOUT.askButton.endRoom}px`});
 
 export default function Shell({children, pathname: pathnameProp, local: localProp}) {
   const router = useRouter();
@@ -128,7 +123,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const screenAccess = useScreenAccess();   // T-3383: the alert rail reads ideas: the owner's or (16 Nov 2026) a tester's screen
   // open risk for the Market panel: the risk-day dataset (one key and one read for the browser, shared with Trades)
   const riskQuery = useDataset('riskDay');
-  const aiHidden = useAiHidden();   // T-1082: the owner's demo switch (no AI links in the menu)
   const risk = {data: riskQuery.data ?? null, loading: riskQuery.isPending, error: riskQuery.error ? riskQuery.error.message : ''};
   const [now, setNow] = useState(null);
   const [help, setHelp] = useState(false);
@@ -181,7 +175,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
   const roleKnown = access != null;
   const tester = access === 'tester';
   const hold = (items) => (roleKnown ? items : items.map((x) => (testerPageAllowed(x.href) ? x : {...x, held: true})));
-  const pages = (tester ? pagesFor('tester', aiHidden) : hold(pagesFor('owner', aiHidden))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
+  const pages = (tester ? pagesFor('tester') : hold(pagesFor('owner'))).map((p) => ({href: p.href, label: p.label, held: p.held, icon: p.icon, desc: p.desc,
     active: page?.id === p.id}));
   // the this-PC-only tabs are drawn until the location says otherwise, so the header never grows after load on this PC
   const allTabs = pageTabs(pathname, search, local !== false && !tester);
@@ -316,7 +310,7 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
           <DrawerProvider idle={false}>
           {/* T-1098: every page's empty / waiting state words follow this one session/mode answer */}
           <EmptySessionContext.Provider value={status.session || null}>
-          <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`} style={ASK_VARS}>
+          <div ref={content} id="shell-content" tabIndex={-1} data-page-title={hideTitle ? 'strip' : 'page'} className={`content-wrap ${styles.content}${hideTitle ? ` ${styles.hideTitle}` : ''}`}>
             {children}
           </div>
           </EmptySessionContext.Provider>
@@ -337,7 +331,6 @@ export default function Shell({children, pathname: pathnameProp, local: localPro
       </div>
       {/* T-2450 (owner D1, 30 Oct): Ask MarketMind, one floating button at the bottom right of every page; it carries the
           page's subject (?symbol=) */}
-      <AskLauncher search={search} />
       {about ? (
         <div ref={aboutBox} className={styles.help} role="dialog" aria-label="About this page" data-testid="page-about">
           <PageAbout pathname={pathname} />

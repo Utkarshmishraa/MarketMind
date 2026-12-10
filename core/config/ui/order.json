@@ -115,18 +115,15 @@
   "research": {
     "preopen": [
       "find",
-      "ideas",
-      "ask"
+      "ideas"
     ],
     "session": [
       "find",
-      "ideas",
-      "ask"
+      "ideas"
     ],
     "closed": [
       "find",
-      "ideas",
-      "ask"
+      "ideas"
     ]
   },
   "system": {

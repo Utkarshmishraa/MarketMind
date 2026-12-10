@@ -45,10 +45,10 @@ describe('accessRole', () => {
 describe('tester pages (owner 16 Nov 2026: every page but System)', () => {
   it('allows every page and tab but System; the header shows all but System', () => {
     for (const path of ['/', '/home', '/ideas', '/trades', '/trades?tab=holdings', '/trades?tab=strategies', '/option-chain',
-      '/charts', '/news', '/research', '/research?tab=paper', '/ai', '/ui-fixture']) expect(testerPageAllowed(path), path).toBe(true);
-    for (const path of ['/system', '/system?view=setup', '/system?tab=ai', '/development', '/kite-callback', '/settings', '/logs'])
+      '/charts', '/news', '/research', '/research?tab=paper', '/ui-fixture']) expect(testerPageAllowed(path), path).toBe(true);
+    for (const path of ['/system', '/system?view=setup', '/development', '/kite-callback', '/settings', '/logs'])
       expect(testerPageAllowed(path), path).toBe(false);
-    expect(pagesFor('tester').map(p => p.label)).toEqual(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI']);
+    expect(pagesFor('tester').map(p => p.label)).toEqual(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research']);
   });
 });
 

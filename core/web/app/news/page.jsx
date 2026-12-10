@@ -10,6 +10,6 @@ export async function generateMetadata({searchParams}) {
 // T-1403: tabs India, World (?tab=world), Insights (the market mood, T-3747), Drishti (T-4119). T-2448: ?tab=knowledge lands on /ai. T-2507: ?symbol= one symbol.
 export default async function NewsPage({searchParams}) {
   const params = (await searchParams) || {};
-  if (params.tab === 'knowledge') redirect('/ai'); if (params.tab === 'insights') return <InsightsView />; if (params.tab === 'drishti') return <DrishtiView />;
+  if (params.tab === 'insights') return <InsightsView />; if (params.tab === 'drishti') return <DrishtiView />;
   return <NewsBoard key={params.tab === 'world' ? 'world' : 'india'} tab={params.tab === 'world' ? 'world' : 'india'} symbol={typeof params.symbol === 'string' ? params.symbol : ''} />;
 }

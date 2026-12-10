@@ -94,12 +94,6 @@ export const SWITCH_CONTROLS: SwitchSpec[] = [
     labels: {on: 'On', off: 'Off'},
     affects: 'Whether the option contracts the fast pass is checking are added to the live price stream, so their prices can come from it (with Option bars from Measure or Live stream). Off: their prices come from Kite. Positions keep their place in the stream either way. Applies at once (within a minute), no deploy.',
   },
-  // T-1082 (owner 1 Nov 2026): one switch hides every AI element of the trader's pages for a client demo (lib/ai-visibility.ts)
-  {
-    name: 'ai_hidden', id: 'ai-hidden', title: 'Hide AI for a demo',
-    labels: {on: 'On (AI hidden)', off: 'Off (AI shown)'},
-    affects: 'On: the pages draw no AI element: the AI note in Ideas, the Home research answer, the News AI summaries and the AI links in the menu. Off: AI shows as usual, each answer labelled with its provider. Nothing else changes: ideas, alerts and every figure are the same either way. Pages follow within a minute, no deploy.',
-  },
 ];
 
 // T-3299 MM-MVP-003 + 029: one on / off switch per option-lane scenario (scenario.<ID>, listed by the server from
@@ -264,15 +258,6 @@ export function buildControls({overview = null, today = null, testMode = null, e
     id: 'learn', name: 'Learn mode (default)', state: 'on', value: 'ON by default · per browser',
     affects: 'ideas service dashboard: plain-words explanations next to each card. Display only.',
     change: 'The Learn ON/OFF switch on the ideas service dashboard (remembered in that browser).',
-  });
-
-  // AI explanation service (ai).
-  const ai = c['AI analysis (local)'];
-  add({
-    id: 'ai', name: 'AI analysis (local)', state: ai?.status === 'PASS' ? 'on' : ai?.status === 'FAIL' ? 'off' : 'unknown',
-    value: ai?.detail || 'not reported',
-    affects: 'Explanations only (local model). AI never approves a trade.',
-    change: 'AI page in this app (top tab AI); start or stop it with scripts\\mm.ps1 ai on|off.',
   });
 
   return out;

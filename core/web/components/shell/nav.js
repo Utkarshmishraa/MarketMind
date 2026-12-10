@@ -24,8 +24,6 @@ export const PAGES = Object.freeze([
   {id: 'research', href: '/research', label: PAGE_NAMES['/research'], key: 'r', match: ['/research'], icon: 'play',
     desc: 'Research: idea types, my strategies, research rules, paper results and replays'},
   // T-3409 (owner 12 Nov 2026 21:05: "AI should be a separate page not inside system")
-  {id: 'ai', href: '/ai', label: PAGE_NAMES['/ai'], key: 'a', match: ['/ai'], icon: 'info',
-    desc: 'AI: is the local AI ready, how fast it answers, what it has read, its record and its settings'},
   {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/development', '/kite-callback', '/settings', '/logs'], icon: 'settings',
     desc: 'System: ready to trade, services, Kite and accounts, strategies, settings, storage and logs'},
 ]);
@@ -81,8 +79,7 @@ export const testerPageAllowed = (pathname) => !TESTER_HIDDEN_PAGE_IDS.includes(
 
 /** The header pages for a role: everything for the owner, all but System for a tester; the AI page is left
  *  out while the owner's T-1082 demo switch hides AI (lib/ai-visibility.ts). */
-export const pagesFor = (role, aiHidden = false) => (role === 'tester' ? PAGES.filter((p) => !TESTER_HIDDEN_PAGE_IDS.includes(p.id)) : PAGES)
-  .filter((p) => !(aiHidden && p.id === 'ai'));
+export const pagesFor = (role) => (role === 'tester' ? PAGES.filter((p) => !TESTER_HIDDEN_PAGE_IDS.includes(p.id)) : PAGES);
 
 /** The page a route belongs to (null for a route outside the nine, e.g. /ui-fixture). */
 export function pageFor(pathname) {

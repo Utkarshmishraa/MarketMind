@@ -1,35 +1,11 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {readCard, sourceTypeLabel} from '../components/ai/ai-screens';
 import {sessionPoints, timelineSeries} from '../components/market-insight/OiAnalyticsTab.jsx';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 describe('T-2325 live 23 Oct data models', () => {
 
-  it('labels each Knowledge source count with the browser fixture values', () => {
-    const ai = {...BOARD_AI_ON.ai, knowledge: {
-      ...(BOARD_AI_ON.ai.knowledge || {}),
-      source_types: [
-        {sourceType: 'news', count: 14343},
-        {sourceType: 'orchestrator_evidence', count: 4521},
-        {sourceType: 'market_event', count: 37},
-      ],
-    }};
-    const read = readCard(ai);
-    expect(read.rows).toEqual([
-      {label: 'News', value: '14,343'},
-      {label: 'Idea evidence', value: '4,521'},
-      {label: 'Market events', value: '37'},
-    ]);
-  });
 
-  it('T-2493: news and market_news (the older stored name) are one "News" row, their counts added', () => {
-    expect(sourceTypeLabel('news')).toBe('News');
-    expect(sourceTypeLabel('market_news')).toBe('News');
-    const ai = {...BOARD_AI_ON.ai, knowledge: {...(BOARD_AI_ON.ai.knowledge || {}), source_types: [
-      {sourceType: 'market_news', count: 1200}, {sourceType: 'orchestrator_decision', count: 9}, {sourceType: 'news', count: 300}]}};
-    expect(readCard(ai).rows).toEqual([{label: 'News', value: '1,500'}, {label: 'Idea decisions', value: '9'}]);
-  });
 
   it('keeps one monotonic OI point per minute for the selected expiry', () => {
     const timeline = [];

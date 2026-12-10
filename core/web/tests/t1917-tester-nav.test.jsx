@@ -17,16 +17,14 @@ import Shell from '../components/shell/Shell.jsx';
 import PersonalTrades from '../components/trades/TradesPage.jsx';
 import {QUERY_KEYS, useOwnerReadOpen} from '../hooks/query-core';
 import {PRIVATE_LINE} from '../lib/owner-private.mjs';
-import {AI_HIDDEN_SWITCH, AI_SWITCH_KEY} from '../lib/ai-visibility';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const TESTER = ['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI'];   // owner 16 Nov 2026: all but System
-const OWNER = ['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI', 'System'];   // T-3409: AI is its own page
+const TESTER = ['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research'];   // owner 16 Nov 2026: all but System
+const OWNER = ['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'System'];
 
-function render(element, machine, aiHidden) {
+function render(element, machine) {
   const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
   if (machine !== undefined) client.setQueryData(QUERY_KEYS.shellMachine, machine);
-  if (aiHidden !== undefined) client.setQueryData(AI_SWITCH_KEY, {switches: {[AI_HIDDEN_SWITCH]: {value: aiHidden}}});
   try { return renderToStaticMarkup(<QueryClientProvider client={client}>{element}</QueryClientProvider>); } finally { client.clear(); }
 }
 const header = html => html.slice(html.indexOf('<header'), html.indexOf('</header>'));
@@ -48,7 +46,6 @@ describe('T-1917 the header by role', () => {
     const nav = navOf(html);
     expect(nav.map(n => n[0])).toEqual(TESTER);
     expect(nav.some(n => n[1])).toBe(false);
-    expect(nav.find(n => n[0] === 'AI')[2]).toBe('/ai');
     expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Day review', false], ['Strategies', false], ['Holdings', false]]);
   });
   it('the owner keeps every page and the Holdings tab', () => {
@@ -56,12 +53,6 @@ describe('T-1917 the header by role', () => {
     expect(navOf(html).map(n => n[0])).toEqual(OWNER);
     expect(navOf(html).some(n => n[1])).toBe(false);
     expect(tabsOf(html)).toEqual([['Open', false], ['History', false], ['Day review', false], ['Strategies', false], ['Holdings', false]]);
-  });
-  // T-3409: AI is a page of its own, so the owner's demo switch (T-1082) takes it out of the owner's menu too
-  it('the owner menu has no AI page while AI is hidden for a demo', () => {
-    const access = {role: 'live', access: 'owner', readOnly: false};
-    expect(navOf(render(<Shell>content</Shell>, access, true)).map(n => n[0])).toEqual(OWNER.filter(l => l !== 'AI'));
-    expect(navOf(render(<Shell>content</Shell>, access, false)).map(n => n[0])).toEqual(OWNER);
   });
 });
 

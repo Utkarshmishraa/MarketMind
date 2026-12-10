@@ -6,8 +6,6 @@ import {holdingsAge} from './holdings-template';
 import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
-import AskAbout from '@/components/ask/AskAbout';
-import AiLabel from '@/components/ui/AiLabel';
 import {atOpenBookTitle, atOpenText} from '@/lib/at-open-words';
 import {openWords} from '@/components/shell/market-panel.js';   // the one few-words reader of the implied open
 import styles from './portfolio.module.css';
@@ -73,7 +71,6 @@ const holdingColumns = showRupees => [
   {key: 'total', header: 'Total', align: 'end', render: h => (showRupees && h.pnl != null ? exactMoney(h.pnl, {sign: true}) : '—')},
   {key: 'cost', header: 'From cost', align: 'end', render: h => (typeof h.pnlPct === 'number' ? signedNumber(h.pnlPct, 1, '%') : '—')},
   {key: 'size', header: 'Size', align: 'end', render: h => <span title={h.sizeRank ? `${ordinalOf(h.sizeRank)} largest holding` : undefined}>{sizeWords(h.sizeRank)}</span>},
-  {key: 'ask', header: <>Ask AI <AiLabel /></>, label: 'Ask AI', render: h => <AskAbout symbol={h.symbol} className="ui-chip" />},   // T-2458
 ];
 
 export function HoldingsTable({rows, showRupees, testid}) {

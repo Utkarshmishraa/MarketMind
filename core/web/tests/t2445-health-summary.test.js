@@ -157,7 +157,6 @@ describe('T-2445 System tabs', () => {
     expect(redirectFor({view: 'storage'})).toBe('/system#storage-act');   // UI refinement ST5
     expect(redirectFor({view: 'settings'})).toBe('/system?view=setup#settings');
     expect(redirectFor({view: 'strategies'})).toBe('/system?view=setup#strategy-now');
-    expect(redirectFor({tab: 'ai'})).toBe('/ai');
     expect(redirectFor({view: 'checks'})).toBe('/system');
     expect(redirectFor({view: 'services', kite_error: 'x'})).toBe('/system?kite_error=x');
     expect(redirectFor({view: 'accounts'})).toBe('/system?view=kite');

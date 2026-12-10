@@ -1,5 +1,5 @@
 // T-3633 (owner 15 Nov 2026: rename pages everywhere): the guard that keeps the old page names and routes gone.
-// Home, Ideas, Trades, Option chain, Charts, News, Research, AI and System; Trades › Open and System › Settings. The old
+// Home, Ideas, Trades, Option chain, Charts, News, Research and System; Trades › Open and System › Settings. The old
 // routes (/dashboard, /orchestrator, /personal-trades, /portfolio, /market-insight, /insight, /chart, /backtesting,
 // /paper-ledger) are deleted, never redirected: no link, page label or app folder may bring one back. The services' deep
 // links and the deploy checks: tests/ops/test_t3633_page_routes.py.
@@ -29,9 +29,9 @@ const codeLines = (file) => fs.readFileSync(file, 'utf8').split('\n')
   .filter(({line}) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line));
 
 describe('T-3633 page names', () => {
-  it('names the nine pages Home, Ideas, Trades, Option chain, Charts, News, Research, AI and System', () => {
+  it('names the eight pages Home, Ideas, Trades, Option chain, Charts, News, Research and System', () => {
     expect(PAGES.map((p) => [p.href, p.label])).toEqual([['/home', 'Home'], ['/ideas', 'Ideas'], ['/trades', 'Trades'],
-      ['/option-chain', 'Option chain'], ['/charts', 'Charts'], ['/news', 'News'], ['/research', 'Research'], ['/ai', 'AI'], ['/system', 'System']]);
+      ['/option-chain', 'Option chain'], ['/charts', 'Charts'], ['/news', 'News'], ['/research', 'Research'], ['/system', 'System']]);
     for (const old of ['Desk', 'Dashboard', 'Backtest', 'Options']) expect(Object.values(PAGE_NAMES)).not.toContain(old);
   });
 

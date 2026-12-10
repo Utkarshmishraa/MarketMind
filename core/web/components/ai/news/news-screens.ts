@@ -70,9 +70,6 @@ export interface NewsKpiInput {
   view: NewsView;
   /** the reads of your positions / holdings / ideas: still loading, read (some may be missing), or none answered */
   mineState?: 'loading' | 'ok' | 'none';
-  aiOff?: boolean;
-  /** T-1296: 'AI busy · status N s old' when the AI status read was slow (never 'off') */
-  aiBusy?: string;
   failed?: boolean;
   now?: number;
   closed?: boolean;
@@ -80,7 +77,7 @@ export interface NewsKpiInput {
   namesCut?: {read: number; total: number};
 }
 
-export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', aiOff = false, aiBusy = '', failed = false, now = Date.now(), closed = false, namesCut}: NewsKpiInput): NewsKpi[] {
+export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {stories, view, mineState = 'ok', failed = false, now = Date.now(), closed = false, namesCut}: NewsKpiInput): NewsKpi[] {
   const bodies = pages.filter(Boolean) as Body[];
   const first = bodies[0];
   const [[i0, l0, h0, s0], [i1, l1, h1, s1], [i2, l2, h2, s2], [i3, l3, h3, s3], [i4, l4, h4, s4]] = IDS;
@@ -94,13 +91,13 @@ export function newsKpis(pages: ReadonlyArray<NewsPageBody | undefined>, {storie
   const outlets = ing.sourceCount === undefined ? null : Number(ing.sourceCount);
   // T-3953: a read answered from the older stored headlines is never "OK all read"; the tile says why in the page's words
   const stored = first.freshness?.source === 'server-store';
-  const feed = aiOff ? ['Stored', 'AI is off', 'act'] : stored ? ['Stored', storedReadWhy(first.freshness?.reason).short, 'act']
+  const feed = stored ? ['Stored', storedReadWhy(first.freshness?.reason).short, 'act']
     : ing.refreshing ? ['Refreshing', 'reading sources', 'info']
     : failures.length ? ['Partial', `${failures.length} failed`, 'act']
-      : aiBusy ? ['OK', aiBusy, 'info'] : ['OK', outlets ? `${outlets} outlets` : 'all read', 'ok'];
+      : ['OK', outlets ? `${outlets} outlets` : 'all read', 'ok'];
   // T-3814 (owner 17 Nov 2026: "Partial · 2 failed" said nothing): the tile's hover names the kinds that failed; its
   // drawer names each source, why, its last good answer and what the reader misses
-  const failedWhat = failures.length && !aiOff && !ing.refreshing ? `Failed: ${failedNamesLine(failures)} (${failureCounts(failures)}) · open for each source and what it costs` : undefined;
+  const failedWhat = failures.length && !ing.refreshing ? `Failed: ${failedNamesLine(failures)} (${failureCounts(failures)}) · open for each source and what it costs` : undefined;
   const feedKpi: NewsKpi = {id: i4, label: l4, value: feed[0], change: feed[1], reason: failedWhat, state: feed[2] as NewsKpi['state'], help: h4, source: s4, failures, outlets, ...base};
   const marketKpi: NewsKpi = {id: i2, label: l2, value: String(view.market.length), unit: view.market.length === 1 ? 'story' : 'stories', state: 'info', help: h2, source: s2, ...base};
   const newest = agoParts(newestOf(stories), now);

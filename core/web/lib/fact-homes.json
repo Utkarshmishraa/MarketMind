@@ -13,8 +13,7 @@
     "/research?tab=paper": "components/paper-ledger/PaperBoard.jsx",
     "/system": "components/system/HealthView.jsx",
     "/system?view=kite": "components/system/KiteView.jsx",
-    "/system?view=setup": "components/system/SetupView.jsx",
-    "/ai": "components/ai/AiPage.tsx"
+    "/system?view=setup": "components/system/SetupView.jsx"
   },
   "facts": [
     {"id": "index-price", "kind": "fact", "name": "Index price and change",
@@ -187,10 +186,6 @@
     {"id": "storage", "kind": "fact", "name": "Storage and backups",
       "home": {"page": "/system", "card": "Stores to check, one card per kind of store, Backups and disks"},
       "module": "components/system/storage-model.js", "function": "backupRows", "also": ["storeRows", "diskRows"],
-      "allowed_links": []},
-    {"id": "ai-state", "kind": "fact", "name": "AI ready, model, answer time",
-      "home": {"page": "/ai", "card": "AI KPIs"},
-      "module": "components/ai/ai-screens.ts", "function": "systemAiKpis",
       "allowed_links": []},
     {"id": "readiness", "kind": "fact", "name": "Ready to trade, or the worst item to fix",
       "home": {"page": "header", "card": "Readiness chip"},

@@ -11,7 +11,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
-  ASK_SLOT_TEXT, ideaResult, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks,
+  ideaResult, researchFromParams, researchHref, researchPageModel, researchSymbol, symbolPicks,
   chartHref, contractChartHref, looksLikeContract, newsHref,
 } from '../components/market-insight/research-model.js';
 import {pageOrder} from '../lib/urgency';
@@ -41,11 +41,11 @@ const web = path.join(__dirname, '..');
 describe('T-2507 Options research cards: one home per fact', () => {
   const model = researchPageModel({symbol: 'nifty', reads: READS, phase: 'session'});
 
-  it('holds only past ideas and Ask, in the research order (a stock adds Find a contract on the page)', () => {
+  it('holds only past ideas, in the research order (a stock adds Find a contract on the page)', () => {
     expect(model.subject).toMatchObject({symbol: 'NIFTY', kind: 'index', label: 'NIFTY 50'});
-    expect(pageOrder('research', 'session')).toEqual(['find', 'ideas', 'ask']);
-    expect(ids(model)).toEqual(['ideas', 'ask']);
-    expect(ids(researchPageModel({symbol: 'NIFTY', reads: READS, phase: 'closed'}))).toEqual(['ideas', 'ask']);
+    expect(pageOrder('research', 'session')).toEqual(['find', 'ideas']);
+    expect(ids(model)).toEqual(['ideas']);
+    expect(ids(researchPageModel({symbol: 'NIFTY', reads: READS, phase: 'closed'}))).toEqual(['ideas']);
   });
 
   it('no price, key levels, options picture or news copy: the page links to Charts and News instead', async () => {
@@ -69,10 +69,6 @@ describe('T-2507 Options research cards: one home per fact', () => {
     expect(ideas.rows[0].result.text).toBe('Closed · 1 target reached · +18.50% booked');
   });
 
-  it('the Ask about this slot names the symbol and no longer says "Coming next" (T-2475: its button sends mm:ask)', () => {
-    expect(section(model, 'ask')).toMatchObject({state: 'slot', subject: 'NIFTY', reason: ASK_SLOT_TEXT});
-    expect(ASK_SLOT_TEXT).not.toMatch(/Coming next/);
-  });
 
   it('a stock: ideas on the stock with an open one first to watch; option positions are for the indices only', () => {
     const stock = researchPageModel({symbol: 'RELIANCE', reads: READS, phase: 'session'});

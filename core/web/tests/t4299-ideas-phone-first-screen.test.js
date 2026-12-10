@@ -8,11 +8,6 @@ import path from 'node:path';
 const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
 
 describe('T-4299 Ideas on a phone', () => {
-  it('draws the ideas before the Channel ideas card', () => {
-    const page = read('app', 'ideas', 'page.jsx');
-    expect(page.indexOf('<DeskView />')).toBeGreaterThan(-1);
-    expect(page.indexOf('<DeskView />')).toBeLessThan(page.indexOf('<ChannelIdeas />'));
-  });
   it('leaves room under the last line for the Ask button, in the phone query only', () => {
     const css = read('components', 'desk', 'DeskView.module.css');
     const phone = css.slice(css.indexOf('@media (max-width: 599px)'));

@@ -87,7 +87,7 @@ describe('4. session control: a real control only where a safe endpoint exists',
     expect(row('trading-mode')).toBeUndefined();
     expect(row('forwarding')).toBeUndefined();   // T-1183
     expect(row('personal-alerts')).toBeUndefined();   // T-2122: the never-set PERSONAL_TRADES_ENABLED switch is deleted
-    for (const id of ['alert-budget', 'test-mode', 'recorder', 'batches', 'study', 'learn', 'ai']) {
+    for (const id of ['alert-budget', 'test-mode', 'recorder', 'batches', 'study', 'learn']) {
       expect(row(id)).toMatchObject({ writable: false, readOnly: 'no-endpoint' });
     }
     expect(rows.filter((r) => r.writable).map((r) => r.id)).toEqual(['alert-cap']);

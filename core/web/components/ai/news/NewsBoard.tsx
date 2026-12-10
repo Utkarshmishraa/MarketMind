@@ -24,11 +24,9 @@ import {istDateTime, istDateTimeLong} from '@/lib/ist-format';
 import {safeHttpUrl} from '@/lib/safe-url';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
-import AskAbout from '@/components/ask/AskAbout';
 import {newsQuery} from '@/hooks/useNews';
 import type {NewsPageBody} from '@/hooks/useNews';
 import {useOpsBoard} from '@/hooks/useOpsBoard';
-import {useAiModel} from '@/hooks/useAiModel';
 import type {OpsBoard} from '@/hooks/useOpsBoard';
 import {useHoldings} from '@/hooks/useHoldings';
 import {useMarketIndices} from '@/hooks/useMarketIndices';
@@ -37,10 +35,8 @@ import {useShellSession} from '@/lib/shell-session';
 import {layoutPhase} from '@/lib/poll-cadence';
 import {plain, plainText} from '@/lib/plain-words';
 import {ContractLink} from '@/components/chart/quick-view-context';
-import {useAiStatus} from '../useAiStatus';
 import {ACCEPTED_LAG, countLine, failureCounts, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, pageLimit, rowTime, WINDOWS, type StoryView} from './model';
 import {groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, leadStories, movePct, moveFacts, MOVE_UNAVAILABLE, moveWhyShort, namesOffsets, namesReadState, namesView, symbolsNeedingPrice, TIE_WORD, widelyReported, type HoldingsRead, type SymbolRow} from './priority';
-import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
 import {aboutNames, storiesOn} from '@/lib/story-match';
@@ -49,11 +45,9 @@ import Brief, {briefTitle} from '@/components/changes/Brief';
 import {useShellAccess} from '@/lib/use-shell-status';
 import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
-import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
 import {chipTitle, filterCount, filtersOn, markChips, MarkLegend, NewsFilters, NewsStateChip, NO_FILTERS, RowChips, StoryMarks, type FilterValues, type RowChip} from './NewsIntel';
 import {newsState} from './intel';
 
-const selectAi = (board: OpsBoard) => board.ai;
 const placeOf = (story: StoryView) => (story.india ? 'India effect' : story.region === 'IN' ? 'India' : story.region);
 const toneOf = (pct: number | null) => (pct === null ? 'info' : pct > 0 ? 'up' : pct < 0 ? 'down' : 'info');
 
@@ -69,7 +63,7 @@ export function Move({pct, session = '', reason = '', fromMinutes = false}: {pct
 export const HEADLINE_ONLY_NOTE = 'Headline only · this feed sends no article text · open the original';
 
 /** The full text of one story (the drawer). */
-export function StoryFull({story, briefing = null}: {story: StoryView; briefing?: 'open' | 'on-demand' | null}) {
+export function StoryFull({story}: {story: StoryView}) {
   return <section className={own.full} data-story-full={story.key}>
     <p className={own.fullHead}>{story.url ? <a href={story.url} target="_blank" rel="noopener noreferrer">{story.title}</a> : story.title}</p>
     <p className={own.meta}><span title={story.publishedTitle}>{story.published}</span> · {story.attribution} · {placeOf(story)}</p>
@@ -80,7 +74,6 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
       : story.subjectNote ? <p className={own.note} data-testid="news-subject-note">{story.subjectNote}</p> : null}
     {story.summary ? <p className={own.text}><span className={own.label}>From the source:</span> {story.summary}</p>
       : <p className={own.note} data-testid="news-headline-only">{HEADLINE_ONLY_NOTE}</p>}
-    {briefing ? <StoryBriefing id={story.id} open={briefing === 'open'} /> : null}
     {story.context.map((c) => <p key={c.key} className={own.text}><span className={own.label}>{c.label}</span> {c.text}</p>)}
     {story.reports.length > 1 ? <ul className={own.reports} data-testid="news-reports" aria-label="Every outlet's report of this story">
       {story.reports.map((r) => {
@@ -97,7 +90,6 @@ export function StoryFull({story, briefing = null}: {story: StoryView; briefing?
     {story.captured ? <p className={own.note} data-testid="news-captured">{story.firstReported ? `First reported ${story.firstReported}. ` : ''}{story.captured}</p> : null}
     <p className={own.note} data-testid="news-lag-note">{ACCEPTED_LAG}</p>
     {/* T-2458: ask about the story's first company (the one Ask panel, its facts and stored news) */}
-    {story.symbols.length ? <p className={own.meta}><AskAbout symbol={story.symbols[0]} /></p> : null}
   </section>;
 }
 
@@ -112,11 +104,9 @@ export function SymbolDetail({row}: {row: SymbolRow}) {
       <ContractLink contract={{symbol: row.symbol, exchange: 'NSE', kind: 'EQUITY'}} className="ui-btn" title={`${row.symbol}: quick view (chart, price, levels)`}>Chart and price</ContractLink>
     </p>
     {row.note ? <p className={own.note} data-testid="news-no-story-detail">{row.note}</p> : null}
-    {/* T-3109: the newest story's briefing at once; the others when they are opened (30 stories never ask for 30 briefings).
-        T-3814: the few that matter first, the rest folded (87 stories under NIFTY were one long scroll) */}
-    {lead.map((s, i) => <StoryFull key={s.key} story={s} briefing={i === 0 ? 'open' : 'on-demand'} />)}
+    {lead.map((s, i) => <StoryFull key={s.key} story={s} />)}
     {rest.length ? <details data-testid="news-more-stories"><summary className="ui-chip">{rest.length} more {rest.length === 1 ? 'story' : 'stories'} on {row.symbol}, newest first</summary>
-      {rest.map((s) => <StoryFull key={s.key} story={s} briefing="on-demand" />)}</details> : null}
+      {rest.map((s) => <StoryFull key={s.key} story={s} />)}</details> : null}
     <AlsoMentioned row={row} />
   </div>;
 }
@@ -343,20 +333,12 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const pages = useQueries({queries: offsets.map((offset) => keptNewsQuery({windowHours, offset, limit: pageLimit(offset), region, linkedOnly, about, ...marked}))});
   const shellPhase = layoutPhase(useShellSession());
   const closed = shellPhase === 'closed';
-  const ai = useOpsBoard(selectAi);
   const bodies = pages.map((p) => p.data as NewsPageBody | undefined);
-  // T-1082: with the owner's demo switch on, no story carries its AI summary (nor its chip), and the feed tile says nothing about AI
-  const aiHidden = useAiHidden();
   const fed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
-  const mapped = aiHidden ? withoutAiSummaries(fed) as typeof fed : fed;
+  const mapped = fed;
   // T-2507: /news?symbol=X (the one story matcher, lib/story-match), an index also by its name ("NIFTY 50")
   const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus) as StoryView[]} : mapped;
   if (focus) feed.matching = feed.stories.length;
-  // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
-  // T-3953: the AI page's own model check (one React Query key) decides when the activity report is not OK
-  const aiState = useAiStatus(ai.data, useAiModel().data ?? null);
-  const aiOff = !aiHidden && aiState.kind === 'off';
-  const aiBusy = !aiHidden && aiState.kind === 'busy' ? aiState.text : '';
   const first = pages[0];
   const loadingMore = pages.some((p) => p.isFetching);
 
@@ -390,7 +372,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const heldMore = useQueries({queries: namesOffsets(heldBody?.total).slice(1).map(heldQuery)});
   const heldBodies = [heldBody, ...heldMore.map((q) => q.data as NewsPageBody | undefined)];
   const heldFed = mapFeed(heldBodies, {search}, now);
-  const heldOwn = (aiHidden ? withoutAiSummaries(heldFed) as typeof heldFed : heldFed).stories;
+  const heldOwn = heldFed.stories;
   const heldStories = [...(focus ? storiesOn(heldOwn, focus) as StoryView[] : heldOwn), ...feed.stories];
   const held: HoldingsRead = namesReadState(heldBody, heldRead.isError, heldMore);
   // the move: Kite's holdings, the batched price read and the shell's index read (no read of its own), labelled off-market
@@ -407,16 +389,14 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   // T-3952: when the window holds more stories on your names than the names read takes, the two tiles say so
   const namesCut = held === 'cut' && heldBody
     ? {read: heldBodies.reduce((n, b) => n + (b?.items?.length || 0), 0), total: Number(heldBody.total) || 0} : undefined;
-  const kpiInput = {stories: feed.stories, view, mineState, aiOff, aiBusy, failed: first.isError, now, closed, namesCut};
+  const kpiInput = {stories: feed.stories, view, mineState, failed: first.isError, now, closed, namesCut};
   const kpis = newsKpis(bodies, kpiInput);
   const feedKpi = kpis.find((k) => k.id === 'feed');
   if (feedKpi) {
-    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state" data-ai={aiState.kind}>
+    (feedKpi as {detail?: ReactNode}).detail = <div data-testid="news-feed-state">
       <p className={own.text}>{feed.status}</p>
       <p className={own.text} data-testid="news-lag-note">{ACCEPTED_LAG}</p>
       {feedKpi.outlets !== null && feedKpi.outlets !== undefined ? <p className={own.text}>{feedKpi.outlets} outlets answered the last read.</p> : null}
-      {aiOff ? <p className={own.text}>AI off · stored headlines only, no new summaries · start it on System</p> : null}
-      {aiBusy ? <p className={own.text}>{aiBusy}: AI busy · status read slow · stories still arrive</p> : null}
       {feed.errors.length ? <><p className={own.text}>{feed.errors.length} source{feed.errors.length === 1 ? '' : 's'} failed in the last read ({failureCounts(feed.errors)}):</p>
         <ul data-testid="news-failed-sources">{feed.errors.map((e, i) => <li key={`${e.source}-${i}`} data-failed-source={e.source}><strong>{e.source}</strong>: <span title={plain(e.error).title}>{plainText(e.why || e.error)}</span>{e.at ? <> · <span>{istDateTime(e.at)} IST</span></> : null}
           {e.since ? <> · last good answer {istDateTime(e.since)} IST</> : null}{e.missing ? <><br /><span className="ui-small">{e.missing}</span></> : null}</li>)}</ul></> : <p className={own.text}>No source failed.</p>}

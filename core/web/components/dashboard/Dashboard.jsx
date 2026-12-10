@@ -43,7 +43,6 @@ import WhatChanged from '@/components/changes/WhatChanged';
 import Brief, {briefTitle} from '@/components/changes/Brief';
 import {heatFocus, useHeatFocus} from './heatFocus';
 import {indexTiles} from './drawerTiles';
-import {useAiHidden} from '@/lib/ai-visibility';
 import KiteAlerts from './KiteAlerts';
 import GlanceRows from '@/components/ui/GlanceRows';
 import MoodLine from '@/components/mood/MoodLine';
@@ -414,7 +413,7 @@ export function EveryIndexBody({rows, chosen, sparks = {}}) {
   </div>;
 }
 
-export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidden = false, drawPending = true}) {
+export function DashboardView({view, ui, set, universe, now, sparks = {}, drawPending = true}) {
   // the news KPI opens its stories on the News page (the stories' one home)
   // T-4020: the trend tile's drawer lists the reading's time, the facts it rests on and the pull-back line
   const kpis = dashboardKpis(view).map(k => (k.id === 'news' ? {...k, detail: <p><a href="/news">Stories on your trades and ideas ›</a></p>}
@@ -440,7 +439,7 @@ export function DashboardView({view, ui, set, universe, now, sparks = {}, aiHidd
           <button key={id} type="button" onClick={() => document.querySelector(`[data-card="${id}"]`)?.scrollIntoView({block: 'start'})}>{label}</button>))}
       </nav>
       <PageLayout label="Home" kpis={kpis} cards={cards} top={<IndexBlock value={ui.index} onChoose={set.index} cards={block} cols={cols} />} drawers={ui.research ? <ResearchDrawer symbol={ui.research}
-        item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} aiHidden={aiHidden} /> : null} />
+        item={universe.items.find(i => i.symbol === ui.research)} indexName={universe.name} now={now} onClose={() => set.research('')} /> : null} />
       <p className="ui-sr">{NOT_ADVICE}</p>
     </main>
   );
@@ -473,7 +472,6 @@ function DashboardLive({config}) {
   const [moversBasis, setMoversBasis] = useState('prev');
   const [research, setResearch] = useState('');
   const [focus, setFocus] = useHeatFocus();   // owner 12 Nov 2026: ?heatmap=SYMBOL
-  const aiHidden = useAiHidden();   // T-1082: the owner's demo switch
   const [drawPending, setDrawPending] = useState(false);   // T-2555: see DashboardView
   useEffect(() => { const id = requestAnimationFrame(() => setDrawPending(true)); return () => cancelAnimationFrame(id); }, []);
 
@@ -553,6 +551,6 @@ function DashboardLive({config}) {
   // T-1412: the day lines load after the page (their own read), drawn into a reserved box, so nothing shifts
   // T-3799: every index the app tracks (lib/indices.js, the one list), not two: the chart card and each Every index row
   const sparks = useIndexSparks(INDEX_ROOTS, LIVE_PHASES.includes(view.phase?.id), view.phase?.date || null);
-  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} aiHidden={aiHidden} drawPending={drawPending} />;
+  return <DashboardView view={view} ui={ui} set={set} universe={displayUniverse} now={now} sparks={sparks} drawPending={drawPending} />;
 }
 
