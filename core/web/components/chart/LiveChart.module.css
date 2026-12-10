@@ -189,13 +189,14 @@
   .context > .sideFold { display: flex; }
   .context[data-folded] > :not(.sideFold) { display: none; }
   /* UI WP-2 (spec CH8, owner review 16 Nov: on a phone the chart started at y 760 of 812 under five KPI tiles, nine
-     index chips and the toolbar): the chart first, then the key figures, the controls, the context and the symbol list;
-     the index chips are one select */
+     index chips and the toolbar): the key figures never stand above the chart and the index chips are one select.
+     T-4301 (review 20 Nov: index, candle and range sat under the chart): the controls first, then the chart, the key
+     figures, the context and the symbol list */
   .page { display: flex; flex-direction: column; gap: var(--sp4); }
   .page > .root, .page .grid { display: contents; }
-  .page .main { order: 1; }
-  .page > :global(.ui-kpis) { order: 2; }
-  .page .toolbar { order: 3; }
+  .page .toolbar { order: 1; }
+  .page .main { order: 2; }
+  .page > :global(.ui-kpis) { order: 3; }
   .page .context { order: 4; }
   .page .rail { order: 5; }
   .indexPick { display: none; }
