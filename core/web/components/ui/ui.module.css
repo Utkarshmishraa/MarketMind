@@ -167,7 +167,7 @@
 /* DataTable */
 .tableWrap { min-width: 0; overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: var(--f14); font-variant-numeric: tabular-nums; }
-.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: start; padding: 6px 8px; font-size: var(--f12); font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: start; padding: 6px 8px; font-size: var(--f12); font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); vertical-align: bottom; }
 .table td { padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); }
 .table [data-align='end'] { text-align: end; }
 .table [data-align='center'] { text-align: center; }
@@ -196,7 +196,7 @@
   .tableWrap[data-stack='phone'] td[data-label='']::before { content: none; }
   .tableWrap[data-stack='phone'] td[data-label=''] { display: block; }
 }
-.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ctl-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ctl-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: inherit; }
 .sortButton:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sortMark { font-size: var(--f12); opacity: 0.8; }
 :global(html[data-density='comfort']) .table { font-size: var(--f14); }
