@@ -53,6 +53,9 @@ def main(argv=None) -> int:  # pragma: no cover - process entry; run() carries t
     refresh, news = "--refresh" in args, "--news-vectors" in args
     path = NEWS if news else REFRESH if refresh else INTAKE
     code, out = run(timeout=600.0 if (refresh or news) else 120.0, path=path)
+    if code == AI_OFF and (refresh or news):   # owner 10 Dec 2026: AI switched off is a normal state, never a failed job
+        print("AI is off: nothing to refresh tonight", flush=True)
+        return 0
     if (refresh or news) and out.get("status") == "ALREADY_RUNNING":
         code = 1   # an intake holds the store: the chain's back-off tries the refresh again, never "done"
     if code == 0 and (refresh or news):
