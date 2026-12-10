@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
-| broker | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
-| collector | `2d5ec916` | 5 Dec 14:03 IST | deploy collector 2d5ec916, check passed |
-| ideas | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
-| jobs | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
-| market-data | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
-| trades | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
-| web | `09301af0` | 9 Dec 22:23 IST | deploy/gate of 09301af0, check passed |
+| ai | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| broker | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| collector | `6aef011e` | 10 Dec 05:44 IST | deploy collector 6aef011e, check passed |
+| ideas | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| jobs | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| market-data | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| trades | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| web | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Dec 05:44 IST · `6aef011e` · collector deployed, check passed · collector at 6aef011e; no ticket names this commit
+- 10 Dec 05:42 IST · `6aef011e` · deployed, check passed · T-3879, T-3961, T-3967, T-4032, T-4187, T-4261, T-4287, T-4289, T-4295, T-4353, T-4362
 - 9 Dec 22:23 IST · `09301af0` · deployed, check passed · every service at 09301af0; no ticket names this commit
 - 9 Dec 22:03 IST · `2f6591cd` · deployed, check passed · every service at 2f6591cd; no ticket names this commit
 - 9 Dec 18:15 IST · `1fcac210` · deployed, check passed · every service at 1fcac210; no ticket names this commit
-- 9 Dec 16:21 IST · `fa1a6ef8` · deployed, check passed · every service at fa1a6ef8; no ticket names this commit
-- 9 Dec 16:15 IST · `fa1a6ef8` · deployed, check failed · every service at fa1a6ef8; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (103):
@@ -55,7 +55,7 @@
 - T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
 - … and 78 more (Development page)
 
-**Waits on the owner** (9; the Development page's Needs you rule):
+**Waits on the owner** (8; the Development page's Needs you rule):
 
 - D-38 (todo): Owner: GitHub branch rules for main and develop (PR required, no force push or delete)
 - D-39 (todo): D Owner decision: should a My-strategy alert end when the underlying closes back under its signal candle's cl…
@@ -64,10 +64,9 @@
 - D-42 (todo): D Owner decision: after you add to a position, do its targets stay on the first entry's ladder or move to the…
 - D-43 (in progress): OWNER DECISION: NSE file downloads and NSE's terms of use (automated collection is prohibited)
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
-- T-3967 (todo): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (78; open tickets whose notes say Monday or in session):
+**In-session checks pending** (77; open tickets whose notes say Monday or in session):
 
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
@@ -93,8 +92,8 @@
 - T-3866 (in review): System page 'Server errors' read times out 15 times today (2 s budget, real reads 5-11 s)
 - T-3870 (in review): Broker reads lose their source while ideas restarts (News watch list) and the Kite gateway shadow fails witho…
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
-- T-3879 (in progress): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- … and 53 more (Development page)
+- T-3879 (in review): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
+- … and 52 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
