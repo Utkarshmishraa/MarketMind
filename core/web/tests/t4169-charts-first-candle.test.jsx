@@ -37,6 +37,13 @@ describe('T-4169 no change from the open before today has a closed candle', () =
     expect(index(today).value).toMatch(/^\+0\.\d\d %$/);
   });
 
+  it('a 1D chart never sets an earlier day\'s move beside the live price: today\'s open or no figure', () => {
+    const day = (forming) => chartKpis({d: {closed: [bar(sec('2026-11-18'), 25227.95)], forming, lastPrice: 25190, age: {tone: 'LIVE'},
+      lines: [], indexSeries: true, intraday: false, phase: {date: '2026-11-19'}}, view: {}}).find(k => k.id === 'change');
+    expect(day(null).value).toBeNull();
+    expect(day(bar(sec('2026-11-19'), 25150)).value).toBe(`+${((25190 - 25149.5) / 25149.5 * 100).toFixed(2)} %`);
+  });
+
   it('a closed market keeps its last-session wording', () => {
     const tile = index(yesterday, 'CLOSED');
     expect(tile.label).toBe('From the open');   // T-4280: the session's day is the unit

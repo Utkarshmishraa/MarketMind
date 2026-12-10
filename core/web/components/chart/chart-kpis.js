@@ -121,10 +121,13 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null,
       help: CHART_KPI_HELP.t1, detail: `${earlier}Target ${n + 1} ${fixed(price)}; rupees for ${fmtQty(qty)} ${reached ? 'beyond it' : 'there'}`,
       source: 'Your recorded target × quantity', ...base};
   };
-  const todayKey = closed || !d?.intraday ? null : d?.phase?.date || null;   // T-4169: while open, only today's session has a change from the open
-  // T-4169: before today's first candle closes, today's open comes from the index feed
-  const feedOpen = todayKey && d?.indexSeries && last !== null ? indexDayFacts(indexFeed, view?.chartSymbol, todayKey).open : null;
-  const fromOpen = changeFromOpen(s, last, todayKey)?.pct ?? (feedOpen ? (last - feedOpen) / feedOpen * 100 : null);
+  // T-4169: while open, only today's session has a change from the open, on every candle size (live 10 Dec: the 1D chart
+  // set Wed's day move beside Thursday's live price)
+  const todayKey = closed ? null : d?.phase?.date || null;
+  // before today's first closed candle, today's open comes from the index feed, or from the day candle still forming
+  const forming = todayKey && !d?.intraday && d?.forming && istDateKey(new Date(d.forming.time * 1000)) === todayKey ? finite(d.forming.open) : null;
+  const dayOpen = todayKey && d?.indexSeries ? indexDayFacts(indexFeed, view?.chartSymbol, todayKey).open ?? forming : forming;
+  const fromOpen = changeFromOpen(s, last, todayKey)?.pct ?? (dayOpen && last !== null ? (last - dayOpen) / dayOpen * 100 : null);
   // UI WP-2 (spec CH1, owner review 16 Nov: "Price now: Top strip", "To your stop: No trade", "Volume today: None" on an
   // index): the trade tiles only with an open trade; otherwise the distance to the nearest level above and below. An
   // index shows its price (its change from the open on a tile of its own, in volume's place). Always five tiles (T-2620).
