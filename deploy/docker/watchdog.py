@@ -3228,6 +3228,20 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     open_incidents = state.get("service_incidents") if isinstance(state.get("service_incidents"), dict) else {}
     if not (stalled or resting or paused):
         open_incidents = service_incidents(open_incidents, actions, rows, at_iso, in_session=freeze_held)
+    # a silent engine is restarted (never in a test or a dry run); afterwards the app says so for an hour
+    engine_note = {"action": "none", "reason": "not the production data root or a dry run"}
+    if not dry_run and data_root == DATA_ROOT:
+        try:
+            engine_note = REST.engine_recover_step(
+                state, new_state, now, silent=raw is None, resting=bool(resting),
+                busy=(("a deploy is running" if (paused or deploying) else "")
+                      or ("the morning start of this run starts Docker" if start_note.get("action") == "start" else "")),
+                launch=REST.launch_hidden, state_dir=state_dir)
+        except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
+            engine_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
+    open_incidents = {k: v for k, v in open_incidents.items() if k != "docker"}
+    if engine_note.get("alert"):
+        open_incidents["docker"] = engine_note["alert"]
     new_state["service_incidents"] = open_incidents
     # T-810: one size sample per IST day, then the measured 7-day budget against the free space
     sizes_file = state_dir / "sizes.jsonl"
@@ -3359,6 +3373,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         except Exception as exc:   # noqa: BLE001
             vm_size_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     rest_incidents += vm_size_note.get("incidents") or []   # the existing alert path (System > Health)
+    if engine_note.get("incident"):
+        rest_incidents.append(engine_note["incident"])
     if data_root == DATA_ROOT:
         try:   # T-3804 (19 Nov 2026): a stack that is up on another size before a session morning; never breaks a run
             vm_size_note["align"] = REST.align_step(
@@ -3380,7 +3396,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "vm_size": vm_size_note, "start": start_note, "ai_firewall": ai_firewall,
-              "deploying": deploying,
+              "deploying": deploying, "engine": engine_note,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "ai_unload": model_unload, "actions": actions,
               "disk": disk, "disk_file_samples": disk_file_note, "storage": storage, "kernel": kernel,

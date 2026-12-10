@@ -1872,6 +1872,96 @@ def ensure_engine(host, *, state_dir: Path, wait_minutes: float = ENGINE_WAIT_MI
                            "(Docker Desktop's window / logs; the watchdog tries again)")
 
 
+# Owner 10 Dec 2026 ("add it"; the Docker VM froze at 11:00 IST and the watchdog only logged it until 14:08): an engine
+# that stays silent is restarted by the watchdog, and the owner is told on screen (the app's own alerts are in Docker).
+ENGINE_SILENT_RESTART_S = 5 * 60     # silent this long (a slow deploy or a busy minute is shorter)
+ENGINE_RESTART_MAX = 2               # restarts within the window below, then it is the owner's turn
+ENGINE_RESTART_WINDOW_S = 3 * 3600
+ENGINE_NOTE_S = 3600                 # how long the app shows "Docker was restarted"
+ENGINE_PROCESSES = ("Docker Desktop.exe", "com.docker.backend.exe", "com.docker.build.exe", "docker.exe")
+ENGINE_RESTART_ARGV = [sys.executable, str(Path(__file__).resolve()), "engine-restart"]
+
+
+def popup_argv(text: str) -> list[str]:
+    """A Windows message box that stays until closed (Windows Home has no msg.exe)."""
+    safe = text.replace("'", "")
+    return ["powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command",
+            f"(New-Object -ComObject WScript.Shell).Popup('{safe}',0,'MarketMind',48) | Out-Null"]
+
+
+def engine_recover_step(state: dict, new_state: dict, now: float, *, silent: bool, resting: bool, busy: str,
+                        launch, state_dir: Path = STATE_DIR, mutex=None) -> dict:
+    """One watchdog run's decision about a silent Docker engine (``docker ps`` failed or timed out). Restarts it after
+    ENGINE_SILENT_RESTART_S unless the stack rests, a deploy runs (``busy``) or a disk compact holds Docker down.
+    ``alert``: the app's service alert for ENGINE_NOTE_S after the engine answered again; ``incident``: a log row."""
+    mine = dict(state.get("engine") or {})
+    new_state["engine"] = mine
+    when = datetime.fromtimestamp(now, timezone.utc)
+    recent = [t for t in mine.get("restarts") or [] if now - t < ENGINE_RESTART_WINDOW_S]
+    mine["restarts"] = recent
+
+    def clock(t: float) -> str:
+        return datetime.fromtimestamp(t, POLICY.session_module().IST).strftime("%H:%M")
+
+    if not silent:
+        down = mine.pop("down_since", None)
+        mine.pop("gave_up", None)
+        if down and recent and recent[-1] >= down:
+            mine["recovered"] = {"since": down, "at": now}
+        done = mine.get("recovered")
+        if not done or now - done["at"] >= ENGINE_NOTE_S:
+            mine.pop("recovered", None)
+            return {"action": "none", "reason": "the engine answers"}
+        since = datetime.fromtimestamp(done["since"], timezone.utc).isoformat()
+        at = datetime.fromtimestamp(done["at"], timezone.utc).isoformat()
+        return {"action": "none", "reason": "the engine answers again", "alert": {
+            "id": f"docker-{since}", "service": "docker", "kind": "container", "stage": "restarted", "since": since,
+            "updated_at": at, "restarted": True, "restarted_at": at, "restarted_by": "watchdog", "capture": False,
+            "restart_offer": False,
+            "reason": f"Docker stopped answering at {clock(done['since'])} and was restarted; live data between "
+                      f"{clock(done['since'])} and {clock(done['at'])} was not recorded"}}
+    if resting:
+        return {"action": "none", "reason": "the stack rests for the night"}
+    down = mine.setdefault("down_since", now)
+    if busy:
+        return {"action": "none", "reason": busy}
+    if (mutex or mutex_busy)(COMPACT_MUTEX):
+        return {"action": "none", "reason": "a disk compact is running"}
+    if now - down < ENGINE_SILENT_RESTART_S:
+        return {"action": "none", "reason": f"silent since {clock(down)}: restarted after "
+                                            f"{ENGINE_SILENT_RESTART_S // 60} minutes"}
+    if recent and now - recent[-1] < ENGINE_SILENT_RESTART_S + ENGINE_WAIT_MINUTES * 60:
+        return {"action": "none", "reason": f"restart started at {clock(recent[-1])}: waiting for the engine"}
+    if len(recent) >= ENGINE_RESTART_MAX:
+        if mine.get("gave_up"):
+            return {"action": "none", "reason": "already restarted the allowed times: waiting for the owner"}
+        mine["gave_up"] = True
+        line = (f"Docker is still not answering after {len(recent)} automatic restarts (down since {clock(down)}). "
+                "Restart the PC, then run scripts\\mm.ps1 start.")
+        action = "gave-up"
+    else:
+        mine["restarts"] = recent + [now]
+        line = (f"Docker stopped answering at {clock(down)}. Restarting it now; the app is back in a few minutes. "
+                "Until then there are no alerts: check open positions in Kite.")
+        action = "restart"
+        launch(ENGINE_RESTART_ARGV)
+    launch(popup_argv(line))
+    log_row(state_dir, {"at": when.isoformat(), "event": f"engine_{action}", "reason": line})
+    return {"action": action, "reason": line,
+            "incident": {"service": "docker", "action": "report", "reason": line}}
+
+
+def restart_engine(host, *, state_dir: Path = STATE_DIR) -> int:
+    """Kill a frozen Docker Desktop and its VM, then the normal start (which opens Docker Desktop through explorer)."""
+    for name in ENGINE_PROCESSES:
+        host.run(["taskkill.exe", "/F", "/IM", name], timeout=60)
+    host.run(["wsl.exe", "--shutdown"], timeout=180)
+    host.sleep(10)
+    code, _ = host.run(START_ARGV, timeout=1200)
+    log_row(state_dir, {"at": host.now().isoformat(), "event": "engine_restart_done", "exit": code})
+    return code
+
+
 class _LoggedHost:
     """The host, with every line `mm start` says also appended to <state>/mm-start.log (the watchdog starts it hidden:
     before 11 Nov its output went nowhere)."""
@@ -2892,6 +2982,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     up = sub.add_parser("ai-up", help="T-3495: start Ollama and the ai container (the watchdog, on use or for news)")
     up.add_argument("--by", choices=("use", "news"), default="use")
     sub.add_parser("engine", help="start Docker Desktop if its engine does not answer (Compact-Disks.ps1)")
+    sub.add_parser("engine-restart", help="restart a frozen Docker engine, then start the stack (the watchdog)")
     sub.add_parser("ai-down", help="T-3495: stop the ai container after its idle spell (Ollama too while resting)")
     vs = sub.add_parser("vm-size", help="T-3804: bring the WSL VM to the size of the part of the day (deploy/ops.conf "
                                         "WSL_VM_*) with the stack at rest: restarts WSL and Docker, never inside the "
@@ -2902,6 +2993,8 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     sub.add_parser("vm-align", help="T-3804: before a session morning, stop a stack that runs on another size, set the "
                                     "session size and start it again (the watchdog; by hand in the same minutes)")
     args = ap.parse_args(argv)
+    if args.command == "engine-restart":
+        return restart_engine(Host())
     if args.command == "engine":
         ok, line = ensure_engine(Host(), state_dir=STATE_DIR)
         print(line)

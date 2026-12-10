@@ -38,7 +38,7 @@ ALERTS_FILE = "service-alerts.json"
 SCHEMA = "mm.service_alerts.v1"
 NEEDS_YOU = ("restart_failed", "budget_exhausted")   # stages that ask the user to act: they alert again
 LABELS = {"web": "Web app", "broker": "Broker", "ideas": "Ideas", "trades": "Trades",
-          "market-data": "Market data", "collector": "Live price collector", "jobs": "Jobs and recorder", "ai": "AI"}
+          "market-data": "Market data", "collector": "Live price collector", "jobs": "Jobs and recorder", "ai": "AI", "docker": "Docker"}
 # what the app shell's alert box reads (feed.service_only -> /monitor view=alerts `service`)
 VIEW_KEYS = ("service", "label", "stage", "kind", "restarted", "restarted_at", "restarted_by", "since", "capture",
              "restart_offer", "what")
