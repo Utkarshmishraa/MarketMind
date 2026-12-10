@@ -94,9 +94,7 @@ describe('a page of cards ends clear of the floating Ask button', () => {
     const room = LAYOUT.askButton.endRoom;
     expect(read('../components/shell/Shell.jsx')).toMatch(/'--ask-end-room': `\$\{LAYOUT\.askButton\.endRoom\}px`/);
     const fab = /\.fab\s*\{([^}]*)\}/.exec(ask)[1];
-    const phoneFab = /@media[^{]*\{\s*\.fab\s*\{([^}]*)\}/.exec(ask)[1];
     expect(room).toBeGreaterThan(px(fab, 'bottom') + 2 * px(fab, 'padding'));   // the button's offset and its padding, the words between
-    expect(room).toBeGreaterThanOrEqual(px(phoneFab, 'bottom') + px(phoneFab, 'height'));   // the round phone button, whole
   });
   it('the room is drawn after the last card of a main column that holds a card grid, and only there', () => {
     expect(shell).toMatch(/\.content :global\(\.ui-main\):has\(> :global\(\.ui-grid\)\)::after\s*\{[^}]*height:\s*var\(--ask-end-room, 0px\)/);

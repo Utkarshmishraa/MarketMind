@@ -28,7 +28,7 @@ describe('Research wording', () => {
   it('the fact-tile grid drops empty tracks (tiles share the row whatever their count)', () => {
     const css = readFileSync(path.join(WEB, 'components/ui/ui.module.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const rule = /\.tiles\s*\{[^}]*\}/.exec(css)?.[0] || '';
-    expect(rule).toContain('auto-fit');
-    expect(rule).not.toContain('auto-fill');
+    expect(rule).toContain('flex-wrap');
+    expect(/\.tile\s*\{[^}]*\}/.exec(css)?.[0]).toMatch(/flex: 1 /);   // a tile grows into the room a short row leaves
   });
 });

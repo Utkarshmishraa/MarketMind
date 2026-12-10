@@ -160,14 +160,14 @@ const titled = (t: string, n: number) => `${t} · ${n}`;
 
 /** The one line the page shows instead of section cards while the feed is read, failed or is empty; null when it has
  *  stories (India and World share it). T-4056: a choice that matches nothing keeps every card, each saying so. */
-function feedStateCard({status, error = '', loaded, refreshing = false, noSources = ''}: CardPlanInput): CardPlan[] | null {
+function feedStateCard({status, error = '', loaded, refreshing = false, noSources = '', narrowed = false}: CardPlanInput): CardPlan[] | null {
   // T-2565 (owner 31 Oct): the feed's first read pending is one titled loading card, never a blank grid. T-4050: the
   // page holds it until the feed AND your positions, holdings, ideas and their stories are read (NewsBoard), so every
   // card arrives at once; a card that grew from a loading line would push the cards under it
   if (status === 'loading') return [{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}];
   if (status === 'error') return [{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: error || 'Could not load market news'}];
   // a choice (an index, a symbol, a filter) with no story keeps every card, each saying so
-  if (!loaded && !(input.narrowed && !refreshing)) {
+  if (!loaded && !(narrowed && !refreshing)) {
     return [{id: 'none', title: refreshing ? 'Checking the news feed' : 'No stories', urgency: 'info',
       line: refreshing ? 'News sources are being refreshed; this page updates when the read completes.' : noSources}];
   }

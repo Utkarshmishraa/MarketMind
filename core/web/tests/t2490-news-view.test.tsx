@@ -195,6 +195,9 @@ describe('T-2490 cards', () => {
     const none = newsCardPlan(groupBySymbol([], {}), {status: 'ok', loaded: 9, matching: 0});
     expect(none.map((p) => p.id)).toEqual(newsCardPlan(view, ok).map((p) => p.id));
     expect(none.slice(1).every((p) => p.line === 'Nothing here matches these filters.')).toBe(true);
+    // an index with no story at all (the server answers none) keeps every card too
+    const empty = newsCardPlan(groupBySymbol([], {}), {status: 'ok', loaded: 0, matching: 0, narrowed: true});
+    expect(empty.map((p) => p.id)).toEqual(none.map((p) => p.id));
   });
 });
 
@@ -262,6 +265,6 @@ describe('T-2507 /news?symbol= shows one symbol\'s stories', () => {
       count="2 shown" onRefresh={() => {}} refreshing={false} refreshDisabled={false} onMore={() => {}} moreLabel="Load more" moreDisabled={false} error=""
       focus="NIFTY" allHref="/news" />);
     expect(html).toContain('data-testid="news-focus"');
-    expect(html).toMatch(/Only NIFTY · <a href="\/news">Show all<\/a>/);
+    expect(html).toMatch(/Only NIFTY 50 · <a href="\/news">Show all<\/a>/);
   });
 });
