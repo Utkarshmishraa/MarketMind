@@ -143,6 +143,8 @@ def _load_snapshot_holdings(kite_account: str | None = None) -> list[dict]:
                 # T-1438: a day change the broker did not send stays None (the page says so), never 0.00 %.
                 "dayChangePct": parse_number(item.get("dayChangePct")),
                 "soldQuantity": parse_number(item.get("soldQuantity")),   # T-2389: sold, not settled (never held)
+                "t1Quantity": parse_number(item.get("t1Quantity")),
+                "pledgedQuantity": parse_number(item.get("pledgedQuantity")),
                 "sector": str(item.get("sector", "Unknown") or "Unknown"),
                 "exchange": str(item.get("exchange", "") or ""),
                 "instrumentToken": item.get("instrument_token") or item.get("instrumentToken"),
@@ -178,6 +180,8 @@ def _normalize_holding(item: dict) -> dict:
         "ltp": ltp,
         "pnl": pnl,
         "soldQuantity": parse_number(item.get("soldQuantity")),   # T-2389 (holdings_sync_service: Kite used_quantity)
+        "t1Quantity": parse_number(item.get("t1Quantity")),
+        "pledgedQuantity": parse_number(item.get("pledgedQuantity")),
         "soldSettlesOn": item.get("soldSettlesOn"),
         "dataComplete": None not in (quantity, avg_price, ltp, pnl),
         "missingFields": [k for k, v in (("quantity", quantity), ("avgPrice", avg_price), ("ltp", ltp), ("pnl", pnl))
