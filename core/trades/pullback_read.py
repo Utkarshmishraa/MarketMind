@@ -757,8 +757,7 @@ class PullbackWatch:
 
     async def _poll(self, client: httpx.AsyncClient, now: datetime) -> int:
         """Bring pending reads up to date from ai/ and raise the one alert a change of read earns."""
-        with self.tracker.repo.connect() as conn:
-            waiting = [r[0] for r in conn.execute("SELECT DISTINCT position_id FROM personal_pullback_reads WHERE state=?", (PENDING,))]
+        waiting = await asyncio.to_thread(self._waiting)   # T-4204: never a SQLite wait on the event loop
         url, token = _ai()
         done = 0
         for position_id in waiting:
@@ -774,6 +773,11 @@ class PullbackWatch:
                     continue
                 done += self._store_answers(conn, position_id, rows, now)
         return done
+
+    def _waiting(self) -> list[str]:
+        with self.tracker.repo.connect() as conn:
+            return [r[0] for r in conn.execute("SELECT DISTINCT position_id FROM personal_pullback_reads WHERE state=?",
+                                               (PENDING,))]
 
     def _expire_local(self, conn, position_id: str, now: datetime) -> int:
         """ai/ cannot be asked: past the stated limit the read ends here too, and the facts stand."""

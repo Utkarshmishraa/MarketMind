@@ -98,13 +98,14 @@ class PreparedAnalytics:
         self.kept: dict[tuple[str, str, str], dict] = {}
         self.building: dict[tuple[str, str, str], asyncio.Task] = {}
         self.builds = 0
+        self.checking: asyncio.Task | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def key(self) -> tuple:
         return (self.tracker._closed_marker(), self.clock().astimezone(IST).date())
 
     async def _build(self, report: tuple[str, str, str]) -> dict:
-        key, now = self.key(), self.clock()
+        key, now = await asyncio.to_thread(self.key), self.clock()
         body = await self.builder(self.tracker, *report[:2], now, report[2])
         self.builds += 1
         self.kept[report] = {"key": key, "body": body, "at": self.monotonic()}
@@ -122,7 +123,7 @@ class PreparedAnalytics:
         """T-3398: ``account`` (a registered Kite account id; None = the main book's) picks whose report."""
         report = (period, basis, account or book_account().id)
         entry = self.kept.get(report)
-        if entry is None or entry["key"] != self.key():
+        if entry is None or entry["key"] != await asyncio.to_thread(self.key):
             return await self._refresh(report)       # first read of the period, or the trades changed under it
         if self.monotonic() - entry["at"] > REFRESH_SECONDS:
             self._refresh(report)                     # served at once; today's open figure follows behind it
@@ -138,10 +139,17 @@ class PreparedAnalytics:
         loop = self._loop
         if loop is None:
             return
-        loop.call_soon_threadsafe(self._rebuild_changed)
+        loop.call_soon_threadsafe(self._check_changed)
 
-    def _rebuild_changed(self) -> None:
-        key = self.key()
+    def _check_changed(self) -> None:
+        if self.kept and (self.checking is None or self.checking.done()):
+            self.checking = asyncio.ensure_future(self._rebuild_changed())
+            self.checking.add_done_callback(_log_failure)
+
+    async def _rebuild_changed(self) -> None:
+        # T-4204 (live 9 Dec 2026, "_closed_marker took 7.1 s ... thread MainThread"): the marker is six SQLite reads;
+        # on the event loop they held every other answer of the service while the store was busy
+        key = await asyncio.to_thread(self.key)
         for report, entry in list(self.kept.items()):
             if entry["key"] != key:
                 self._refresh(report)

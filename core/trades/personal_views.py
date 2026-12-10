@@ -9,13 +9,14 @@ import asyncio
 import copy
 import json
 import shared.session
+import threading
 from dataclasses import field
 from datetime import date, datetime, time, timedelta, timezone
 from shared.contracts import kite_session
 from shared.contracts.kite_session import BOOK, book_account
 from shared.contracts.money import rupees
 from shared.contracts.session_date import IST
-from shared.observability.packed_read import packed_dicts
+from shared.observability.packed_read import packed_dicts, packed_tuples
 from trades import fills_basis, gtt_plan, hedges, keep_gains, position_state, target_extension, trade_advice
 from trades.live_ticks import price_time_words, session_close_words
 from trades.personal_config import (
@@ -605,31 +606,57 @@ class ViewsMixin:
         return self.note_day_net((body.get("day") or {}).get("day_net") or {}, now)
 
     _hist_cache: tuple | None = None
+    _hist_lock = threading.Lock()
 
     def _history_by_day(self, costs_cfg) -> dict[str, list[dict]] | None:
         """Every stored session's legs (session day -> legs with their since-entry charges), for the own-history facts
         (entries_history, reentry_record, gave_back_days). Read-only; cached until a stored leg changes; None when the
-        store cannot be read (the facts are then omitted)."""
+        store cannot be read (the facts are then omitted).
+        T-4204 / T-3791 (live 9 Dec 2026: ten threads in this build at once, 13 s each, /api/trades/status 57 s): in
+        session every pass rewrites the open legs, so each pass made every reader rebuild EVERY stored leg. Only the
+        rows written since the last build are read and built again (a row's rowid and updated_at say which), and
+        readers that arrive together wait for one build."""
         try:
-            with self.repo.connect() as conn:
-                stamp = conn.execute("SELECT COUNT(*), MAX(updated_at) FROM personal_positions").fetchone()
-                key = tuple(stamp)
+            with self._hist_lock, self.repo.connect() as conn:
+                stamps = [tuple(r) for r in packed_tuples(conn, "SELECT id, rowid, updated_at FROM personal_positions "
+                                                          "ORDER BY rowid")]
+                key = ((costs_cfg or {}).get("config_version"), costs_cfg is None, tuple(stamps))
                 if self._hist_cache and self._hist_cache[0] == key:
                     return self._hist_cache[1]
-                rows = trade_advice.hydrate(conn, [json.loads(r["payload"]) for r in
-                                                   packed_dicts(conn, "SELECT payload FROM personal_positions")])
+                held = self._hist_cache[2] if self._hist_cache and self._hist_cache[0][:2] == key[:2] else {}
+                changed = [i for i, rowid, at in stamps if (held.get(i) or (None,))[0] != (rowid, at)]
+                payloads: list[dict] = []
+                for start in range(0, len(changed), 500):
+                    chunk = changed[start:start + 500]
+                    payloads += [json.loads(r["payload"]) for r in packed_dicts(
+                        conn, f"SELECT payload FROM personal_positions WHERE id IN ({','.join('?' * len(chunk))})",
+                        tuple(chunk))]
+                fresh = {p["id"]: p for p in trade_advice.hydrate(conn, payloads)}
+                rows: dict[str, tuple] = {}
+                by_day: dict[str, list[dict]] = {}
+                for ident, rowid, at in stamps:
+                    if ident in fresh:
+                        built = (rowid, at), self._history_leg(fresh[ident], costs_cfg)
+                    else:
+                        built = held.get(ident)
+                    if built is None:
+                        continue
+                    rows[ident] = built
+                    if built[1] is not None:
+                        by_day.setdefault(built[1][0], []).append(built[1][1])
+                self._hist_cache = (key, by_day, rows)
+                return by_day
         except Exception:   # noqa: BLE001 - an own-data hint; unknown means it is omitted
             return None
-        by_day: dict[str, list[dict]] = {}
-        for pos in rows:
-            if pos.get("status") not in ("OPEN", "CLOSED") or pos.get("carried"):
-                continue
-            # T-620: a closed leg's charges are the contract's charges_since_entry (one builder)
-            ch = (self._contract(pos, costs_cfg, False)["charges_since_entry"]
-                  if pos["status"] == "CLOSED" and costs_cfg is not None else None)
-            by_day.setdefault(self._session_day(pos), []).append({**pos, "costs": ch})
-        self._hist_cache = (key, by_day)
-        return by_day
+
+    def _history_leg(self, pos: dict, costs_cfg) -> tuple[str, dict] | None:
+        """One stored leg's (session day, row) of ``_history_by_day``; None for a leg the history leaves out."""
+        if pos.get("status") not in ("OPEN", "CLOSED") or pos.get("carried"):
+            return None
+        # T-620: a closed leg's charges are the contract's charges_since_entry (one builder)
+        ch = (self._contract(pos, costs_cfg, False)["charges_since_entry"]
+              if pos["status"] == "CLOSED" and costs_cfg is not None else None)
+        return self._session_day(pos), {**pos, "costs": ch}
 
     @staticmethod
     def _costs_cfg():
