@@ -51,6 +51,11 @@ export function withheldText(reason) {
   return served ? `${head}: ${served.replace(/^Answer withheld:\s*/i, '')}` : `${head}: the AI’s wording did not pass its rules.`;
 }
 
+/** The expanded note without the sentence the card's face already shows (it was printed twice). */
+export function restText(text) {
+  return String(text || '').replace(briefText(text), '').replace(/(\*\*)?Why it fired:(\*\*)?\s*(?=(\*\*)?What to check|$)/i, '').trim();
+}
+
 function AiText({text}) {
   return markdownBlocks(text).map((b, i) => {
     const parts = ps => ps.map((x, j) => (x.bold ? <strong key={j}>{x.text}</strong> : <span key={j}>{x.text}</span>));
@@ -120,7 +125,7 @@ export function AiNoteView({body, error = '', brief = false, ownerScreen = false
         : state === 'unavailable' ? <p className={styles.note}>AI assistant unavailable: {error || body?.reason || 'no answer'}</p>
           : state === 'withheld' ? <p className={styles.note} data-testid="ai-withheld">{withheldText(body.reason)}</p>
             : <div className={styles.ai}>{under ? null : <AiLabel provider={String(body.provider || 'local AI')} />} {brief
-              ? <p className={styles.notice} data-testid="ai-brief">{briefText(body.text)}</p> : <AiText text={body.text} />}
+              ? <p className={styles.notice} data-testid="ai-brief">{briefText(body.text)}</p> : <AiText text={under ? restText(body.text) : body.text} />}
               {!brief && body.data_quality ? <p className={styles.state}>data quality (computed): {body.data_quality}</p> : null}</div>}
   </div>;
 }
