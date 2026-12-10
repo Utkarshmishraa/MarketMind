@@ -4,6 +4,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {OpenRow} from '../components/trades/TradesList';
+import {TargetsCard} from '../components/trades/OpenFacts';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 const base = {id: 'x', chips: [], keep: null, file: {time: {}}, entry: 483.6, now: {price: 261.8}, pnl: -1};
@@ -20,5 +21,14 @@ describe('Trades: a protection row never mixes the future\'s level into the opti
     expect(words).toMatch(/Stop 125\.25/);
     expect(words).toMatch(/Target 168\.60/);
     expect(words).not.toMatch(/Pair stop/);
+  });
+});
+
+describe('Trades: the protection leg\'s Targets and stop card', () => {
+  it('shows the pair stop level and no target or milestone on the option price', () => {
+    const words = text(render(<TargetsCard now={0} row={{...base, side: 'BUY', qty: 65, stop: 25675, stop_of: 'pair',
+      file: {lot_size: 65, targets: [{n: 1, price: 551.4}], profit_steps: {steps: [{label: 'L1', premium: 600}]}}}} />));
+    expect(words).toMatch(/Pair stop on the future 25,675\.00/);
+    expect(words).not.toMatch(/Target \d|551|milestones/);
   });
 });
