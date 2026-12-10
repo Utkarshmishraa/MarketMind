@@ -49,6 +49,13 @@ describe('T-3939 one contract name across Trades', () => {
     expect(text(html)).toContain(SHORT);
     expect(text(html)).not.toContain(KITE);
   });
+  it('and say what happened in plain words, never the service\'s code word (T-4170)', () => {
+    const feed = {data: {alerts: [{event_id: 'e2', event_type: 'PERSONAL_OPENED', event_at: '2026-11-17T04:48:00+00:00', display_name: KITE,
+      source: 'PERSONAL', position_id: 'o1', tradingsymbol: 'NIFTY26N1725200CE', tier: 'info'}]}};
+    const words = text(renderToStaticMarkup(<TradeAlertsView feed={feed} now={NOW} />));
+    expect(words).toContain('Position opened');
+    expect(words).not.toContain('Personal opened');
+  });
   it('the check against Kite names its rows the same way', () => {
     const part = {state: 'match', word: 'match', reason: 'Kite and your record agree.', kite_total: 1300, mm_total: 1300, difference: 0,
       rows: [{symbol: 'NIFTY26N1725200CE', name: KITE, kite_pnl: 1300, kite_qty: 130, kite_avg: 100, mm_pnl: 1300, difference: 0, legs: [], word: 'match'}]};

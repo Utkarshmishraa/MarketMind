@@ -12,11 +12,10 @@ import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {sessionPeriod} from '@/lib/poll-cadence';
 import {lastGoodText} from '@/lib/read-failure';
-import {plainLabel} from '@/lib/ui-core/plain-words.js';
 import {tradeAlertLines} from '@/lib/alert-view';
 import {istClock} from '@/lib/ist-format';
 import {useMonitorFeed} from '@/components/alerts-global/monitor-feed';
-import {kiteDisplayName} from '@/lib/personal-trades';
+import {eventName, kiteDisplayName} from '@/lib/personal-trades';
 import {price, shortContract} from '../trades-words';
 import {DAY, F} from '@/lib/desk-shared';
 import {DEFAULT_ACCOUNT, withAccount} from '@/lib/account-choice';
@@ -65,7 +64,7 @@ export function DayVsIdeas({account = DEFAULT_ACCOUNT}) {
   return <DayVsIdeasView body={q.data} />;
 }
 
-const WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf: plainLabel};
+const WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf: eventName};
 // T-3939: the alert names its contract as the list beside it does (shortContract); Kite's display name in the tooltip
 
 /** T-3922 (live 17 Nov: the row said "Last alert Target 2 hit 11:17", this card listed only Target 1): the trades
