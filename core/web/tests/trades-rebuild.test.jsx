@@ -147,7 +147,7 @@ describe('the trade file and the check against Kite', () => {
       story: {targets: {state: 'REACHED', text: 'Target 1 330.00 was reached at 10:20: 1 of 3 targets.'}, stop_moves: {count: 0, text: 'The stop did not move.'},
         exit: {kind: 'EXIT_ORDER', text: 'No stop was hit: the trade was closed by an exit order.'}}};
     const t = text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={item} error="" now={NOW} />));
-    for (const part of ['Net +₹2,000.00 (+22.2%)', 'Charges −₹69.50', 'R +1.50 R', 'Stop recorded at entry kept', 'Exit at or before the stop broken',
+    for (const part of ['Net +₹2,000.00 ? Gross', 'Charges −₹69.50', 'R +1.50 R', 'Stop recorded at entry kept', 'Exit at or before the stop broken',
       'Held 30 min', 'sell 30 366.67', '10:20 Target 1 hit · level 330.00 · traded 331.00', 'Target 1 330.00 was reached at 10:20: 1 of 3 targets.']) expect(t).toContain(part);
     expect(codes(t)).toEqual([]);
     const failed = text(renderWithQuery(<ClosedFileView row={CLOSED_ROW} item={null} error="no answer" now={NOW} />));

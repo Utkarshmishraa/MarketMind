@@ -919,8 +919,8 @@ settings:
     path: option_quality.min_option_volume
   default: 100
   label: Smallest option volume
-  meaning: Minimum contracts traded today.
-  unit: contracts
+  meaning: Minimum lots traded today.
+  unit: lots
   range: 50-5000
   risk_class: TRADING_RULE
   status: UNVALIDATED

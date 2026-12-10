@@ -137,7 +137,7 @@ export function ClosedFileView({row, item, error, now}) {
     <p className={styles.fileHead}><Name row={row} /> <Word word={row.word} tone={wordTone(row.word)} />
       {row.symbol ? <CopyKiteSymbol symbol={row.symbol} /> : null}<ChartLink row={row} /></p>
     <Facts rows={[
-      ['Net', `${amount(item.net_since_entry)} (${changePct(row.pct)})`, item.net_since_entry_reason || 'After charges.', tone(item.net_since_entry)],
+      ['Net', amount(item.net_since_entry), item.net_since_entry_reason || 'After charges.', tone(item.net_since_entry)],
       ['Gross', amount(item.gross_since_entry), item.gross_since_entry_reason || (settled ? 'Before charges: from your entry to the settlement at expiry.' : 'Before charges, from your fills.')],
       ['Charges', amount(item.charges_since_entry == null ? null : -Math.abs(item.charges_since_entry)), item.charges_since_entry_reason || item.charges_since_entry_note || 'Brokerage, taxes and fees.'],
       ['R', rMult(row.r), 'Net result in units of the risk to the stop at entry.'],
@@ -146,7 +146,9 @@ export function ClosedFileView({row, item, error, now}) {
         item.tracked_from ? `The time of your first fill. MarketMind first saw this trade at ${whenText(item.tracked_from, now)}.` : null],
       // owner 21 Nov 2026: with more than one sale the price is their average (each sale is in Fills), said so
       ['Out', `${price(item.exit_price)} · ${whenText(item.exit_at, now)}`, settled ? 'Held into expiry: booked at its settlement, not sold.'
-        : [sells > 1 ? `The average of your ${sells} sales (each is under Fills); the time is the last one.` : '', item.exit_source ? plainLabel(item.exit_source) : ''].filter(Boolean).join(' ') || null],
+        // the percent is the price move to this exit price, not the net result, so it is said here and not beside Net
+        : [sells > 1 ? `The average of your ${sells} sales (each is under Fills); the time is the last one.` : '',
+          row.pct == null ? '' : `Price move from your entry: ${changePct(row.pct)}.`, item.exit_source ? plainLabel(item.exit_source) : ''].filter(Boolean).join(' ') || null],
       // owner 21 Nov 2026: which stop is meant: the one recorded at entry; the stop in force at the exit is its own row
       ['Stop at entry', <>{price(item.stop)}{item.stop_note ? <small data-testid="stop-note"> · {item.stop_note}</small> : null}</>,   // D-41: said on the file
         item.stop == null ? 'No stop was recorded for this trade.' : 'The stop recorded when the trade was entered. R is measured from it.'],
