@@ -66,7 +66,7 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (38; open tickets whose notes say Monday or in session):
+**In-session checks pending** (36; open tickets whose notes say Monday or in session):
 
 - T-3589 (in progress): RECURRING: Desk refresh 3.5-7.1 s off-market, slowest part 'building the list' (owner log 14 Nov; T-1501 clos…
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -82,7 +82,6 @@
 - T-3865 (in progress): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
 - T-3893 (in progress): A paper target hit is filled far below the target
-- T-3896 (in review): The 'blocked by Chrome' notice is not counted in today's delivery totals
 - T-3900 (in review): News feeds partly fail, and alert news context drops without a word
 - T-3912 (in progress): Trades 'Day P&L after charges' on Account A is the open P&L since entry, not today's
 - T-3919 (in review): Same idea shows three different stops across Ideas and Trades
@@ -92,8 +91,9 @@
 - T-3963 (in review): Internal codes and routes on screen across System, Logs, Settings and Research
 - T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-3970 (todo): The page's own activity post fails often (503)
-- T-3999 (in review): Freshness labels disagree with the served read
-- … and 13 more (Development page)
+- T-4029 (in progress): Ideas page feels slow to load: the ideas service's monitor build and mood read are slow all session
+- T-4046 (in progress): Collector judges F&O capture by stock hours: from 15:15 to the F&O close its capture is not judged and reads…
+- … and 11 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
