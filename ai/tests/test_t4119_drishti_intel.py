@@ -205,7 +205,7 @@ def test_recorded_closes_read_day_bars_only_from_market_data(monkeypatch):
     monkeypatch.setattr(di.urllib.request, "urlopen", urlopen)
     di._CACHE.clear()
     assert di.recorded_closes(["INFY"], date(2026, 11, 9), date(2026, 11, 13))[1].startswith("market-data's address")
-    monkeypatch.setenv(di.URL_ENV, "http://market-data:8004")
+    monkeypatch.setenv("AI_MARKET_DATA_URL", "http://market-data:8004")   # the name compose sets
     closes, problem = di.recorded_closes(["INFY"], date(2026, 11, 9), date(2026, 11, 13))
     assert problem is None and closes == {"INFY": {date(2026, 11, 11): 101.5}}
     assert "/api/market/recorded?" in seen[0] and "interval=day" in seen[0] and "symbol=INFY" in seen[0]
