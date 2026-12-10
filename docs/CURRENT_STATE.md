@@ -19,14 +19,14 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 10 Dec 10:33 IST · `9a54cac1` · deployed in session (web), check passed · T-3963, T-4030, T-4169, T-4227, T-4235, T-4307, T-4311
+- 10 Dec 10:33 IST · `9a54cac1` · deployed in session (web), check passed · web at 9a54cac1; no ticket names this commit
 - 10 Dec 10:12 IST · `8d56dbf9` · deployed in session (web,broker,ai), check passed · T-4224, T-4312
 - 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · T-4271
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (broker would keep running the old code of core/config/settings_registry.yaml while web, trades run t · every service at d1df61ed; no ticket names this commit
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (market-data would keep running the old code of core/config/risk.yaml while web, broker, ideas, trade · every service at d1df61ed; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (68):
+**Open P0/P1 tickets** (66):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
@@ -53,7 +53,7 @@
 - T-3750 P1 (in progress): Pre-market and after-close briefs on Home and News, scored at the close
 - T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
 - T-3755 P1 (in progress): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
-- … and 43 more (Development page)
+- … and 41 more (Development page)
 
 **Waits on the owner** (8; the Development page's Needs you rule):
 
@@ -66,7 +66,7 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (39; open tickets whose notes say Monday or in session):
+**In-session checks pending** (38; open tickets whose notes say Monday or in session):
 
 - T-3589 (in progress): RECURRING: Desk refresh 3.5-7.1 s off-market, slowest part 'building the list' (owner log 14 Nov; T-1501 clos…
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -89,11 +89,11 @@
 - T-3920 (in progress): AI note says 'the entry level was reached, the idea has entered' while the card says not triggered
 - T-3923 (in review): Stock (cash) ideas show 'per lot' money and an option-style 'Money needed per lot' card
 - T-3962 (in progress): Stores kept longer than their own limit with no warning (Live ticks 31 days vs 5 trading days, history cache…
-- T-3963 (in review): Internal codes and routes on screen across System, Logs, Settings and Research
+- T-3963 (in progress): Internal codes and routes on screen across System, Logs, Settings and Research
 - T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-3970 (todo): The page's own activity post fails often (503)
 - T-3999 (in review): Freshness labels disagree with the served read
-- … and 14 more (Development page)
+- … and 13 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
