@@ -92,7 +92,7 @@
 - T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-3970 (todo): The page's own activity post fails often (503)
 - T-4029 (in progress): Ideas page feels slow to load: the ideas service's monitor build and mood read are slow all session
-- T-4046 (in progress): Collector judges F&O capture by stock hours: from 15:15 to the F&O close its capture is not judged and reads…
+- T-4046 (in review): Collector judges F&O capture by stock hours: from 15:15 to the F&O close its capture is not judged and reads…
 - … and 11 more (Development page)
 <!-- status:end -->
 
