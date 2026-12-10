@@ -105,8 +105,15 @@ const secondsWords = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${n} s`);
 const stateWords = (s) => s.replace(/\b[A-Z]{2,}\b/g, (w) => STATE_WORDS[w] ?? w);
 
 // T-3963 (live 10 Dec: '/api/ideas/market/quotes was answered 502', 'cache aiad-news', 'api:SERVER /news', 'Database
-// orchestrator.sqlite3 was slow', 'Swr refresh failed'): what is left of a route or an internal name anywhere in a line
+// orchestrator.sqlite3 was slow', 'Swr refresh failed'): what is left of a route or an internal name anywhere in a line.
+// Then (same day): 'error _Unavailable', '[ConnectTimeout]': a program's error class is dropped, or said in words when it
+// is the only reason the line gives.
+const ERROR_CLASS = /(?:_[A-Za-z]*|[A-Z][A-Za-z]*)(?:Error|Exception|Timeout|Unavailable)/.source;
+const classWords = (name) => (/Unavailable$/.test(name) ? 'not available' : /Timeout/.test(name) ? 'timed out' : 'it failed');
 const withoutInternals = (s) => s
+  .replace(new RegExp(`\\s*\\[${ERROR_CLASS}\\]`, 'g'), '')
+  .replace(new RegExp(`(?:\\berror[ =])?\\b(${ERROR_CLASS})\\b`, 'g'), (_m, name) => classWords(name))
+  .replace(/: error (?=[a-z])/g, ': ')
   .replace(/\bapi:([A-Za-z_]+)\s+(\/[^\s,;:)]*)/g, (m) => slowSubject(m) ?? m)
   .replace(/(^|[\s(])\/api\/[a-z-]+\/([^\s,;:)]*)/g, (_m, lead, path) => `${lead}the ${pathWords(path.split('?')[0])} read`)
   .replace(/\bDatabase [\w-]+\.(?:sqlite3?|db)\b/gi, 'A database')
@@ -196,7 +203,6 @@ export function serverWords(text) {
     .replace(/,\s*culprit\s.*$/i, '')
     .replace(/\s*\((?:working s [\d.]+, )?in write (?:yes|no), thread [^,)]+, threads \d+\)/g, '')
     .replace(/;\s*write log [\d.]+ MB\)/g, ')').replace(/,\s*write log [\d.]+ MB\)/g, ')').replace(/\s*\(write log [\d.]+ MB\)/g, '')
-    .replace(/\s*\[[A-Z][A-Za-z]*(?:Error|Exception)\]/g, '')
     .replace(/event loop lag ms (\d+), threshold ms (\d+), gc pause ms \d+/i, 'held up $1 ms (limit $2 ms)')
     .replace(/event loop lag ms (\d+)/i, 'held up $1 ms')
     .replace(/,\s*-\s*$/, '')
