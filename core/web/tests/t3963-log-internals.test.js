@@ -20,4 +20,13 @@ describe('a logged line carries no route or internal name', () => {
     expect(rowText({words: line})).toBe(words);
     expect(plainLogText(line)).toBe(words);
   });
+  // the service's own sentence (console_text) of a slow read and of its end
+  it.each([
+    ['Slow page or read: symbol read:/api/ideas/mood/indices, error Mood indices read takes 805 ms (budget 500 ms); said once until it works again',
+      'Ideas: mood indices read slow, 805 ms against 500 ms'],
+    ['Slow page or read recovered: symbol read:/api/broker/news, failures 3, over s 300',
+      'Broker: news read back within its time after 5 min'],
+  ])('a slow read names no route: %s', (line, words) => {
+    expect(rowText({words: line})).toBe(words);
+  });
 });

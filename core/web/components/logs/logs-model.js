@@ -120,13 +120,18 @@ const withoutInternals = (s) => s
   .replace(/\bswr refresh\b/gi, 'Background refresh')
   .replace(/\bcache aiad-([a-z]+)/gi, 'saved $1 answers');
 
+// T-3963 (live 10 Dec: 'Slow page or read: symbol read:/api/ideas/mood/indices'): the service's own sentence
+// (console_text) writes the fields as "symbol X, error Y"; read them as the same key=value fields as the raw line.
+const asFields = (s) => (/^Slow page or read(?: recovered)?: symbol /i.test(s)
+  ? s.replace(': symbol ', ' symbol=').replace(/, (error|failures) /g, ' $1=').replace(/, over s (?=\d)/g, ' over_s=') : s);
+
 /** One logged line as one plain sentence. `service` = the service that logged it (names a health check). */
 export function plainLogText(text, service = '') {
   let s = plainMessage(String(text || '').trim());
   s = s.replace(/\bHttp request: (?:GET|HEAD) \/health\/[\w/-]* answered (\d{3})\b/i,
     (_m, code) => `${service ? `${serviceWord(service)} service` : 'A service'} did not answer its health check (${code})`);
   s = s.replace(/\bHttp request: (GET|POST|PUT|DELETE) (\/\S*) answered (\d{3})\b/i, (_m, _v, path, code) => `A ${pathWords(path.replace(/^\/api\/[a-z-]+\//, ''))} request was answered ${code}`);
-  const {head, fields} = splitFields(s);
+  const {head, fields} = splitFields(asFields(s));
   let sentence = head;
   if (Object.keys(fields).length) {
     const named = slowSubject(fields.symbol);
