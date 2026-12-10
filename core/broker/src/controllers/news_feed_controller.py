@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
 
 from src.dto.news_dto import NewsDetailResponse, NewsListResponse
 
@@ -12,56 +11,6 @@ def _facade():
     from src.controllers import news_controller
 
     return news_controller
-
-
-class ResearchQuestion(BaseModel):
-    query: str = Field(min_length=1,max_length=4000)
-    symbol: str | None = Field(default=None,max_length=40)
-    source_type: str | None = Field(default=None,max_length=80)
-    as_of: str | None = Field(default=None,max_length=60)
-
-
-@router.post('/knowledge/ask')
-def grounded_question(question: ResearchQuestion):
-    from src.services.grounded_research import ask
-    try:
-        return ask(question.query,question.symbol,question.source_type,question.as_of)
-    except ValueError as error:
-        raise HTTPException(422,str(error)) from error
-
-
-@router.get("/knowledge/metrics")
-def knowledge_metrics() -> dict:
-    from src.services.knowledge_client import get_metrics
-
-    return get_metrics()  # intake status: ai /v1/operations/jobs (shown on the Batch jobs page)
-
-
-@router.get("/knowledge/search")
-def knowledge_search(
-    q: str = Query(default=""),
-    symbol: str = Query(default=""),
-    source_type: str = Query(default=""),
-    limit: int = Query(default=5, ge=1, le=25),
-    as_of: str | None = Query(default=None),
-) -> dict:
-    from src.services.knowledge_client import search_knowledge
-
-    try:
-        return search_knowledge(q, symbol=symbol or None, source_type=source_type or None, limit=limit, as_of=as_of)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-
-
-@router.get("/knowledge/documents")
-def knowledge_documents(
-    symbol: str = Query(default=""),
-    source_type: str = Query(default=""),
-    limit: int = Query(default=20, ge=1, le=100),
-) -> dict:
-    from src.services.knowledge_client import list_documents
-
-    return list_documents(limit=limit, symbol=symbol or None, source_type=source_type or None)
 
 
 # T-4067: the web front door's owner-read mark (core/web/lib/owner-private.mjs OWNER_READ_HEADER, set by middleware.js for
@@ -92,9 +41,9 @@ def news(
     sector: str = Query(default="", max_length=80),
     request: Request = None,   # FastAPI fills it; a direct call without one is the public read
 ) -> NewsListResponse:
-    from src.services.news_briefing import push_watch_soon
+    from src.services.news_watch import push_watch_soon
 
-    push_watch_soon()   # T-3109: which stocks' stories to brief ahead (symbols only, in the background, at most every 15 min)
+    push_watch_soon()   # T-3109: which stocks are yours (symbols only, in the background, at most every 15 min)
     payload = _facade().list_news(
         region=region,
         large_only=large_only,
@@ -209,12 +158,3 @@ def news_item(
     if not item:
         raise HTTPException(status_code=404, detail="News item not found")
     return NewsDetailResponse(**item)
-
-
-@router.get("/news/{item_id}/briefing")
-def news_item_briefing(item_id: str, request: Request = None) -> dict:
-    """T-3109: the story drawer's briefing (checked AI summary, earlier related stories, price reaction from recorded
-    data). Answers at once, "No briefing yet" included; holds no personal data; never calls Kite."""
-    from src.services import news_briefing
-
-    return news_briefing.get_briefing(item_id, owner=_owner_read(request))   # T-4234: an owner-only story's briefing is the owner's

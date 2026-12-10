@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 
-from ideas import ask_evidence_router, ask_subject, desk_view, desk_view_kinds, desk_view_words, explain
+from ideas import desk_view, desk_view_kinds, desk_view_words
 from ideas.ideas import desk_action, monitor_cards
 from ideas.ideas.level_check import stop_pair
 from shared.contracts.stop_words import stop_note, stop_words
@@ -141,23 +141,4 @@ def test_the_rail_card_reads_the_same_stop():
 
 
 # -------------------------------------------------------------------------------------------------------------- Ask
-def test_ask_says_the_same_stop_as_the_card():
-    row = ask_subject.idea_rows([_idea(status="ACTIVE")])[0]
-    assert row["stop"] == TRAILED and row["stop_at_entry"] == INITIAL
-    assert row["stop_words"] == "1,359.30 (trailed up from 1,167.30 at 10:17)"
-    part = ask_evidence_router.idea_part([_idea()], "BANKNIFTY")
-    assert part["stop"] == TRAILED and part["stop_at_entry"] == INITIAL and part["stop_words"] == row["stop_words"]
-    card = desk_action.stop_shown(_stamped(_card(), _idea()))
-    assert (row["stop"], row["stop_words"]) == card[:2]
-
-
-def test_ask_names_one_stop_for_an_idea_that_never_trailed():
-    part = ask_evidence_router.idea_part([_idea(stop=INITIAL, events=_idea()["events"][:1])], "BANKNIFTY")
-    assert part["stop"] == INITIAL and part["stop_at_entry"] is None and part["stop_words"] == "1,167.30"
-
-
 # ---------------------------------------------------------------------------------------------- the AI note's evidence
-def test_the_ai_note_evidence_is_built_from_the_same_pair():
-    slim = explain.idea_evidence(_idea(), {})["idea"]
-    assert (slim["initial_stop"], slim["current_stop"], slim["stop_moved_at"]) == (INITIAL, TRAILED, "2026-11-19T10:17:00+05:30")
-    assert not hasattr(explain, "initial_stop")   # the second picker of the stop at entry is gone

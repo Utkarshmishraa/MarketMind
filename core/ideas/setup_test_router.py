@@ -22,7 +22,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from backtest import setup_runs
-from ideas import ask_contract
+from ideas import owner_read
 from ideas.http_perf import off_loop_json
 from shared.observability.service_token import from_this_pc
 
@@ -43,7 +43,7 @@ class SetupBody(BaseModel):
 
 
 def _read_mark(request: Request) -> None:
-    if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+    if request.headers.get(owner_read.OWNER_READ_HEADER) != "1":
         raise HTTPException(403, OWNER_ONLY)
 
 

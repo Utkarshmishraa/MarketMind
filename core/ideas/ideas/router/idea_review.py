@@ -91,7 +91,7 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
         return (idea.get("idea_id"), len(events), last.get("at"), last.get("type"), bucket)
 
     @router.get("/api/ideas/list/{idea_id}/review")
-    async def idea_review(idea_id: str, response: Response, mode: str = "live", narrative: bool = False):
+    async def idea_review(idea_id: str, response: Response, mode: str = "live"):
         from ideas.ideas.review import review_idea, review_prompt
         steps = StepTimer()
         # the stored idea is a SQLite read: off the event loop (T-530), as the list reads already are
@@ -140,19 +140,6 @@ def register(router: APIRouter, ctx: SimpleNamespace) -> None:
             review = dict(await read_flights.run(("review", mode, key), build))
         steps.lap("review")
         response.headers[SERVER_TIMING] = steps.header()
-        if narrative:
-            # T-178: ai's grounded Q&A over this idea and its computed review (every figure checked).
-            from ideas.ai_text import AiadUnavailable, answer
-            from ideas.explain import idea_evidence
-            try:
-                out = await answer("Explain this idea: why it was opened, what happened to it since, and what the "
-                                   "computed review shows. Use plain words.", idea_evidence(idea, review), "idea_review")
-                review["narrative"] = out["answer"]
-                review["narrative_model"] = f"{out['provider']['label']}; answers only from this idea's evidence"   # S8
-                review["narrative_provider"] = out["provider"]
-                review["narrative_checks"] = out["checks"]
-            except AiadUnavailable as exc:
-                review["narrative_error"] = f"AI explanation unavailable (AI service): {exc}"
         return review
 
     @router.get("/api/ideas/list/{idea_id}/chart")

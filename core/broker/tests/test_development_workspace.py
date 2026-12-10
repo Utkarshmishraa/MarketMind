@@ -133,15 +133,21 @@ def test_tracker_preserves_notes_scope_and_unknown_status():
 
 
 def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
-    from fake_ai import install
-    from src.services import development_workspace
+    import httpx
+    from src.services import ai_gateway, development_workspace
 
-    install(monkeypatch)
+    def answer(method, path, **_):
+        return httpx.Response(200, json={'jobs': [{'id': 'aiad-news', 'name': 'Market news collection', 'status': 'OK',
+                                                   'history': []}]}, request=httpx.Request(method, 'http://ai' + path))
+    monkeypatch.setenv('AI_CLIENT_TOKEN', 'test-token')
+    monkeypatch.setattr(ai_gateway, '_JOBS', None)
+    monkeypatch.setattr(ai_gateway, 'request', answer)
     ids = [job['id'] for job in development_workspace.batch_snapshot()['jobs']]
-    assert 'aiad-knowledge-intake' in ids and 'knowledge-intake' not in ids
-    aiad = [job for job in development_workspace.batch_snapshot()['jobs'] if job['source'].startswith('AI service')]
-    assert aiad and all(job['href'] == '/ai' for job in aiad)   # T-1277: never the retired :3100 web app
+    assert 'aiad-news' in ids
+    aiad = [job for job in development_workspace.batch_snapshot()['jobs'] if job['source'].startswith('News service')]
+    assert aiad and all(job['href'] == '/news' for job in aiad)   # T-1277: never the retired :3100 web app
     monkeypatch.delenv('AI_CLIENT_TOKEN')
+    monkeypatch.setattr(ai_gateway, '_JOBS', None)
     jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}
     assert jobs['aiad-jobs']['status'] == 'UNAVAILABLE' and 'news-ingestion' not in jobs   # T-1257: no server writer
 
@@ -149,29 +155,13 @@ def test_batch_page_lists_aiad_jobs_and_survives_aiad_outage(monkeypatch):
 def test_t2142_the_servers_idle_news_scheduler_is_not_listed_when_aiad_writes_the_news(monkeypatch):
     """Owner 29 Oct: Jobs showed 'Market news collection · IDLE · never run' from the server's scheduler, which never
     starts since ai writes the news (T-1159). The news job is listed by its writer (ai's aiad-news row)."""
-    from src.services import development_workspace, knowledge_client
+    from src.services import development_workspace, ai_gateway
 
-    monkeypatch.setattr(knowledge_client, 'aiad_jobs', lambda: [
+    monkeypatch.setattr(ai_gateway, 'news_jobs', lambda: [
         {'id': 'aiad-news', 'name': 'Market news collection', 'status': 'OK', 'last_run_at': '2026-10-28T21:41:00+00:00'}])
     jobs = {job['id']: job for job in development_workspace.batch_snapshot()['jobs']}
     assert 'news-ingestion' not in jobs
     assert jobs['aiad-news']['status'] == 'OK' and jobs['aiad-news']['href'] == '/news'
-
-
-def test_t2149_the_servers_knowledge_publish_job_and_routes_are_retired(monkeypatch):
-    """T-2149: 'Publish core data to ai knowledge' republished the read-only server news.db (ai writes the news and
-    owns knowledge: its news job, intake and the T-2143 knowledge_refresh). Jobs no longer lists it and the server has
-    no /knowledge/sync route."""
-    from src.controllers import knowledge_controller
-    from src.services import development_workspace, knowledge_client
-
-    monkeypatch.setattr(knowledge_client, 'aiad_jobs', lambda: [])
-    ids = [job['id'] for job in development_workspace.batch_snapshot()['jobs']]
-    assert 'knowledge-sync' not in ids
-    paths = {route.path for route in knowledge_controller.router.routes}
-    assert '/knowledge/sync' not in paths and '/knowledge/sync/status' not in paths
-    assert '/knowledge/search' in paths
-    assert not hasattr(knowledge_client, 'sync_knowledge')
 
 
 def test_rows_with_extra_pipes_or_missing_cells_are_not_dropped():

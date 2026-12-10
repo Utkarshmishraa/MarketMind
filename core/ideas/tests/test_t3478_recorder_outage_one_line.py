@@ -22,7 +22,7 @@ class Recorder:
 def _board(recorder):
     async def status_get():
         return {}
-    return ops_board.OpsBoard(status_get=status_get, summary=dict, store=None, aiad_cfg=lambda: ("", ""),
+    return ops_board.OpsBoard(status_get=status_get, summary=dict, store=None,
                               recorder=recorder)
 
 

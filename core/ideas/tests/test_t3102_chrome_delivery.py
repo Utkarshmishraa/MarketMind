@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ideas import ask_contract
+from ideas import owner_read
 from ideas.alerts import router as alerts_router, service
 from ideas.alerts.model import Fact
 from ideas.ideas.store import IdeaStore
@@ -16,7 +16,7 @@ from shared.observability.service_token import LOOPBACK_WRITE_HEADER
 
 NOW = datetime(2026, 11, 6, 4, 30, tzinfo=timezone.utc)   # 10:00 IST, a session
 SESSION = "2026-11-06"
-OWNER_READ = {ask_contract.OWNER_READ_HEADER: "1"}
+OWNER_READ = {owner_read.OWNER_READ_HEADER: "1"}
 OWNER_WRITE = {LOOPBACK_WRITE_HEADER: "1"}
 
 

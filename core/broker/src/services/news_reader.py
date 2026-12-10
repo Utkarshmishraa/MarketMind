@@ -20,7 +20,6 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Any
 
-import ai_state   # T-1812: the one 'AI is off' answer (core/ai_state.py)
 from src.core.swr import Keeper, SWRCache, SafeReason
 from src.services import ai_gateway, market_feed, market_state_service
 
@@ -139,7 +138,7 @@ def to_legacy_page(body: dict) -> dict:
 AIAD_RETRY_SECONDS = 60.0
 # T-4217 (live 19 Nov 2026, 16:05-16:22: ai answered HTTP 429 to the broker's reads and News printed "No configured news
 # sources responded"): a 429 is ai's budget per calling service, not a failure of its news; the page says so in these words
-SLOW_DOWN = "the AI service asked us to slow down"
+SLOW_DOWN = "the news service asked us to slow down"
 _DOWN: dict[str, Any] = {}          # {"until": monotonic deadline, "why": reason}
 _SLOW_LONG: dict[str, Any] = {}     # T-4174: the same for a long-window read that timed out (it holds only long reads)
 _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aiad-news")
@@ -156,13 +155,13 @@ def _aiad_get(params: dict):
     try:
         return future.result(timeout=limit + 0.5)
     except FutureTimeout as exc:
-        raise TimeoutError("AI news read exceeded its deadline") from exc
+        raise TimeoutError("News read exceeded its deadline") from exc
 
 
 def _from_aiad(params: dict) -> tuple[dict | None, str]:
     """ai's page in the legacy shape, or (None, why it could not be used)."""
     if not ai_gateway.configured():
-        return None, "The AI service is not configured on this machine (no client token)"
+        return None, "The news service is not configured on this machine (no client token)"
     if _DOWN and time.monotonic() < _DOWN["until"]:
         return None, _DOWN["why"]
     long_read = int(params.get("window_hours") or DEFAULT_WINDOW_HOURS) > DEFAULT_WINDOW_HOURS
@@ -171,8 +170,8 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
     try:
         response = _aiad_get(params)
     except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: fall back, never fail the page
-        why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
-        if long_read and isinstance(exc, TimeoutError) and not ai_state.is_off(exc):
+        why = f"News service did not answer ({type(exc).__name__})"
+        if long_read and isinstance(exc, TimeoutError):
             # T-4174: a 30-day window is grouped on its first read (about 3 s, up to LONG_WINDOW_TIMEOUT_SECONDS): its
             # timeout says that read is slow, not that ai is down, so only long reads wait out the hold
             _SLOW_LONG.update(until=time.monotonic() + AIAD_RETRY_SECONDS, why=why)
@@ -188,22 +187,22 @@ def _from_aiad(params: dict) -> tuple[dict | None, str]:
         _DOWN.update(until=time.monotonic() + wait, why=SLOW_DOWN)
         return None, SLOW_DOWN
     if response.status_code != 200:
-        return None, f"AI service refused the news read (HTTP {response.status_code})"
+        return None, f"News service refused the news read (HTTP {response.status_code})"
     try:
         body = response.json()
         if body.get("schema_version") != SCHEMA:
-            return None, f"AI service answered an unknown news schema ({body.get('schema_version')!r})"
+            return None, f"News service answered an unknown news schema ({body.get('schema_version')!r})"
         if body.get("status") not in {"OK", "STALE"}:
-            return None, str(body.get("reason") or "AI news is unavailable")
+            return None, str(body.get("reason") or "News is unavailable")
         return to_legacy_page(body), ""
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
-        return None, f"AI service answered a malformed news page ({type(exc).__name__})"
+        return None, f"News service answered a malformed news page ({type(exc).__name__})"
 
 
 class _NoPage(SafeReason):
     """ai gave no usable page; the reason is the message (never cached)."""
 
-    safe_reason = "AI news page unavailable"
+    safe_reason = "News page unavailable"
 
 
 def _load_page(key: tuple) -> dict:
@@ -310,7 +309,7 @@ def _stored(reason: str, **kw: Any) -> dict:
     return payload
 
 
-FILTERS_NEED_AI = "the category, severity, official, source and sector filters need the AI news store"
+FILTERS_NEED_AI = "the category, severity, official, source and sector filters need the news store"
 
 
 def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources: int, offset: int, limit: int,
@@ -350,22 +349,22 @@ def list_news(region: str, large_only: bool, include_us_macro: bool, min_sources
 def _relay(path: str, params: dict | None = None, timeout: float | None = None) -> tuple[int, dict]:
     """T-3611 step 8: one bounded read of ai's event / exposure views; (status, body). ai off is a labelled body."""
     if not ai_gateway.configured():
-        return 200, {"store_status": "UNAVAILABLE", "reason": "The AI service is not configured on this machine (no client token)"}
+        return 200, {"store_status": "UNAVAILABLE", "reason": "The news service is not configured on this machine (no client token)"}
     wait = timeout or _timeout()
     future = _POOL.submit(ai_gateway.request, "GET", path, params=params or {}, timeout=wait)
     try:
         response = future.result(timeout=wait + 0.5)
     except Exception as exc:  # noqa: BLE001 - ai off / unreachable / timed out: said, never an error page
-        why = ai_state.unreachable_reason(exc) if ai_state.is_off(exc) else f"AI service did not answer ({type(exc).__name__})"
+        why = f"News service did not answer ({type(exc).__name__})"
         return 200, {"store_status": "UNAVAILABLE", "reason": why}
     if response.status_code in (404, 422):
         return response.status_code, {}
     if response.status_code != 200:
-        return 200, {"store_status": "UNAVAILABLE", "reason": f"AI service refused the read (HTTP {response.status_code})"}
+        return 200, {"store_status": "UNAVAILABLE", "reason": f"News service refused the read (HTTP {response.status_code})"}
     try:
         return 200, response.json()
     except ValueError:
-        return 200, {"store_status": "UNAVAILABLE", "reason": "AI service answered a malformed body"}
+        return 200, {"store_status": "UNAVAILABLE", "reason": "News service answered a malformed body"}
 
 
 def get_event(event_id: str, owner: bool = False) -> tuple[int, dict]:
@@ -411,7 +410,7 @@ def get_news_item(item_id: str, force: bool, owner: bool = False) -> dict | None
                     "keyTakeaways": item["aiPreview"]["keyTakeaways"],
                     "riskFlags": ["Market conditions can change quickly. Re-check before taking action."],
                     "explain": {"inSimpleWords": _WHY, "whyThisSuggestion": _WHY}},
-                    "fullSpec": {"objective": "AI news ingestion (aiad.news.v1): fetch, dedupe, attribute, serve.",
+                    "fullSpec": {"objective": "News ingestion (aiad.news.v1): fetch, dedupe, attribute, serve.",
                                  "pipeline": ["fetch-rss", "normalize", "dedupe", "source-attribution", "store", "serve"],
                                  "localModel": "NOT_RUN", "sourceConsensus": item["verification"]},
                     "recommendation": {"priority": "INFORMATION", "reason": "News does not generate trade recommendations.",

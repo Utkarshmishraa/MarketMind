@@ -1,9 +1,9 @@
+"""The holdings analysis's evidence lines and health snapshot, by fixed rules."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from src.dto.zerodha_dto import PortfolioAnalysisDTO
-from src.services import ai_gateway
 
 
 def _holding_evidence(insight: dict) -> list[str]:
@@ -61,12 +61,6 @@ def run(payload: dict) -> dict:
     for insight in holding_insights:
         if not insight.get("evidence"):
             insight["evidence"] = _holding_evidence(insight)
-        if not insight.get("aiCommentary"):
-            symbol = str(insight.get("symbol") or "")
-            technical = insight.get("technical", {}) or {}
-            insight["aiCommentary"] = ai_gateway.analyse_holding(
-                symbol, technical, task="portfolio_analysis"
-            )
 
     if not result.get("insights") and holding_insights:
         summary_parts = _portfolio_summary_evidence(
@@ -107,5 +101,4 @@ def run(payload: dict) -> dict:
     if not result.get("pnlCommentary"):
         result["pnlCommentary"] = "Portfolio analysis complete."
 
-    result["aiTelemetry"] = ai_gateway.last_telemetry()
     return result

@@ -12,7 +12,7 @@ from datetime import date, datetime
 import pytest
 
 from shared.contracts import option_facts as of
-from ideas import ask_contract, option_guide
+from ideas import option_guide
 
 RATE = 0.0552                      # config/market_rates.yaml, the rate the report used
 YEARS = 7 / 365
@@ -123,22 +123,6 @@ def test_one_parity_forward_serves_market_data_surface_and_fo_iv():
 # ── the idea engine's display reads: the Ask-about-a-contract card and the option guide ─────────────────────────────
 NOW = datetime(2026, 11, 17, 10, 0, tzinfo=of.IST)
 CFG = {"model": {"risk_free_rate": RATE, "iv_min_pct": 1, "iv_max_pct": 300}}
-
-
-def test_ask_contract_greeks_use_the_forward_and_say_their_basis():
-    spot, _, atm, pairs = _chain("BANKNIFTY")
-    expiry = date(2026, 11, 25)
-    years = of.years_between(NOW, expiry, index=True)
-    fwd = of.option_forward(spot=spot, years=years, rate=RATE, pairs=pairs)   # this test's own forward at its own clock
-    last = of.bs_price(fwd.underlying(spot), atm, years, VOL, RATE, "CE")
-    new = ask_contract.greeks(spot=spot, strike=atm, side="CE", last=last, expiry=expiry, now=NOW, cfg=CFG,
-                              underlying="BANKNIFTY", parity_spot=fwd.underlying(spot))
-    assert new["iv_pct"] == 15.0 and "put-call parity" in new["price_basis"]
-    old = ask_contract.greeks(spot=spot, strike=atm, side="CE", last=last, expiry=expiry, now=NOW, cfg=CFG,
-                              underlying="BANKNIFTY")
-    assert old["iv_pct"] != 15.0 and old["price_basis"].startswith("approximate")
-    # the "if it moves" line: the level at which the option is worth its last price is the index now
-    assert ask_contract._level_for(last, spot, atm, "CE", {**new, "last": last}) == pytest.approx(spot, abs=0.05)
 
 
 def test_option_guide_reprices_on_the_chain_forward_its_iv_was_solved_on():

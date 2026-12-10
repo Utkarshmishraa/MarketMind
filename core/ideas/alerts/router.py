@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from ideas import ask_contract
+from ideas import owner_read
 from ideas.alerts import service
 from ideas.alerts.model import IST
 from shared.observability.service_token import VIEW_ONLY_REFUSAL, from_this_pc
@@ -72,7 +72,7 @@ def build_router(store, acks=None) -> APIRouter:
     # the mark only the web server sets.
     @router.get("/api/ideas/alerts/delivery")
     async def delivery(request: Request, key: str | None = Query(default=None, max_length=200)):
-        if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+        if request.headers.get(owner_read.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, "Only the owner's own browser can see this.")
 
         def read() -> dict:

@@ -35,15 +35,6 @@ def no_kept_upstream_states():
 
 
 @pytest.fixture(autouse=True)
-def ai_not_known_off():
-    """T-3040: "the model runtime is down" is remembered process-wide; one test's answer never reaches the next test."""
-    from ideas import ai_text
-    ai_text._off_checked_at = None
-    yield
-    ai_text._off_checked_at = None
-
-
-@pytest.fixture(autouse=True)
 def no_machine_signal_mode_override(monkeypatch, tmp_path):
     """A real /etc/marketmind/collector.override.yaml on the machine must never change test outcomes (signal_mode.py)."""
     monkeypatch.setenv("MM_SIGNAL_ENGINE_OVERRIDE", str(tmp_path / "no-override.yaml"))

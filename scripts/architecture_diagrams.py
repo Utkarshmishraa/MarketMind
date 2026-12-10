@@ -71,8 +71,6 @@ ROLES = {
 JOB_WORDS = {
     "replay_catalogue": "index members + the NFO option list",
     "market_events": "results, expiries, F&O ban list",
-    "pullback_outcomes": "what happened after each AI pullback read",
-    "pullback_prompt_eval": "score the AI pullback read's prompt versions on the fixed test set",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles; the day's capture check",
     "bar_parity": "per live stock family: fired on live tick bars vs fires on Kite's candles",
@@ -101,8 +99,6 @@ JOB_WORDS = {
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
     "test_day_run": "runs the session as a whole recorded test day (Test a day)",
     "run_retention": "older Test a day / setup runs leave D: behind a verified E: copy",
-    "knowledge_refresh": "AI knowledge index refresh (CPU)",
-    "news_vectors": "meaning vectors of the day's news reports (local model)",
     "budget_report": "how fast each service answered vs its budget",
     "raw_retention": "raw capture days past the keep window reduced to kept ticks, bars and minute summaries",
     "kite_archive": "the day's Kite data as Parquet + checksums",
@@ -132,7 +128,6 @@ JOB_WORDS = {
     "research_rules": "the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today",
     "decay_monitor": "CUSUM decay warning per research rule (forward signal minus control vs development, VIX buckets, event days masked); never switches off",
     "alert_confidence": "the confidence label's figures from the forward record",
-    "second_opinion_retrain": "the weekly retrain of the alerts' market-data second opinion",
     "research_loop": "bounded search, live-vs-backtest drift, morning research report, candidates for approval",
     "chain_summary": "checks every job, writes the summary, then the host rests",
 }

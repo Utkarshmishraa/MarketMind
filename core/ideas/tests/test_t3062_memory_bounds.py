@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from ideas import ai_validation, memory_policy
+from ideas import memory_policy
 from ideas.ideas import journal, liquidity, pass_record
 from ideas.tests.test_t3013_slow_pass_growth import _service
 from shared import memory_trim

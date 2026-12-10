@@ -13,12 +13,12 @@ from fastapi.testclient import TestClient
 
 from shared.contracts import setup_evaluator as af
 from backtest import setup_runs, setup_view, trial_ledger
-from ideas import ask_contract, setup_test_router
+from ideas import owner_read, setup_test_router
 from shared.contracts.bar import Bar
 
 IST = timezone(timedelta(hours=5, minutes=30))
 NOW = datetime(2026, 11, 6, 18, 0, tzinfo=IST)
-OWNER_READ = {ask_contract.OWNER_READ_HEADER: "1"}
+OWNER_READ = {owner_read.OWNER_READ_HEADER: "1"}
 AT = datetime(2026, 11, 6, 11, 0, tzinfo=IST)
 BASE = {"timeframe_minutes": 15, "ema": {"fast": 2, "slow": 3, "cross_within_bars": 20}, "volume": {"enabled": False}, "supertrend": {"settings": [[2, 1]], "require_green": False}}
 

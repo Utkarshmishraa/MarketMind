@@ -56,78 +56,6 @@ def sources(refresh: bool = Query(default=False)) -> dict:
     }
 
 
-@router.get("/ai/status")
-def ai_status() -> dict:
-    """core owns no AI runtime: report ai (capabilities, local models, GPU) and core's call counts."""
-    from src.services import ai_gateway
-
-    return {**ai_gateway.status(), "usage": ai_gateway.usage_snapshot(), "last": ai_gateway.last_telemetry()}
-
-
-def _ai_model_call(method: str, path: str, body: dict | None = None):
-    """T-1221: the board's Start AI button and model state, relayed to ai with the server's ai client token
-    (the browser never holds it). ai off or unreachable answers state 'unavailable', never an error page."""
-    from datetime import datetime, timezone
-
-    import httpx
-    from fastapi.responses import JSONResponse
-
-    from src.services import ai_gateway
-
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    if not ai_gateway.configured():
-        return {"state": "unavailable", "detail": "The AI service is not configured on this server", "checked_at": now}
-    try:
-        r = ai_gateway.request(method, path, timeout=10.0, **({"json": body} if body is not None else {}))
-    except httpx.HTTPError as exc:
-        import ai_state   # T-1812: the one off wording ("AI is off: start it on System") or the failure
-        return {"state": "unavailable", "detail": ai_state.unreachable_reason(exc), "checked_at": now}
-    try:
-        body = r.json()
-    except ValueError:
-        body = {}
-    if r.status_code >= 400:
-        detail = body.get("detail") if isinstance(body, dict) else None
-        return JSONResponse(status_code=r.status_code if r.status_code in (403, 429) else 502,
-                            content={"detail": str(detail or f"AI service HTTP {r.status_code}")[:300]})
-    return body if isinstance(body, dict) else {"state": "unavailable", "detail": "AI service answered no JSON",
-                                                "checked_at": now}
-
-
-@router.get("/ai/model")
-def ai_model():
-    return _ai_model_call("GET", "/v1/model")
-
-
-@router.get("/ai/model/rounds")
-def ai_model_rounds():
-    """T-3650: the AI page's training rounds (each round's data, settings, scorecard per setup, hallucinations, trend),
-    read by ai from the host's round results folder; this server only relays them."""
-    return _ai_model_call("GET", "/v1/model/rounds")
-
-
-def _session_today(now=None) -> dict:
-    """T-1271: core owns the market calendar (core/shared/session.py via market_state_service), so the Start AI relay
-    tells ai whether today is a session; only then does the session end bound ai's keep-alive (T-2206: the idle
-    keep-alive, never beyond that end). trading_day None = the calendar does not cover today (ai fails closed)."""
-    from datetime import datetime, timezone
-    from shared.session import IST   # T-2838: the one IST constant
-
-    from src.services import market_state_service
-
-    day = (now or datetime.now(timezone.utc)).astimezone(IST).date()
-    try:
-        trading = market_state_service.is_trading_day(day)
-    except Exception:   # noqa: BLE001 - an unreadable calendar is "unknown" (fail closed in ai), never a failed start
-        trading = None
-    return {"session_day": day.isoformat(), "trading_day": trading}
-
-
-@router.post("/ai/model/warm", status_code=202)
-def ai_model_warm():
-    return _ai_model_call("POST", "/v1/model/warm", _session_today())
-
-
 # Every part of MarketMind with a link and a live check (board T-135). Checked from the server, so the page
 # works without cross-origin access to each service. 401/403 means "running, needs a token" (ai API).
 SYSTEM_LINKS = [
@@ -139,22 +67,17 @@ SYSTEM_LINKS = [
     ("Service APIs", "MarketMind server API", "http://127.0.0.1:8000/docs", "http://127.0.0.1:8000/health", "Kite session, quotes, news, portfolio (API docs)"),
     ("Service APIs", "ideas service API", "http://127.0.0.1:8001/docs", "http://127.0.0.1:8001/health", "Decisions, ideas, AI validations (API docs)"),
     ("Service APIs", "Trade Tracker API", "http://127.0.0.1:8002/docs", "http://127.0.0.1:8002/api/trades/status", "Trade lifecycle (API docs)"),
-    # T-1277: the ai web app (:3100) is retired (T-1225); its screens live in this site under /ai.
-    ("AI", "AI", "http://127.0.0.1:3000/ai", "http://127.0.0.1:3000/ai", "The AI page: model state, local model, answer times (T-1403; its own page since T-3409)"),
-    ("AI", "News & knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "http://127.0.0.1:3000/news?tab=knowledge", "News › Knowledge: market news and evidence search (T-1403)"),
-    ("AI", "AI service API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "AI gateway (needs a token)"),
-    ("Local AI", "Ollama", "http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/api/version", "Installed local models"),
+    ("Service APIs", "News service API", "http://127.0.0.1:8766/docs", "http://127.0.0.1:8766/v1/health", "News writer and store (needs a token)"),
 ]
 
 
 # Docker mode (15 Oct): the loopback ports above are WSL-era; inside the server container 127.0.0.1 is the server itself, so
-# 19 of 20 rows read DOWN. Probes go to the compose service names (Ollama runs on the Windows host), links to
+# 19 of 20 rows read DOWN. Probes go to the compose service names links to
 # this site's own paths, and only deployed services are listed (T-1144: Project Insight removed).
 DOCKER_PROBE_HOSTS = {
     "127.0.0.1:3000": "web:3000", "127.0.0.1:8001": "ideas:8001", "127.0.0.1:8002": "trades:8002",
     "127.0.0.1:8004": "market-data:8004",
     "127.0.0.1:8766": "ai:8766",   # T-1128: ai runs in the stack (compose service ai); its port is not published to the host
-    "127.0.0.1:11434": "host.docker.internal:11434",
 }
 DOCKER_LINK_PREFIXES = (
     ("http://127.0.0.1:3000/", "/"), ("http://127.0.0.1:8001/docs", "/api/ideas/docs"),

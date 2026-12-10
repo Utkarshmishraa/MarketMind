@@ -13,11 +13,11 @@ from shared.contracts import setup_evaluator as af
 from backtest import setup_chart, setup_runs, setup_view
 from backtest.core.data import resample
 from backtest.tools import alert_filter_lab as lab
-from ideas import ask_contract, setup_test_router
+from ideas import owner_read, setup_test_router
 from shared.contracts.bar import Bar
 
 IST = timezone(timedelta(hours=5, minutes=30))
-OWNER_READ = {ask_contract.OWNER_READ_HEADER: "1"}
+OWNER_READ = {owner_read.OWNER_READ_HEADER: "1"}
 DAY = "2026-11-06"
 CFG = af.validate_config({"timeframe_minutes": 15, "ema": {"fast": 3, "slow": 6}, "volume": {"enabled": True, "profile_sessions": 2, "profile_min_sessions": 1},
                           "supertrend": {"settings": [[3, 2]], "require_green": True}})

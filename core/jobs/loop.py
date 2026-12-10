@@ -106,7 +106,6 @@ LOGIN_WAKE_MINUTES = 15
 BATCH = ("batch", [sys.executable, "-m", "jobs.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
-AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.ai_intake"])
 # T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
 COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
 TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "work"])
@@ -189,8 +188,6 @@ class LoopState:
     retries_done: dict[str, str] = field(default_factory=dict)
     login_wake_at: datetime | None = None                   # T-3568: the last pass started for a verified login
     batch_cause: str | None = None                          # P1: why due_actions started the last batch pass
-    aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
-    aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
     # T-2764: GIFT NIFTY reads: slots started, the day a morning read succeeded, the start-up read (None = not decided
     # yet, True = still to do), its last try, and the read running now (slot, started)
     gift_slots_done: set[tuple[date, time]] = field(default_factory=set)
@@ -457,12 +454,6 @@ def due_actions(now: datetime, state: LoopState, retry=None,
         if missed:
             actions.append("combined_oi")
             state.combined_oi_slots_done.update((today, slot) for slot in missed)
-    window = times.aiad_window
-    in_session = open_day and window is not None and window[0] <= clock < window[1]
-    every = SCHEDULE.aiad_session_minutes if in_session else SCHEDULE.aiad_other_minutes
-    if state.aiad_intake_at is None or (now - state.aiad_intake_at).total_seconds() >= every * 60:
-        actions.append("aiad_intake")            # T-1206: ai's knowledge intake at its cadence
-        state.aiad_intake_at = now
     if gift_due(now, state) is not None:
         actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)
     done = reread_complete or (lambda session: state.close_reread_done == session)
@@ -730,25 +721,12 @@ def setup_test_waiting() -> bool:
         return False
 
 
-def aiad_intake_event(state: LoopState, code: int) -> tuple | None:
-    """T-1206: what the loop logs for a finished intake run: AI off (exit AI_OFF) once until AI answers again, never an
-    incident; any other finish as a normal action finish."""
-    from jobs.ai_intake import AI_OFF
-    if code == AI_OFF:
-        if state.aiad_off:
-            return None
-        state.aiad_off = True
-        return ("scheduler_action_skipped", {"action": "aiad_intake", "reason": "ai_off"})
-    state.aiad_off = False
-    return ("scheduler_action_finished", {"action": "aiad_intake", "exit": code})
-
-
 def main() -> int:  # pragma: no cover - process supervision; due_actions carries the schedule logic
     from shared.observability.client import configure
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED,
+    commands = dict((BATCH, BAN, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED,
                      WATCHLIST_PROVISIONAL))
     running: dict[str, subprocess.Popen] = {}
     from shared.observability.client import set_busy
@@ -803,7 +781,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
 # their stdout inherited, so their JSON went to `docker logs` as printed. They now pass the same relay
 # (jobs.plain_output). The two actions that are `jobs.cli run` keep their stdout: the runner relays each of its jobs.
 RUNNER_ACTIONS = ("batch", "stale_rebuild")
-ACTION_NAMES = {"aiad_intake": "ai_news_intake", "recorder": "session_recorder"}   # the words of the owner line
+ACTION_NAMES = {"recorder": "session_recorder"}   # the words of the owner line
 
 
 def start_action(name: str, command: list[str], env: dict | None = None, *, output_dir: Path | None = None,
@@ -843,11 +821,6 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         code = proc.poll()
         if code is not None:
             del running[name]
-            if name == "aiad_intake":
-                event = aiad_intake_event(state, code)
-                if event:
-                    _emit(event[0], **event[1])
-                continue
             if name == "gift_nifty":
                 gift_finished(state, code, datetime.now(IST))
             if name == "day_close_reread":

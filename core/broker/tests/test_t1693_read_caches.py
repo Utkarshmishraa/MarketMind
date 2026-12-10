@@ -95,27 +95,6 @@ def test_a_failed_load_is_not_cached_and_a_failed_refresh_keeps_the_served_value
 
 # ---- ai status (the Session checks and /ai/status read it) ----
 
-def test_aiad_status_after_its_ttl_is_served_without_waiting_for_aiad(monkeypatch):
-    calls, clock = [], Clock()
-
-    def request(method, path, **_kw):
-        calls.append(path)
-        time.sleep(SLOW)
-        return FakeResponse(200, {"capabilities": ["text/generate"]})
-
-    monkeypatch.setattr(ai_gateway, "configured", lambda: True)
-    monkeypatch.setattr(ai_gateway, "request", request)
-    monkeypatch.setattr(ai_gateway, "_status", SWRCache("aiad-status", ai_gateway._read_status, ai_gateway._STATUS_TTL,
-                                                        ai_gateway.STATUS_STALE_SECONDS, clock=clock))
-    assert ai_gateway.status()["available"] is True
-    clock.t += ai_gateway._STATUS_TTL + 1
-    started = time.monotonic()
-    assert ai_gateway.status()["available"] is True
-    assert time.monotonic() - started < SLOW / 2, "a status read after 20 s waited for AI service (old: every 20 s)"
-    _join("aiad-status")
-    assert calls == ["/v1/intelligence/status"] * 2
-
-
 # ---- /news ----
 
 def _aiad_page(monkeypatch):

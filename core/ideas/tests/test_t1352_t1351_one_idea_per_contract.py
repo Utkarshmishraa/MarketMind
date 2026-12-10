@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from ideas import ai_validation, alert_review
+from ideas import alert_review
 from ideas import alert_review_tags
 from ideas.ideas.store import IdeaStore
 from ideas.ideas.store_schema import REENTRY_KEY
@@ -19,7 +19,6 @@ from ideas.tests.test_t1315_contract_owner import _inbox_types, _pass
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     s.initialize()
     return s

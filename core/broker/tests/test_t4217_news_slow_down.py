@@ -21,7 +21,7 @@ def test_a_429_with_nothing_held_says_slow_down_and_serves_the_stored_headlines(
     body = news_reader.list_news("IN", False, True, 1, 0, 18, False)
     assert [i["id"] for i in body["items"]] == ["raw-old-1"]
     assert body["freshness"]["status"] == "STALE" and body["freshness"]["source"] == "server-store"
-    assert body["freshness"]["reason"] == "the AI service asked us to slow down: showing stored headlines (read-only)"
+    assert body["freshness"]["reason"] == "the news service asked us to slow down: showing stored headlines (read-only)"
     assert "HTTP" not in body["freshness"]["reason"]
 
 
@@ -37,6 +37,6 @@ def test_a_429_after_a_good_page_serves_that_page_labelled_and_waits_for_retry_a
     body = news_reader.list_news("IN", False, True, 1, 0, 18, False)
     assert [i["id"] for i in body["items"]] == [i["id"] for i in good["items"]]   # not the old store's one headline
     assert body["freshness"]["status"] == "STALE" and body["freshness"]["source"] == "aiad"
-    assert body["freshness"]["reason"].startswith("the AI service asked us to slow down: showing the last headlines")
+    assert body["freshness"]["reason"].startswith("the news service asked us to slow down: showing the last headlines")
     news_reader.list_news("IN", False, True, 1, 0, 18, False)
     assert len(calls) == 1   # ai is not asked again inside its Retry-After

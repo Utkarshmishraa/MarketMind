@@ -2,7 +2,7 @@
 source's story, BSE, to the owner). Without the mark nothing is sent, so a viewer's read keeps its public answer."""
 import httpx
 
-from src.services import ai_gateway, news_briefing, news_reader
+from src.services import ai_gateway, news_reader
 
 
 def _capture(monkeypatch):
@@ -20,11 +20,4 @@ def test_the_event_read_sends_the_owner_mark_only_for_the_owner(monkeypatch):
     seen = _capture(monkeypatch)
     news_reader.get_event("ev_" + "a" * 24)
     news_reader.get_event("ev_" + "a" * 24, owner=True)
-    assert [p for _, p in seen] == [{}, {"owner": "true"}]
-
-
-def test_the_briefing_read_sends_the_owner_mark_only_for_the_owner(monkeypatch):
-    seen = _capture(monkeypatch)
-    news_briefing.get_briefing("b" * 32)
-    news_briefing.get_briefing("b" * 32, owner=True)
     assert [p for _, p in seen] == [{}, {"owner": "true"}]

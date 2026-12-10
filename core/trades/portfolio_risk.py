@@ -12,7 +12,7 @@ its one-leg strategy):
   1/2 x gamma x (spot / 100)^2), theta per trading session and vega per volatility point in rupees. A leg without a
   price or IV makes every sum it is in unknown with the leg named (``incomplete``), never 0 and never a partial sum;
 * concentration by underlying and by sector: each underlying's share of the book's rupee delta for a 1 % move (the
-  sector is the stock's industry in NSE's NIFTY 500 list, trades.pullback_read.sector_fact; an index is "index";
+  sector is the stock's industry in NSE's NIFTY 500 list, sector_fact (below); an index is "index";
   a stock not in the list "unknown");
 * one combined stress across all strategies (strategy_math.stress per underlying, every leg of that underlying in one
   call, so long and short legs net before any loss is counted): every underlying moving together; a correlated move
@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -57,7 +58,31 @@ from trades.kite_calcs import BasketMargins
 from trades.personal_config import contract_expired, tracked_tag
 from trades.personal_rules import _fmt_rupees
 from shared.contracts.numeric import parse_number
-from trades.pullback_read import SECTOR_LIST, broker_base, sector_fact
+from trades.strategy_workbench import SECTOR_LIST, broker_base
+
+# T-3204 (owner 7 Nov 2026: the sector should be held, not "not available"): a stock's sector is its industry in NSE's
+# NIFTY 500 constituent file, the list the broker keeps for the Dashboard heatmap (GET /kite/dashboard/members; a
+# primary-source file, refreshed by the broker, no Kite call). Read once a day.
+SECTOR_SOURCE = "NSE NIFTY 500 constituent list (industry)"
+
+
+def _no_sector(why: str) -> dict[str, Any]:
+    return {"available": False, "why": why}
+
+
+def sector_fact(underlying: str | None, members: dict[str, Any] | None) -> dict[str, Any]:
+    """The stock's sector from the member list body ({members: [{symbol, sector}], status}), or why it is not held."""
+    name = str(underlying or "").strip().upper()
+    if not name or is_index(name):
+        return _no_sector("an index has no sector")
+    if not isinstance(members, dict) or not members.get("members"):
+        return _no_sector(f"the {SECTOR_LIST} member list could not be read")
+    sector = next((m.get("sector") for m in members["members"] if isinstance(m, dict)
+                   and str(m.get("symbol") or "").upper() == name and m.get("sector")), None)
+    if not sector:
+        return _no_sector(f"{name} is not in the {SECTOR_LIST} list")
+    return {"available": True, "name": str(sector), "source": SECTOR_SOURCE,
+            **({"list_status": members["status"]} if members.get("status") else {})}
 
 log = logging.getLogger(__name__)
 

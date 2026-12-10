@@ -33,7 +33,6 @@ KEPT = {
     ("GET", "/api/ideas/evidence/{decision_id}"), ("GET", "/api/ideas/evidence/{decision_id}/image"),
     ("GET", "/api/ideas/desk/view"),   # the Desk's one prepared read
     ("GET", "/api/ideas/desk/idea/{event_id}"),   # owner 9 Nov: the selected idea's case cards
-    ("GET", "/api/ideas/desk/ai/explain"),   # owner 9 Nov: its AI note
 }
 
 

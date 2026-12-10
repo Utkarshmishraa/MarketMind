@@ -92,7 +92,6 @@ class LoopDay:
     day_hold_start: time                   # no era: 00:00, so the whole day is held (fail closed)
     retry_hold_start: time
     recorder: tuple[time, time] | None     # None: no era that day, no recorder
-    aiad_window: tuple[time, time] | None = None   # T-1206: the intake's session cadence window (None: no era)
     combined_oi_slots: tuple[time, ...] = ()        # T-2284: a slot with no era that day is dropped (no fetch on a guess)
 
 
@@ -111,15 +110,9 @@ class LoopSchedule:
     recorder_start: str                    # trading days: the live-session recorder runs from here ...
     recorder_stop: str                     # ... until here (also its --stop)
     recorder_max_starts: int               # a crashing recorder is not restarted all day
-    # T-1206: ai's knowledge intake (POST /v1/knowledge/intake): every aiad_session_minutes inside the session window
-    # on a session day, every aiad_other_minutes otherwise
-    aiad_session_from: str = "CM_CAS.open-30m"
-    aiad_session_to: str = "FO.close+5m"
     # T-2284: session-day mornings, NSE Clearing's combined OI (MWPL) file of the previous session
     # (market_events.combined_oi --previous-session); schedule anchors only, before the day hold
     combined_oi_slots: tuple[str, ...] = ()
-    aiad_session_minutes: int = 2
-    aiad_other_minutes: int = 30
     # T-2764 (owner 5 Nov 2026: a few fixed reads, not every 5 minutes): the GIFT NIFTY reads as (slot name, HH:MM or
     # anchor): basis, night, morning, morning_retry (only while the morning read has not succeeded), preopen; a slot
     # starts inside gift_grace_minutes after its time; the start-up read is tried every gift_startup_retry_minutes until
@@ -164,11 +157,9 @@ class LoopSchedule:
         at = lambda spec: shared.session.resolve_time(spec, day)   # noqa: E731
         slots = tuple(sorted(t for t in (at(s) for s in self.batch_slots) if t is not None))
         start, stop = at(self.recorder_start), at(self.recorder_stop)
-        a_from, a_to = at(self.aiad_session_from), at(self.aiad_session_to)
         return LoopDay(batch_slots=slots, day_hold_start=at(self.day_hold_start) or time.min,
                        retry_hold_start=at(self.retry_hold_start) or time.min,
                        recorder=(start, stop) if start is not None and stop is not None else None,
-                       aiad_window=(a_from, a_to) if a_from is not None and a_to is not None else None,
                        combined_oi_slots=tuple(sorted(t for t in (at(s) for s in self.combined_oi_slots)
                                                       if t is not None)))
 
@@ -212,7 +203,7 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     if not isinstance(raw, dict):
         raise ConfigError("loop: a mapping")
     known = {"batch_slots_ist", "day_hold_start_ist", "retry_hold_start_ist", "start_delay_minutes",
-             "ban_list_slots_ist", "recorder", "aiad_intake", "combined_oi_slots_ist", "stale_rebuild"}
+             "ban_list_slots_ist", "recorder", "combined_oi_slots_ist", "stale_rebuild"}
     # T-2764: gift_nifty is optional (none = no GIFT recording); owner 11 Nov 2026: provisional_watchlist too (none = no list)
     unknown = set(raw) - known - {"gift_nifty", "provisional_watchlist"}
     if unknown:
@@ -223,11 +214,6 @@ def _loop_schedule(raw) -> LoopSchedule | None:
     recorder = raw.get("recorder")
     if not isinstance(recorder, dict) or set(recorder) != {"start_ist", "stop_ist", "max_starts"}:
         raise ConfigError("loop.recorder: {start_ist, stop_ist, max_starts}")
-    aiad = raw.get("aiad_intake")
-    if not isinstance(aiad, dict) or set(aiad) != {"session_from_ist", "session_to_ist", "session_every_minutes",
-                                                   "other_every_minutes"}:
-        raise ConfigError("loop.aiad_intake: {session_from_ist, session_to_ist, session_every_minutes, "
-                          "other_every_minutes}")
     combined = _spec_slots(raw["combined_oi_slots_ist"], "combined_oi_slots_ist")
     if not all(shared.session.is_anchor(v) for v in combined):
         raise ConfigError("loop.combined_oi_slots_ist: schedule anchors only (e.g. CM_CAS.open-65m), never a clock time")
@@ -239,12 +225,6 @@ def _loop_schedule(raw) -> LoopSchedule | None:
                             recorder_start=_spec(recorder["start_ist"], "loop.recorder.start_ist"),
                             recorder_stop=_spec(recorder["stop_ist"], "loop.recorder.stop_ist"),
                             recorder_max_starts=_bounded(recorder["max_starts"], "recorder.max_starts", 1, 50),
-                            aiad_session_from=_spec(aiad["session_from_ist"], "loop.aiad_intake.session_from_ist"),
-                            aiad_session_to=_spec(aiad["session_to_ist"], "loop.aiad_intake.session_to_ist"),
-                            aiad_session_minutes=_bounded(aiad["session_every_minutes"],
-                                                          "aiad_intake.session_every_minutes", 1, 60),
-                            aiad_other_minutes=_bounded(aiad["other_every_minutes"],
-                                                        "aiad_intake.other_every_minutes", 1, 240),
                             **_rebuild_schedule(raw["stale_rebuild"]),
                             **_gift_schedule(raw.get("gift_nifty")),
                             **_provisional_schedule(raw.get("provisional_watchlist")))

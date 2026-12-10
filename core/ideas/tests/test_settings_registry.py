@@ -93,7 +93,7 @@ def test_an_owner_choice_says_why_and_is_never_a_safety_limit(registry):
 def test_no_operations_or_presentation_switch_is_left_uncalibrated(registry):
     """T-1023: UNCALIBRATED is left for market thresholds; these are switches, words or plumbing (old registry: UNCALIBRATED)."""
     by_id = {r["id"]: r for r in registry["settings"]}
-    for rid in ("rules.pullback_read_run", "rules.my_strategies_words_and_times", "ops.vm_free_hold_mb",
+    for rid in ("rules.my_strategies_words_and_times", "ops.vm_free_hold_mb",
                 "data.kite_limiter_queue", "alerts.budget"):
         assert by_id[rid]["status"] == "OWNER_CHOICE", rid
     for rid in ("rules.max_premium_chase_pct", "alerts.max_entry_age", "rules.costs_slippage"):   # fits pending

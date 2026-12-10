@@ -22,8 +22,7 @@ LONG_AFTER = datetime.combine(SAT, time(3, 35), IST)   # 125 minutes after the r
 
 
 def _state():
-    st = loop.LoopState(started_at=datetime.combine(SAT, time(0, 1), IST), batch_on_start_done=True,
-                        aiad_intake_at=datetime.combine(SAT, time(3, 34), IST))
+    st = loop.LoopState(started_at=datetime.combine(SAT, time(0, 1), IST), batch_on_start_done=True)
     st.batch_slots_done.update((SAT, slot) for slot in loop.SCHEDULE.on(SAT).batch_slots)
     st.ban_slots_done.update((SAT, slot) for slot in loop.BAN_SLOTS)
     return st

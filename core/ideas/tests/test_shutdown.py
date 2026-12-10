@@ -14,7 +14,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from ideas import ai_validation as av
 from ideas.api import create_app
 from ideas.events import DecisionEvents
 from ideas.operations import Operations
@@ -81,44 +80,6 @@ def test_app_lifespan_shutdown_is_quick_with_fake_workers(tmp_path, monkeypatch)
     began = time.monotonic()
     client.__exit__(None, None, None)
     assert time.monotonic() - began < 5
-
-
-def test_in_flight_aiad_poll_stops_on_shutdown():
-    polls = []
-
-    def handler(request):
-        if request.method == "POST":
-            return httpx.Response(202, json={"job_id": "j1"})
-        polls.append(request.url.path)
-        return httpx.Response(200, json={"status": "running"})
-
-    client = httpx.Client(base_url="http://aiad.test", transport=httpx.MockTransport(handler))
-    errors = []
-
-    def call():
-        try:
-            av._call({"token": "t", "url": "http://aiad.test"}, {"capability": "x"}, client)
-        except TimeoutError as exc:
-            errors.append(str(exc))
-
-    worker = threading.Thread(target=call, daemon=True)
-    worker.start()
-    time.sleep(0.2)
-    began = time.monotonic()
-    av.shutdown()
-    worker.join(timeout=5)
-    try:
-        assert not worker.is_alive() and time.monotonic() - began < 2
-        assert errors == ["ideas service shutting down"] and polls == []
-    finally:
-        av._stop.clear()
-    # The worker resumes for the next app (tests start and stop many apps in one process).
-    assert av._executor.submit(lambda: 7).result(timeout=5) == 7
-
-
-def test_aiad_worker_thread_never_blocks_interpreter_exit():
-    av._executor.submit(lambda: None).result(timeout=5)
-    assert av._executor._thread is not None and av._executor._thread.daemon
 
 
 _SERVER = textwrap.dedent("""

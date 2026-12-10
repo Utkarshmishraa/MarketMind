@@ -10,7 +10,7 @@ import { ROUTES } from './front-door.cjs';
 export const PRIVATE_LINE = 'Your trades are private to the account owner.';
 // T-3045: Ask MarketMind's facts about a contract carry the owner's position only when the web server marks the request as
 // the owner's (middleware.js for a read, write-proxy-service for the ask). A browser's own copy is always removed; a
-// request without the mark never reads the position (core/ideas/ask_contract.py, the same header name).
+// request without the mark never reads the position (core/ideas/owner_read.py, the same header name).
 export const OWNER_READ_HEADER = 'x-marketmind-owner-read';
 
 // T-2508 R2: the patterns live in the one route table (front-door-routes.json "private"), beside the proxy prefixes they

@@ -29,8 +29,6 @@ SPEC_7_6 = {
     # T-1335 (owner 22 Oct 2026: watch hard-to-exit contracts for liquidity): not a MASTER-SPEC 7.6 row; listed so every
     # kind the service raises has its producer here
     # Owner 7 Nov 2026: not a MASTER-SPEC 7.6 row; a held leg's dip to its 20 EMA, then each change of the AI's read
-    "pullback_read": {"kinds": ("PULLBACK_READ", "PULLBACK_HOLDING", "PULLBACK_FAILING", "PULLBACK_UNCLEAR"),
-                      "producer": "Tracker trades/pullback_read.py -> inbox -> facts.from_inbox"},
     "liquidity_change": {"kinds": ("LIQUIDITY_WORSENED",),
                          "producer": "liquidity watch facts.liquidity_watch (monitor worker) -> service.report_liquidity_in"},
     # T-1041 (approve-to-track AT-7): not a MASTER-SPEC 7.6 row; a quiet ACTION when a tracked idea's buy is linked

@@ -5,7 +5,6 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from src.services.wealth_db import connect_db, db_path as _shared_db_path
-from src.services.knowledge_client import index_market_snapshot
 
 
 def _db_path() -> str:
@@ -129,10 +128,8 @@ def _event_payload(item: dict, symbol: str, capture_date: str, captured_at: str)
     }
 
 
-def project_market_knowledge_from_snapshot(snapshot: dict, index_knowledge: bool = True) -> dict:
-    """Project a news snapshot into market_events / stock_objects. ``index_knowledge`` also publishes the items to
-    ai's knowledge store (the rollback server writer's stories); ai's own stories (T-1259, news_events) are indexed
-    by ai already, so that path passes False."""
+def project_market_knowledge_from_snapshot(snapshot: dict) -> dict:
+    """Project a news snapshot into market_events / stock_objects."""
     _ensure_db()
     items = snapshot.get("items") or []
     if not items:
@@ -234,9 +231,6 @@ def project_market_knowledge_from_snapshot(snapshot: dict, index_knowledge: bool
                 )
 
         conn.commit()
-
-    if index_knowledge:
-        index_market_snapshot(snapshot)
 
     return {
         "eventsUpserted": events_upserted,

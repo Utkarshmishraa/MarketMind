@@ -41,7 +41,6 @@ from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES, contract_name
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
 
-AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
 _LANE_GROUP = {desk_row_kinds.INDEX_OPTION: "index_option", desk_row_kinds.STOCK_OPTION: "stock_option",
@@ -203,7 +202,6 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         row["lines"] = [why, *(x for x in row.get("lines", []) if x != why)][:desk_view_facts.LINES_MAX]
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
-    opinion_row(row, item.get("second_opinion"))
     from ideas import alert_record
     record_row(row, alert_record.current_view(item))
     if detail.get("my_strategy") or item.get("my_strategy"):
@@ -263,20 +261,6 @@ def record_row(row: dict, record: Any) -> None:
              for c in record.get("chips") or [] if isinstance(c, dict) and c.get("text")]
     if chips:
         row["chips"] = [*row.get("chips", []), *chips]
-
-
-def opinion_row(row: dict, opinion: Any) -> None:
-    """T-3651: a sent alert's second opinion on its row: one chip ("Numbers + market data agree / disagree / measuring",
-    precomputed: the read never waits for a score), ``second_opinion`` for the case, and ``agreement`` for the Act now
-    sort tilt (rank). Never the status, the band or the alert."""
-    if not isinstance(opinion, dict) or not opinion.get("text"):
-        return
-    row["second_opinion"] = {"state": opinion.get("state"), "text": plain(opinion["text"], 60),
-                             "tone": opinion.get("tone") or "mute", "basis": plain(opinion.get("basis"), 300),
-                             "note": plain(opinion.get("note"), 200)}
-    row["agreement"] = int(opinion.get("rank", AGREEMENT_NONE))
-    row["chips"] = [*row.get("chips", []), {"text": row["second_opinion"]["text"], "tone": row["second_opinion"]["tone"],
-                                            "title": f"{row['second_opinion']['basis']} {row['second_opinion']['note']}".strip()}]
 
 
 def lane_row(entry: dict) -> dict:
@@ -382,7 +366,6 @@ def lifecycle_row(entry: dict) -> dict:
     if (levels := ended_case_levels(entry.get("levels"))):   # T-4231: an ended idea keeps its entry, final stop and targets
         row["case"] = {"why": [row["why"]] if row["why"] else [], "levels": levels, "chart": None}
     news_row(row, entry.get("news_context"))
-    opinion_row(row, entry.get("second_opinion"))
     return row
 
 
@@ -996,10 +979,10 @@ def rank(rows: list[dict]) -> list[dict]:
     no time at all, e.g. an index level, last). The page keeps this served order under every filter, so the newest is
     first under every button. Ties keep the earlier rank: a setup on the paper priority list first (owner 12 Nov 2026),
     then a row whose idea type is not proven on paper (T-3381), then by group (index options first), then by evidence
-    grade (T-3358), then in Act now by the second opinion (T-3651: agree first, disagree last). Each row carries
+    grade (T-3358). Each row carries
     ``changed``, the time it sorts by in words ("since 10:32"), so the order is readable on the card."""
     ties = sorted(rows, key=lambda r: ("priority" not in r, "fold" in r, GROUPS.index(r["group"]),
-                                       r.get("edge_rank", my_strategies.edge_rank(None)), _tilt(r)))
+                                       r.get("edge_rank", my_strategies.edge_rank(None))))
     for r in ties:
         if (words := _changed_words(r)):
             r["changed"] = words
@@ -1014,12 +997,6 @@ def rank(rows: list[dict]) -> list[dict]:
     by_time = sorted(ties, key=newest, reverse=True)   # stable: equal times keep the rank above
     parts = (needs_you.TAKE, needs_you.RUNNING, None)   # inside Act now: Take now, then Sent, still running
     return sorted(by_time, key=lambda r: (BANDS.index(r["band"]), parts.index(r.get("part"))))
-
-
-def _tilt(row: dict) -> int:
-    """T-3651: the Act now sort tilt by the second opinion: agree, then measuring (or none), then disagree, among rows
-    otherwise equal. Act now only; every row stays."""
-    return int(row.get("agreement", AGREEMENT_NONE)) if row.get("band") == ACT else AGREEMENT_NONE
 
 
 def standing_rows(rows: list[dict], standing: dict | None) -> list[dict]:

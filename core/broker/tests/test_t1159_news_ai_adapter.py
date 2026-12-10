@@ -164,14 +164,14 @@ def test_detail_route_reads_the_aiad_story(monkeypatch, stored):
 # ---- ai off -> STALE stored headlines ----
 
 @pytest.mark.parametrize("answer, reason", [
-    (httpx.ConnectError("connection refused"), "AI is off: start it on System"),   # T-1812
-    (httpx.ReadTimeout("slow"), "AI service did not answer (ReadTimeout)"),
-    (FakeResponse(403, {"detail": "capability news/read is not granted"}), "AI service refused the news read (HTTP 403)"),
+    (httpx.ConnectError("connection refused"), "News service did not answer"),
+    (httpx.ReadTimeout("slow"), "News service did not answer (ReadTimeout)"),
+    (FakeResponse(403, {"detail": "capability news/read is not granted"}), "News service refused the news read (HTTP 403)"),
     (FakeResponse(200, {"schema_version": "aiad.news.v1", "status": "UNAVAILABLE", "reason": "no news has been ingested by the AI service yet",
                         "items": []}), "no news has been ingested by the AI service yet"),
-    (FakeResponse(200, {"schema_version": "aiad.news.v2", "status": "OK"}), "AI service answered an unknown news schema ('aiad.news.v2')"),
+    (FakeResponse(200, {"schema_version": "aiad.news.v2", "status": "OK"}), "News service answered an unknown news schema ('aiad.news.v2')"),
     (FakeResponse(200, {"schema_version": "aiad.news.v1", "status": "OK", "items": [{"title": "no key"}]}),
-     "AI service answered a malformed news page (KeyError)"),
+     "News service answered a malformed news page (KeyError)"),
 ])
 def test_aiad_off_serves_the_stored_headlines_labelled_stale(monkeypatch, stored, answer, reason):
     aiad_answers(monkeypatch, answer)

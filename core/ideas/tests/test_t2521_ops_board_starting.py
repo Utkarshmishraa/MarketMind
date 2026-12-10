@@ -45,7 +45,7 @@ def board(store, *, signal_at=DEPLOY, grace=lambda: GRACE, status=STATUS):
     async def status_get():
         return status
     return ops_board.OpsBoard(
-        status_get=status_get, summary=summary_with({}), store=store, aiad_cfg=lambda: ("http://ai:8766", "tok"),
+        status_get=status_get, summary=summary_with({}), store=store,
         http_get=ai_down, ttl=10.0, monotonic=lambda: 0.0, now=lambda: NOW, jobs=lambda now: {"health": "OK"},
         rest=lambda now: {"collector": False}, quote_stale=lambda: 120,
         restart=lambda now: {"at": signal_at, "why": "a deploy"} if signal_at else None, startup_grace=grace)

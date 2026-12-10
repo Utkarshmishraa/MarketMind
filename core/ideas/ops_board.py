@@ -27,7 +27,6 @@ from typing import Any, Awaitable, Callable
 import httpx
 from fastapi import APIRouter, Request   # module level: with postponed annotations FastAPI resolves 'Request' from these globals
 
-import ai_state
 from shared import collector_state   # T-3475: the one reader of the rest cycle's record
 from shared.observability.redact import redact_text
 
@@ -42,27 +41,12 @@ _log = logging.getLogger("ideas.ops_board")
 SCHEMA = "mm.operations_board.v1"
 OK, WARN, FAULT, UNAVAILABLE = "OK", "WARN", "FAULT", "UNAVAILABLE"
 _RANK = {OK: 0, UNAVAILABLE: 1, WARN: 2, FAULT: 3}
-AI_OFF_MESSAGE = "AI is off (on demand; trading never waits on it)"
-# T-1276: the card says what was actually seen, not "off" for every failure.
-AI_SLOW_MESSAGE = "AI is running but its status read was too slow (trading never waits on it)"
-AI_DOWN_ALWAYS_MESSAGE = "AI should be on (this host runs it always) but did not answer (trading never waits on it)"
-AI_NOT_CONFIGURED_MESSAGE = "AI is not configured for this service (no AI client token)"
-AI_ERROR_MESSAGE = "AI answered with an error (trading never waits on it)"
-
-
-# Named thresholds (env-overridable; defaults are the owner's 22 Oct spec).
 CACHE_SECONDS = env_float("OPS_BOARD_CACHE_SECONDS", 10.0)
 HISTORY_CACHE_SECONDS = env_float("OPS_BOARD_HISTORY_CACHE_SECONDS", 300.0)   # baseline/sparkline/restarts move slowly
 DEGRADING_RATIO = env_float("OPS_BOARD_DEGRADING_RATIO", 1.5)
 MIN_SAMPLES = int(env_float("OPS_BOARD_MIN_SAMPLES", 30))
 ERROR_RATE_FLOOR = env_float("OPS_BOARD_ERROR_RATE_FLOOR", 0.01)   # a zero-error baseline compares against 1 %
 DECISION_FRESHNESS_BUDGET_SECONDS = env_float("OPS_BOARD_DECISION_FRESHNESS_SECONDS", 300.0)
-# T-1276: ai's /v1/operations/summary is not a cheap ping: it samples CPU (0.2 s), runs nvidia-smi, asks Ollama for
-# its inventory (3 calls to the Windows host) and reads the request and knowledge stores. 1.5 s cut that off on a
-# healthy AI (live 22 Oct: "ai unreachable: ReadTimeout" while the ai container was healthy). The read is cached
-# and refreshed in the background (_Timed), so a longer limit never slows the board after its first read.
-AI_TIMEOUT_SECONDS = env_float("OPS_BOARD_AI_TIMEOUT_SECONDS", 8.0)
-AI_CACHE_SECONDS = env_float("OPS_BOARD_AI_CACHE_SECONDS", 30.0)
 
 # card id (the compose service name, T-2508) -> (label, telemetry service, probe name in the 60 s Operations report;
 # telemetry / probe names are stored log values and keep their old spelling)
@@ -97,7 +81,7 @@ def overall_causes(status: dict[str, Any], cards: list[dict[str, Any]]) -> list[
         out.append({"id": name, "label": SOURCE_LABELS.get(name, name.replace("_", " ").capitalize()),
                     "status": state, "reason": str(reason)[:200] if reason else None})   # the source's own words
     out += [{"id": c["id"], "label": c["label"], "status": FAULT, "reason": None}
-            for c in cards if c["id"] != "ai" and c["health"] == FAULT]
+            for c in cards if c["health"] == FAULT]
     return sorted(out, key=lambda c: rank[c["status"]])
 
 
@@ -413,26 +397,6 @@ def start_windows(conn: sqlite3.Connection, since: datetime, now: datetime, grac
     return [(begin, end) for begin, end in out if begin <= now and end >= since]
 
 
-def ai_card(ai: dict[str, Any]) -> dict[str, Any]:
-    if ai.get("state") != OK:
-        return {"id": "ai", "label": "AI", "service": "AI service", "health": UNAVAILABLE, "degrading": False,
-                "degrading_reasons": [], "message": ai.get("message") or AI_OFF_MESSAGE, "sparkline": []}
-    body = ai.get("summary") or {}
-    latency, errors = body.get("latency") or {}, body.get("errors") or {}
-    runtime = body.get("runtime") or {}
-    seconds = lambda v: round(v * 1000, 1) if isinstance(v, (int, float)) else None   # noqa: E731
-    # T-2474: an ai that answers while its model runtime (Ollama) does not is not ready (NO_RUNTIME)
-    health = {"READY": OK, "BLOCKED": WARN, "NO_MODEL": WARN, "NO_RUNTIME": WARN}.get(runtime.get("state"), UNAVAILABLE)
-    return {"id": "ai", "label": "AI", "service": "AI service", "health": health, "degrading": False,
-            "degrading_reasons": [], "baseline_comparable": False,
-            "baseline": {"note": "The AI service keeps no hourly history; no same-hour baseline"},
-            "p50_ms": seconds(latency.get("p50_seconds")), "p95_ms": seconds(latency.get("p95_seconds")),
-            "error_rate": errors.get("error_rate"), "requests_24h": errors.get("requests"),
-            "throughput_per_min": round((errors.get("requests") or 0) / (24 * 60), 3),
-            "loaded_models": runtime.get("loaded") or [], "queue": body.get("queue"),
-            "gpus": runtime.get("gpus") or [], "sparkline": [], "window": "last 24 hours"}
-
-
 # ── network reads (short timeout, own cache) ──────────────────────────────────────────────────────────────────
 
 async def _http_get(url: str, headers: dict[str, str], timeout: float) -> tuple[int, Any]:
@@ -484,18 +448,8 @@ class _Timed:
             return value
 
 
-def _unavailable(reason: str, message: str | None = None) -> dict[str, Any]:
-    return {"state": UNAVAILABLE, "message": message or AI_OFF_MESSAGE, "reason": redact_text(reason, 200),
-            "ai_mode": ai_state.ai_mode()}
-
-
-def _down_message() -> str:
-    return AI_DOWN_ALWAYS_MESSAGE if ai_state.ai_mode() == "always" else AI_OFF_MESSAGE
-
-
 class OpsBoard:
     def __init__(self, *, status_get: Callable[[], Awaitable[dict]], summary: Callable[[], dict], store: Any,
-                 aiad_cfg: Callable[[], tuple[str, str]],
                  http_get: Callable[[str, dict, float], Awaitable[tuple[int, Any]]] = _http_get,
                  ttl: float | None = None, monotonic: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
@@ -522,7 +476,7 @@ class OpsBoard:
         # the broker's session checks (the recorder), the contract facts and config_context's facts (ban slots,
         # misToday); None = not wired, said as such
         self.machine, self.cash, self.recorder, self.contracts, self.facts = machine, cash, recorder, contracts, facts
-        self.aiad_cfg, self.http_get = aiad_cfg, http_get
+        self.http_get = http_get
         self.ttl = ttl if ttl is not None else CACHE_SECONDS
         self._monotonic, self._now = monotonic, now
         self._history: tuple[float, dict] | None = None
@@ -534,7 +488,6 @@ class OpsBoard:
         # waits; after it an expired board is served at once (refreshing: true, cache_age_seconds says how old) while
         # ONE background compute replaces it.
         self.board = _Timed(self._compute, self.ttl, monotonic)
-        self.ai = _Timed(self._read_ai, AI_CACHE_SECONDS, monotonic)
 
     async def get(self) -> dict[str, Any]:
         await self.board.get()
@@ -544,28 +497,6 @@ class OpsBoard:
         mark, board = cached
         return {**board, "cache_ttl_seconds": self.ttl, "refreshing": refreshing,
                 "cache_age_seconds": round(max(0.0, self._monotonic() - mark), 1)}
-
-    async def _read_ai(self) -> dict[str, Any]:
-        base, token = self.aiad_cfg()
-        if not token:
-            return _unavailable("AI client token is not configured", AI_NOT_CONFIGURED_MESSAGE)
-        slow = f"AI service did not answer within {AI_TIMEOUT_SECONDS:g} s"
-        try:
-            code, body = await asyncio.wait_for(
-                self.http_get(f"{base}/v1/operations/summary", {"Authorization": f"Bearer {token}"},
-                              AI_TIMEOUT_SECONDS), AI_TIMEOUT_SECONDS + 0.5)
-        except (TimeoutError, asyncio.TimeoutError):
-            return _unavailable(slow, AI_SLOW_MESSAGE)
-        except httpx.ConnectTimeout as exc:   # no connection made: the same as refused
-            return _unavailable(f"AI service unreachable: {type(exc).__name__}", _down_message())
-        except httpx.TimeoutException as exc:  # T-1276: connected, answer too slow (live: ReadTimeout) = running
-            return _unavailable(f"{slow} ({type(exc).__name__})", AI_SLOW_MESSAGE)
-        except Exception as exc:  # noqa: BLE001 - AI off/unreachable is a state, never an error
-            return _unavailable(f"AI service unreachable: {type(exc).__name__}", _down_message())
-        if code != 200 or not isinstance(body, dict):
-            return _unavailable(f"AI service HTTP {code}", AI_ERROR_MESSAGE)
-        return {"state": OK, "summary": body, "fetched_at": _iso(self._now())}
-
 
     def _read_history(self, now: datetime) -> dict[str, Any]:
         cached = self._history
@@ -678,9 +609,9 @@ class OpsBoard:
         now = self._now()
         # T-2142: the "where AI helped" read of the server's in-memory usage (empty after every server restart) is gone;
         # the AI page reads ai's own 7-day request record (ai.requests.by_task) instead.
-        status, summary, probe, hist, ai, jobs = await asyncio.gather(
+        status, summary, probe, hist, jobs = await asyncio.gather(
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
-            asyncio.to_thread(self._read_history, now), self.ai.get(), asyncio.to_thread(self.jobs, now))
+            asyncio.to_thread(self._read_history, now), asyncio.to_thread(self.jobs, now))
         slow = await asyncio.to_thread(self._read_slow)
         rest = await asyncio.to_thread(self._read_rest, now)
         starting, grace, grace_error = await asyncio.to_thread(self._read_start, now)
@@ -689,20 +620,15 @@ class OpsBoard:
         cards = [build_card(card, label, service, probe_name, status=status, summary=summary, probe=probe, hist=hist,
                             jobs=jobs, starting=starting) for card, label, service, probe_name in CARDS]
         apply_rest(cards, rest)
-        cards.insert(6, ai_card(ai))      # ideas, collector, market-data, broker, trades, jobs, ai, web
         sources = status.get("sources") or {}
         watchdog, incidents = sources.get("watchdog") or {}, sources.get("incidents") or {}
         overall = status.get("overall") or UNAVAILABLE
-        if any(c["health"] == FAULT for c in cards if c["id"] != "ai"):
+        if any(c["health"] == FAULT for c in cards):
             overall = FAULT
         causes = overall_causes(status, cards) + slow_causes(slow)
         if slow and slow.get("incidents") and overall == OK:
             overall = WARN
         facts = await asyncio.to_thread(self._header_facts, status, cards, rest, collection, ban, recorder, now)
-        ai_section = {k: v for k, v in ai.items() if k != "summary"}
-        if ai.get("state") == OK:
-            ai_section.update({k: ai["summary"].get(k) for k in ("runtime", "queue", "requests", "latency", "errors",
-                                                                 "usefulness", "knowledge", "retrieval", "pullback", "jobs")})
         return {
             "schema": SCHEMA, "computed_at": _iso(now), "read_only": True,
             "header": {
@@ -721,16 +647,13 @@ class OpsBoard:
             },
             "cards": cards,
             "slow": slow,
-            "ai": ai_section,
             "thresholds": {"degrading_ratio": DEGRADING_RATIO, "baseline_days": BASELINE_DAYS,
                            "min_samples": MIN_SAMPLES, "error_rate_floor": ERROR_RATE_FLOOR,
                            "decision_freshness_budget_seconds": DECISION_FRESHNESS_BUDGET_SECONDS,
-                           "history_cache_seconds": HISTORY_CACHE_SECONDS, "ai_timeout_seconds": AI_TIMEOUT_SECONDS,
-                           "startup_grace_seconds": grace,
+                           "history_cache_seconds": HISTORY_CACHE_SECONDS, "startup_grace_seconds": grace,
                            **({"startup_grace_error": grace_error} if grace_error else {})},
             "sources": {"status": "/api/ideas/system/status", "summary": "/api/ideas/operations/summary",
-                        "history": "operational_events + operational_minutes + operational_reports",
-                        "ai": "AI service /v1/operations/summary"},
+                        "history": "operational_events + operational_minutes + operational_reports"},
         }
 
 
@@ -773,9 +696,9 @@ def _config_facts() -> dict:
 
 def wire(*, status_model: Any, operations: Any, collection: Callable[[], Awaitable[dict]] | None = None,
          ban: Callable[[], dict] | None = None) -> OpsBoard:
-    from ideas import ai_text, capital_snapshot
+    from ideas import capital_snapshot
     return OpsBoard(status_get=status_model.get, summary=operations.summary, store=operations.store,
-                    aiad_cfg=ai_text._cfg, slow=getattr(operations, "slow", None), collection=collection, ban=ban,
+                    slow=getattr(operations, "slow", None), collection=collection, ban=ban,
                     machine=_machine, cash=capital_snapshot.first_read, recorder=session_checks_reader(),
                     contracts=_contract_facts, facts=_config_facts)
 

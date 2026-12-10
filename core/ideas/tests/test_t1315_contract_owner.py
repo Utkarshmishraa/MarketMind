@@ -10,7 +10,6 @@ from datetime import timedelta
 
 import pytest
 
-from ideas import ai_validation
 from ideas.alerts import config as service_config
 from ideas.alerts import service
 from ideas.alerts.model import Fact
@@ -21,7 +20,6 @@ from ideas.tests.test_t911_alert_service import CFG, T0
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     s.initialize()
     return s

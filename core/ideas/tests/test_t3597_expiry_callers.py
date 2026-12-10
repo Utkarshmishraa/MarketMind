@@ -134,15 +134,6 @@ def test_market_events_expiry_time(sched):
     assert {e["symbol"]: e["time"] for e in events} == {"NIFTY": "15:30", "RELIANCE": "15:45"}
 
 
-def test_ask_contract_greeks_need_the_underlying(sched):
-    from ideas import ask_contract
-    cfg = of.load_config()
-    args = dict(spot=1500.0, strike=1500.0, side="CE", last=40.0, expiry=EXPIRY, now=NOW, cfg=cfg)
-    stock, index = ask_contract.greeks(**args, underlying="RELIANCE"), ask_contract.greeks(**args, underlying="NIFTY")
-    assert stock["years"] - index["years"] == pytest.approx(FIFTEEN_MIN_YEARS)
-    assert ask_contract.greeks(**args, underlying=None) == {}
-
-
 def test_trades_at_open_leg_without_underlying_says_why(sched):
     from trades.at_open import leg_change
     view = {"kind": "OPTION", "status": "OPEN", "quantity": 500, "side": "BUY", "underlying_ltp": 1500.0,
