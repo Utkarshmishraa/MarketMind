@@ -501,7 +501,7 @@ export function InsightScreenView(props) {
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
       {/* T-4052: one label for every index, so the cards keep one order and one place whichever index is shown */}
-      <PageSpotContext.Provider value={{ spot: ctx.frozen?.frozen || !isNum(ctx.data.oi?.data?.spot_price) ? null : ctx.data.oi.data.spot_price, at: ctx.data.oi?.data?.timestamp || null }}>
+      <PageSpotContext.Provider value={{ symbol, spot: ctx.frozen?.frozen || !isNum(ctx.data.oi?.data?.spot_price) ? null : ctx.data.oi.data.spot_price, at: ctx.data.oi?.data?.timestamp || null }}>
       {/* owner 9 Dec 2026 (a user does not know what to look at): the key figures, then the one verdict, then the chain;
           every other reading is one press away. A page with no verdict (not recorded, no live data) shows its card open. */}
       <PageLayout label="Option chain" kpis={kpis} top={<><ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />{verdict ? <VerdictBand card={verdict} /> : null}</>}

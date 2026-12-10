@@ -1,10 +1,10 @@
 'use client';
 import { DataTable } from '@/components/ui';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { indexName } from '@/lib/indices';
 import { actionLabel } from './AtmSignalsTable';
-import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, OiChangeState, Panel, PageSpotContext, pageSpotOf } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, oiChangePct, price, strike as fmtStrike } from './lib/format';
 import { fixed, signedNumber } from '@/lib/ui-core/money.js';
@@ -136,6 +136,7 @@ export function GroupedChainTable({ c, rows, group, sigs, inCorr }) {
 }
 
 export function ChainView({ symbols, active, setActive, chain, atm, session, now, compact = false }) {
+  const pageSpot = useContext(PageSpotContext);   // T-4191: the page's one spot
   // T-3681: in the Option tables section (compact) the chain opens on ATM ± 2 strikes and one column group
   const [range, setRange] = useState(compact ? DEFAULT_STRIKE_WINDOW : 10);
   const [group, setGroup] = useState(COLUMN_GROUPS[0].id);
@@ -163,7 +164,7 @@ export function ChainView({ symbols, active, setActive, chain, atm, session, now
       <BtnGroup label="Chain view" value={view} onChange={setView} options={[['TABLE', 'Table'], ['COMPACT', 'Centred (compact)']]} />
     </span>}>
       <div className={s.headerGroup}>
-        <span>SPOT: <strong>{price(spot, 1)}</strong></span>
+        <span>SPOT: <strong>{price(pageSpotOf(pageSpot, active, spot), 1)}</strong></span>
         <span>ATM: <strong>{fmtStrike(atmStrike)}</strong></span>
         <span title={OI_ANALYTICS_PCR_WINDOW}>PCR ({OI_ANALYTICS_PCR_WINDOW}): <strong>{fixed(c.pcr, 2)}</strong></span>
         <span title={OI_ANALYTICS_PCR5_WINDOW}>PCR ({OI_ANALYTICS_PCR5_WINDOW}): <strong>{fixed(c.pcr_atm_5, 2)}</strong></span>

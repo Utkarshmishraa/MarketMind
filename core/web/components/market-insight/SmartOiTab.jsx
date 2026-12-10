@@ -1,9 +1,9 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import MultiLine from './MultiLine';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { DataStateBar, Panel, BtnGroup } from './ui';
+import { DataStateBar, Panel, BtnGroup, PageSpotContext, pageSpotOf } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, price } from './lib/format';
 import { fixed } from '@/lib/ui-core/money.js';
@@ -56,6 +56,7 @@ export function MainPane({ candles, hover, onHover }) {
 }
 
 export function SmartOiView(p) {
+  const pageSpot = useContext(PageSpotContext);   // T-4191: the page's one spot
   const { symbol, setSymbol, interval, setInterval, mode, setMode, dates, date, setDate, range, setRange, data, error, loading, reload, session, now } = p;
   const [hover, setHover] = useState(null);
   const [show, setShow] = useState({ put: true, call: true, diff: true, oiPcr: true, volPcr: true });
@@ -70,7 +71,7 @@ export function SmartOiView(p) {
   const T = (k, text, value) => <button type="button" className={s.btn} aria-pressed={show[k]} onClick={() => toggle(k)}>{text} <span className="ui-chip">{value}</span></button>;
   return (
     <div className={s.column}>
-      <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><span className="ui-chip">{indexName(symbol)} spot {price(d.current_spot, 1)}</span>
+      <Panel title="Smart OI trends" actions={<span className={s.headerGroup}><span className="ui-chip">{indexName(symbol)} spot {price(pageSpotOf(pageSpot, symbol, d.current_spot), 1)}</span>
         <button type="button" className={s.btn} onClick={reload}><Icon name="refresh" size={13} /> Refresh</button></span>}>
         <div className={s.headerGroup}>
           <select className={s.select} aria-label="Smart OI index" value={symbol} onChange={e => setSymbol(e.target.value)}>{SYMBOLS.map(x => <option key={x} value={x}>{indexName(x)}</option>)}</select>

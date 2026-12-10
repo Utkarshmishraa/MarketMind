@@ -3,8 +3,8 @@ import { useContext, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { indexName } from '@/lib/indices';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, DataStateBar, PageSpotContext, Panel } from './ui';
-import { isMarkWord, markLabel, readMark } from './lib/read-marks';
+import { BtnGroup, DataStateBar, PageSpotContext, pageSpotOf, Panel } from './ui';
+import { isMarkWord, markLabel, NO_TRADES, readMark } from './lib/read-marks';
 import EmptyState from '@/components/ui/EmptyState';
 import FactTiles from '@/components/ui/FactTiles';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
@@ -12,6 +12,7 @@ import { fixed } from '@/lib/ui-core/money.js';
 import { buildupLabel, chipTone, modelIvNote, SCORE_NOTE, SYMBOLS } from './lib/labels';
 import { plainCode } from '@/lib/plain-words';
 import { expiryDay } from './model';
+import { NOT_TRADED } from './options-model';
 import { DataTable } from '@/components/ui';
 
 // Original option_confluence.js (OPTION CONFLUENCE ANALYSIS ATM ± 2): index, corridor (± 2 / 3 / 5), signal filter
@@ -78,11 +79,13 @@ export function ConfluenceSummary({ data, nearest = null }) {
   const near = `${data?.range ?? DASH} strikes each side`;
   const expiry = data?.expiry ? expiryDay(data.expiry) : '';
   const lean = confluenceLean(data, nearest);
+  // T-4019: a chain nobody traded near the price states no crowded strike here either (the tiles' rule)
+  const untraded = readMark(data)?.word === NO_TRADES || data?.near_price?.state === NO_TRADES;
   // T-4002 (live 17 Nov 2026: 'Price against max pain: AboveBetween the largest put and call strikes: 72%'): each
   // reading under a tile is its own line (a block), never inline spans that run into each other
   const lines = (...xs) => <>{xs.filter(Boolean).map(([key, title, body]) => <div key={key} className={s.statSub} data-tile-line={key} title={title || undefined}>{body}</div>)}</>;
   const tiles = [
-    { key: 'price', label: `${data?.symbol ? indexName(data.symbol) : ''} price`, value: `₹${price(typeof pageSpot?.spot === 'number' ? pageSpot.spot : data?.spot_price, 1)}`,
+    { key: 'price', label: `${data?.symbol ? indexName(data.symbol) : ''} price`, value: `₹${price(pageSpotOf(pageSpot, data?.symbol, data?.spot_price), 1)}`,
       foot: `Strike at the price ${fmtStrike(data?.atm_strike)} · step ${data?.strike_step ?? DASH} pts${expiry ? ` · expiry ${expiry}` : ''}` },
     { key: 'lean', label: 'Lean near the price',
       value: <><span className="ui-chip" data-tone={chipTone(lean.tone)} data-lean-word="">{enumLabel(lean.word)}</span>{lean.score !== null ? ` ${fixed(lean.score, 1)}` : ''}</>, unit: lean.score !== null ? '/100' : undefined,
@@ -90,7 +93,8 @@ export function ConfluenceSummary({ data, nearest = null }) {
         ['diff', '', <>Change in open puts minus calls: <strong>{sm.corridor_oi_chg_diff_formatted || DASH}</strong></>]) },
     // T-4191 (live 19 Nov: NIFTY FPI 150 'Most open positions 1570 / 1570', Puts 1570, Calls 1570): one strike holding the
     // most puts and the most calls is said once, as one fact
-    { key: 'most', label: 'Most open positions', value: sameWall(sm) ? fmtStrike(sm.strong_support) : `${fmtStrike(sm.strong_support)} / ${fmtStrike(sm.strong_resistance)}`,
+    untraded ? { key: 'most', label: 'Most open positions', value: 'Not traded', foot: NOT_TRADED }
+    : { key: 'most', label: 'Most open positions', value: sameWall(sm) ? fmtStrike(sm.strong_support) : `${fmtStrike(sm.strong_support)} / ${fmtStrike(sm.strong_resistance)}`,
       foot: sameWall(sm) ? lines(['same', '', <>Puts and calls are both most open at this one strike</>])
         : lines(['puts', '', <>Puts: <strong>{fmtStrike(sm.strong_support)}</strong></>], ['calls', '', <>Calls: <strong>{fmtStrike(sm.strong_resistance)}</strong></>]) },
     { key: 'flow', label: 'Call and put flow', value: sm.ce_positioning || sm.pe_positioning ? 'Calls · Puts' : null,

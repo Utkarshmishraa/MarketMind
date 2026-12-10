@@ -181,3 +181,12 @@ def test_a_chain_untraded_near_the_price_marks_the_positions_read(clock, field):
     assert all(by_strike[k] is None for k in read["near_price"]["idle_strikes"])
     assert by_strike[22700.0] is not None                                       # a traded strike keeps its tag
     assert read["straddle"]["status"] is None
+
+
+def test_after_kites_day_counters_reset_a_closed_chain_is_judged_on_open_positions():
+    """T-4019: before the open every day volume is 0; that is not "no trades" for a chain with open positions."""
+    reset = [(k, 500, 0, 600, 0) for k in (90, 95, 100, 105, 110)]
+    assert near_price_trades(reset, 100, 5, closed=True)["state"] == TRADED
+    assert near_price_trades(reset, 100, 5)["state"] == NO_TRADES   # in session no volume is no trade
+    empty = [(k, 0, 0, 600, 0) for k in (90, 95, 100, 105, 110)]
+    assert near_price_trades(empty, 100, 5, closed=True)["state"] == NO_TRADES

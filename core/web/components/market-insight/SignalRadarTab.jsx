@@ -1,7 +1,8 @@
 'use client';
+import { useContext } from 'react';
 import s from './MarketInsight.module.css';
 import AtmSignalsTable from './AtmSignalsTable';
-import { DataStateBar, Dial, Panel } from './ui';
+import { DataStateBar, Dial, Panel, PageSpotContext, pageSpotOf } from './ui';
 import { DASH, isNum, price } from './lib/format';
 import { AGREEMENT_LABEL, AGREEMENT_NOTE, chipTone, DECISION_SUPPORT, RULE_MATCH, UNCALIBRATED } from './lib/labels';
 import { plainText } from '@/lib/plain-words';
@@ -22,6 +23,7 @@ const FACTORS = [['positioning_score', 'Positioning', 'positioning'], ['price_ac
 export const STRATEGIES_REMOVED = 'No strategy suggestion, target, stop or probability is shown here.';
 
 export function SignalBlock({ symbol, sig, spot, error, loading, session, now }) {
+  const pageSpot = useContext(PageSpotContext);   // T-4191: the page's one spot
   const d = sig || {};
   const dir = d.direction;
   const tone = dir === 'BULLISH' ? 'bull' : dir === 'BEARISH' ? 'bear' : undefined;
@@ -32,7 +34,7 @@ export function SignalBlock({ symbol, sig, spot, error, loading, session, now })
     <div className={s.column}>
       <div className={s.colHead}>
         <span className={s.colTitle}><Icon name="bolt" size={13} /> {indexName(symbol)} rule readings</span>
-        <span className={`${s.mono} ${s.small}`}>SPOT: {price(spot, 1)}</span>
+        <span className={`${s.mono} ${s.small}`}>SPOT: {price(pageSpotOf(pageSpot, symbol, spot), 1)}</span>
       </div>
       <DataStateBar data={sig} error={error} loading={loading} session={session} now={now} />
       <Panel title={d.regime_title ? plainText(d.regime_title) : 'Readings not reported'}

@@ -661,7 +661,8 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
         "reason": note if source == "KITE_STALE" else "market closed" if source == "KITE_CLOSED" else None}
     near_price = near_price_trades([(k, (v.get("CE") or {}).get("oi"), (v.get("CE") or {}).get("volume"),
                                      (v.get("PE") or {}).get("oi"), (v.get("PE") or {}).get("volume"))
-                                    for k, v in last.rows.items()], atm, step)
+                                    for k, v in last.rows.items()], atm, step,
+                                   closed=not market_session(now)["is_market_open"])
     meta.update({"source": source, "note": note, "data_age_seconds": round((now - last.at).total_seconds()),
                  "freshness": freshness, "near_price": near_price,
                  "no_direction": no_direction(source, near_price, (note or "").removeprefix("Not live: ") or None)})
