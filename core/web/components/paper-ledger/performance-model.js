@@ -102,7 +102,7 @@ export const checkName = code => CHECK_NAMES[code] || plainLabel(String(code || 
 const noPass = r => r.passed?.n === 0 && r.failed?.n > 0;
 export const NO_PASS_WORDS = 'No closed idea passed this check, so it cannot tell good ideas from bad ones yet.';
 /** The backtest check is a label, never a block (decision D-013), so its row says what that means for alerts. */
-export const NO_BACKTEST_PASS_WORDS = 'No closed idea came from a type the nightly backtest passed. It is a warning label only: alerts are still sent.';
+export const NO_BACKTEST_PASS_WORDS = 'No closed idea passed the nightly backtest. A warning label only: alerts are still sent.';
 
 /** What each confirmation adds over the base trigger (all idea types together), from the server's comparison. */
 export function confirmationRows(view) {
