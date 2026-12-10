@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
-| broker | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| ai | `8d56dbf9` | 10 Dec 10:12 IST | deploy-in-session/gate of 8d56dbf9, check passed |
+| broker | `8d56dbf9` | 10 Dec 10:12 IST | deploy-in-session/gate of 8d56dbf9, check passed |
 | collector | `6aef011e` | 10 Dec 05:44 IST | deploy collector 6aef011e, check passed |
 | ideas | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | jobs | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | market-data | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | trades | `bb3b1649` | 10 Dec 08:51 IST | deploy-in-session/gate of bb3b1649, check passed |
-| web | `bb3b1649` | 10 Dec 08:51 IST | deploy-in-session/gate of bb3b1649, check passed |
+| web | `8d56dbf9` | 10 Dec 10:12 IST | deploy-in-session/gate of 8d56dbf9, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Dec 10:12 IST · `8d56dbf9` · deployed in session (web,broker,ai), check passed · T-3811, T-3814, T-3950, T-3963, T-4030, T-4056, T-4169, T-4171, T-4224, T-4227, T-4235, T-4293, T-4304, T-4307, T-4310, T-4311, T-4312, T-4315
 - 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · T-4271
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (broker would keep running the old code of core/config/settings_registry.yaml while web, trades run t · every service at d1df61ed; no ticket names this commit
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (market-data would keep running the old code of core/config/risk.yaml while web, broker, ideas, trade · every service at d1df61ed; no ticket names this commit
 - 10 Dec 05:44 IST · `6aef011e` · collector deployed, check passed · collector at 6aef011e; no ticket names this commit
-- 10 Dec 05:42 IST · `6aef011e` · deployed, check passed · T-2549, T-2602, T-3031, T-3632, T-3747, T-3765, T-3773, T-3788, T-3794, T-3800, T-3804, T-3807, T-3810, T-3827, T-3835, T-3841, T-3842, T-3856, T-3857, T-3858, T-3866, T-3870, T-3879, T-3881, T-3892, T-3897, T-3899, T-3913, T-3915, T-3946, T-3955, T-3961, T-3967, T-3973, T-3986, T-3993, T-3994, T-4004, T-4006, T-4011, T-4023, T-4026, T-4028, T-4032, T-4043, T-4048, T-4049, T-4052, T-4054, T-4055, T-4060, T-4067, T-4070, T-4072, T-4076, T-4080, T-4081, T-4085, T-4103, T-4124, T-4125, T-4126, T-4128, T-4129, T-4134, T-4141, T-4146, T-4147, T-4149, T-4150, T-4151, T-4152, T-4156, T-4157, T-4158, T-4160, T-4163, T-4164, T-4165, T-4166, T-4167, T-4168, T-4172, T-4173, T-4175, T-4179, T-4182, T-4183, T-4184, T-4186, T-4187, T-4189, T-4190, T-4192, T-4193, T-4200, T-4201, T-4204, T-4211, T-4213, T-4214, T-4215, T-4216, T-4217, T-4218, T-4219, T-4221, T-4225, T-4228, T-4229, T-4232, T-4233, T-4236, T-4237, T-4244, T-4245, T-4246, T-4255, T-4257, T-4258, T-4259, T-4260, T-4261, T-4262, T-4264, T-4265, T-4266, T-4267, T-4268, T-4269, T-4272, T-4273, T-4274, T-4278, T-4279, T-4280, T-4281, T-4283, T-4284, T-4285, T-4286, T-4287, T-4289, T-4290, T-4292, T-4294, T-4295, T-4298, T-4300, T-4302, T-4305, T-4316, T-4317, T-4324, T-4331, T-4332, T-4353, T-4358, T-4360, T-4362
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (71):
@@ -88,9 +88,9 @@
 - T-3919 (in review): Same idea shows three different stops across Ideas and Trades
 - T-3920 (in progress): AI note says 'the entry level was reached, the idea has entered' while the card says not triggered
 - T-3923 (in review): Stock (cash) ideas show 'per lot' money and an option-style 'Money needed per lot' card
-- T-3950 (in progress): Phone: key-figure tiles are twice their content height and the floating '?' button covers rows
+- T-3950 (in review): Phone: key-figure tiles are twice their content height and the floating '?' button covers rows
 - T-3962 (in progress): Stores kept longer than their own limit with no warning (Live ticks 31 days vs 5 trading days, history cache…
-- T-3963 (in progress): Internal codes and routes on screen across System, Logs, Settings and Research
+- T-3963 (in review): Internal codes and routes on screen across System, Logs, Settings and Research
 - T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-3970 (todo): The page's own activity post fails often (503)
 - … and 15 more (Development page)
