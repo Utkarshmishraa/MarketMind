@@ -52,7 +52,7 @@ function listColumns(onPick, picked) {
   return [
     {key: 'name', header: 'Company', label: 'Company', sortValue: r => r.name,
       render: r => <button type="button" className={`ui-btn ${s.pick}`} aria-pressed={r.symbol === picked} onClick={() => onPick(r.symbol)}>
-        {r.symbol && r.symbol !== r.name ? `${r.name} (${r.symbol})` : r.name}</button>},
+        {r.symbol && r.symbol !== r.name ? `${r.symbol} · ${r.name}` : r.name}</button>},
     {key: 'documents', header: 'Documents', label: 'Documents stored', align: 'end', sortValue: r => r.documents},
     {key: 'facts', header: 'Figures', label: 'Figures stored', align: 'end', sortValue: r => r.facts},
     {key: 'orders', header: 'Orders', label: 'Order announcements', align: 'end', sortValue: r => r.orders},

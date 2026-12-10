@@ -33,7 +33,7 @@ function Notebook({model}) {
     <p>{model.headline}. {model.holdout}</p>
     <input className={own.search} type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search the notebook"
       aria-label="Search the research notebook" data-testid="notebook-search" />
-    <p className={own.dim} data-testid="notebook-count">{kept.length === model.rows.length ? `${kept.length} rules` : `${kept.length} of ${model.rows.length} rules`}</p>
+    <p className={own.dim} data-testid="notebook-count">{kept.length === model.rows.length ? `${kept.length} notebook rules` : `${kept.length} of ${model.rows.length} notebook rules`}</p>
     <DataTable columns={COLUMNS} face={FACE} rows={kept} rowKey={r => r.key} label="Research notebook" pageSize={15} />
     {model.gaps.map(g => <p key={g} className={own.dim} data-testid="notebook-gap">{g}</p>)}
   </div>;

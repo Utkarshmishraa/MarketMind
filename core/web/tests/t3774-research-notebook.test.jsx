@@ -21,7 +21,7 @@ describe('T-3774 research notebook', () => {
   it('a row says its window, costs, result and grade in words', () => {
     const m = notebookModel({notebook: NOTEBOOK});
     expect(m.state).toBe('ok');
-    expect(m.headline).toBe('3 rules: 1 proven, 1 no edge yet, 1 not graded');
+    expect(m.headline).toBe('3 notebook rules, tested or not: 1 proven, 1 no edge yet, 1 not graded');
     expect(m.holdout).toBe("The library's holdout (sessions kept out of every rule's development) was read 13 times so far.");
     const [a, b, c] = m.rows;
     expect(a.windowText).toBe('Jan 2018 to Apr 2024 · 1,556 sessions');
@@ -53,7 +53,7 @@ describe('T-3774 research notebook', () => {
     expect(card).toMatchObject({id: 'research-notebook', title: 'Research notebook', count: 3});
     const html = render(card.body);
     expect(html).toContain('data-testid="notebook-search"');
-    expect(html).toContain('3 rules');
+    expect(html).toContain('3 notebook rules');
     expect(html).toContain('not per rule');
     expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/T-\d{3,}|\b[a-z]+_[a-z_]+\b/);   // the words on screen, not the class names
   });

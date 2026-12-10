@@ -3,6 +3,7 @@
 // figure and sentence is the server's; this file formats them and filters by a search. RESEARCH, not certified.
 import {signedNumber} from '@/lib/ui-core/money.js';
 import {familyName} from '@/lib/plain-words';
+import {plainServed} from './works-model';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthYear = iso => {
@@ -15,10 +16,11 @@ const count = n => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleStri
  *  OSC_CCI_100 (... every try counted in Holm / BH)', 'baseline for BREAKOUT_FUT'); the row shows a plain line and keeps the
  *  full title on hover (`full`). */
 export function plainRuleTitle(title) {
-  return String(title || '')
+  // T-4313 (live 10 Dec: 'Retune (research-status My strategy owner-p1-index-calls-late)'): register names said in words
+  return plainServed(String(title || '')
     .replace(/FAST TUNED VARIANT of [A-Z0-9_]+ \(one of (\d+) fixed fast settings picked ([^;)]*?) before any result; selection bias: every try counted in Holm \/ BH\)/,
       'A fast variant: one of $1 fixed fast settings picked $2 before any result, every try counted')
-    .replace(/: baseline for ([A-Z0-9_]+)\s*$/, (_, id) => `: the baseline to compare ${familyName(id) || 'its idea type'} with`);
+    .replace(/: baseline for ([A-Z0-9_]+)\s*$/, (_, id) => `: the baseline to compare ${familyName(id) || 'its idea type'} with`));
 }
 
 const TONE = {Proven: 'ok', 'Small edge': 'watch', 'No edge yet': 'mute', 'Not graded': 'mute'};
@@ -40,7 +42,7 @@ export function notebookModel(read) {
     grade: r.grade_word, tone: TONE[r.grade_word] || 'mute', verdict: r.verdict, next: r.next_step || '', decay: r.decay || '',
     survivorship: Boolean(r.survivorship), search: String(r.search || '')}));
   return {state: 'ok', label: nb.label, rows, gaps: nb.gaps || [],
-    headline: `${count(nb.count)} rules: ${Object.entries(nb.counts || {}).filter(([, n]) => n).map(([w, n]) => `${count(n)} ${w.toLowerCase()}`).join(', ')}`,
+    headline: `${count(nb.count)} notebook rules, tested or not: ${Object.entries(nb.counts || {}).filter(([, n]) => n).map(([w, n]) => `${count(n)} ${w.toLowerCase()}`).join(', ')}`,
     holdout: h.reads === undefined ? '' : `The library's holdout (sessions kept out of every rule's development) was read ${count(h.reads)} time${h.reads === 1 ? '' : 's'} so far.`};
 }
 
