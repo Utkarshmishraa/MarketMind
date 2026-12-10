@@ -8,7 +8,7 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
+| ai | `c132823c` | 10 Dec 21:49 IST | deploy/gate of c132823c, check passed |
 | broker | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
 | collector | `03534bb2` | 10 Dec 19:55 IST | deploy collector 03534bb2, check passed |
 | ideas | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Dec 21:49 IST · `c132823c` · deployed (ai), check passed · ai at c132823c; no ticket names this commit
 - 10 Dec 21:07 IST · `c132823c` · deployed, check passed · T-4380
 - 10 Dec 21:01 IST · `251efd06` · deployed, check passed · every service at 251efd06; no ticket names this commit
 - 10 Dec 19:55 IST · `03534bb2` · collector deployed, check passed · collector at 03534bb2; no ticket names this commit
 - 10 Dec 19:54 IST · `03534bb2` · deployed, check passed · T-3963, T-4046, T-4170, T-4256, T-4375
-- 10 Dec 19:52 IST · `bb3b1649` · rolled back to bb3b1649 after 03534bb2 · trades at bb3b1649; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):

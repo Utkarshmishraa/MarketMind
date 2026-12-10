@@ -1029,9 +1029,10 @@ watchdog restarts the ideas service once on a session morning if it has run for 
 To change the size: edit both places, then off-market `wsl --shutdown` and restart Docker Desktop.
 
 Local AI (owner 10 Dec 2026, until the system proves itself without it): LOCAL_AI_START=0 and AI_ON_USE=0 (Ollama is
-never started, nothing uses the GPU), and this machine's ai-mode is on-demand, so the ai container is not part of the
-stack. No news headlines are collected while it is off. Ollama and its models were deleted on 10 Dec 2026 (tuned models and training data stay on E:\MarketMind-models).
-Back on: reinstall Ollama, pull qwen3:8b and nomic-embed-text, ai-mode always, the two ops.conf flags, deploy.
+never started, nothing uses the GPU). The ai container STAYS in the stack (ai-mode always): it is the news writer
+(exchange filings, regulators, publisher feeds, Drishti); stopping it stops the news. Ollama and its models were deleted
+on 10 Dec 2026 (tuned models and training data stay on E:\MarketMind-models). Drishti fetches nothing until its key file
+is configured (AIAD_DRISHTI_ENV_FILE); it never has been.
 
 ## Reporting baseline for hit rates (T-293)
 
