@@ -8,6 +8,7 @@ import {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react
 import {useSearchParams} from 'next/navigation';
 import {useQuery} from '@tanstack/react-query';
 import {useDataset} from '@/hooks/query-core';
+import {useMarketIndices} from '@/hooks/useMarketIndices';
 import {useAgeNow} from '@/components/ui/use-now';
 import {researchFiredQuery} from '@/components/backtesting/research-loop-read';
 import {useShellSession} from '@/lib/shell-session';
@@ -163,6 +164,8 @@ export default function ChartsPage({config: given = null}) {
     return () => window.clearTimeout(t);
   }, [d.staleAt, read.retryAt]);
 
+  const indexFeed = useMarketIndices(60_000, Boolean(d.indexSeries)).data ?? null;   // the header strip's own read, for the index's close
+
   const pairKey = pair ? `${pair.underlying.symbol}|${pair.contract.symbol}` : '';
   const pairAlign = pair && alignTimes?.key === `${read.key}|${pairKey}` ? alignTimes.times : null;
   const canvas = useChartCanvas({decided: selection !== null, timeSync, d, drawnLive, pairAlign, alignSig: timesSignature(pairAlign), indOn, show, groupsOn,
@@ -203,7 +206,7 @@ export default function ChartsPage({config: given = null}) {
 
   return (<>
     <Suspense fallback={null}><AddressReader onAddress={setAddressKey} /></Suspense>
-    <ChartsView d={d} view={view} sections={sections} selectedKey={selectionKey(selection)} range={range} timeframe={timeframe}
+    <ChartsView indexFeed={indexFeed} d={d} view={view} sections={sections} selectedKey={selectionKey(selection)} range={range} timeframe={timeframe}
       liveStatus={streamStatus} liveCandleTime={live.candle?.time} liveOhlc={liveOhlcText(drawnLive)} staleSeconds={config?.staleSeconds ?? null}
       sessionDividerDate={dates.length > 1 ? dates[0] : undefined} trendState={(d.trend?.lines || []).map(l => `${l.id}:${l.broken ? 'broken' : 'intact'}`).join(' ') || undefined}
       indOn={indOn} groupsOn={groupsOn} show={show} shownLines={shownLines} onToggle={b => setToggles(prev => flipToggle(prev, b.kind, b.id))} oiOn={oiOn} oiSymbol={oiSym} oi={oi}

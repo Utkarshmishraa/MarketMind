@@ -4,6 +4,7 @@
 // clock rule lives here (the F&O pre-open end comes from the served schedule). A missing input is "Not available" with
 // its reason, never 0. Was dashboard/model.js gapFor / breadthView and chart-kpis sessionOf + LiveChartView sessionFacts.
 import {istClock, istDateKey} from './ist-format.js';
+import {indexRoot} from './indices.js';
 import {dayLabel, eraFor, hmText, istNow} from './market-calendar.js';
 import {sessionTimes} from './session-phase';
 import {fixed, moveText, signedNumber} from './ui-core/money.js';
@@ -47,6 +48,23 @@ export function gapFor(row: Served | null | undefined, phase: Phase): Gap {
   const digits = isIndicative || (value !== 0 && Math.abs(value) < 0.1) ? 3 : 2;
   return {value, pts: n(reference) - n(row.previous_close), text: `${isIndicative ? 'Indicative pre-open ' : ''}${moveText(value, digits)} · as of ${istClock(row.timestamp, true)}`,
     basis: isIndicative ? 'indicative_preopen' : 'open'};
+}
+
+/**
+ * T-4169 / T-4224 (live 10 Dec: NIFTY "close of Wed 9 Dec" read 25,911.40 on 15m beside 25,963.35 on 1D, BANKEX 72,301.21
+ * beside the header's 72,355.39): ONE close and open of an index for one session day, from the index feed the header strip
+ * shows. `close`: the feed's last session close for that day, else that day's last value (use it only when the market is
+ * closed). `open`: that day's open. The last intraday candle is not the exchange's close. A fact not served is null.
+ */
+export function indexDayFacts(body: Served | null | undefined, symbol: unknown, day: string | null | undefined): {close: number | null; open: number | null} {
+  const root = indexRoot(symbol);
+  const rows: Served[] = [...(body?.indices || []), ...(body?.other_indices || [])];
+  const row = root ? rows.find((r) => indexRoot(r?.symbol) === root) : null;
+  if (!row || !day) return {close: null, open: null};
+  const today = istNow(row.timestamp)?.date === day;
+  const past = row.last_session?.date === day ? row.last_session.close : null;
+  const close = past ?? (today ? row.last : null);
+  return {close: isNum(close) && n(close) > 0 ? n(close) : null, open: today && isNum(row.open) && n(row.open) > 0 ? n(row.open) : null};
 }
 
 /** Last vs today's open (review must-fix 3): only once the session has opened and the open is today's. -> {pts, pct} | null */
