@@ -6612,6 +6612,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
   note: 'UNCALIBRATED (14 Nov 2026): first value from the owner brief (e.g. 85 %); the watchdog rest-log jobs_heavy_held rows calibrate it.'
+- id: ops.jobs_heavy_live_cpus
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_HEAVY_LIVE_CPUS
+  default: '0'
+  label: CPUs kept from night jobs for the live services
+  meaning: 'Owner 10 Dec 2026. CPUs of the WSL VM the heavy jobs profile does not ask for; 0 = jobs get every CPU (a limit, not a reservation: the live services still get their share).'
+  unit: CPUs
+  range: 0-8
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py heavy_target; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
 - id: ops.jobs_heavy_windows_ram_hold
   group: ops
   source:
