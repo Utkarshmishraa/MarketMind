@@ -87,8 +87,12 @@ function rowView(row, inSession, names = {}, session = null) {
     entry: `${price(row.entry)} at ${whenOf(row.entry_at, row.carried)}`};
   if (row.state === 'closed') {
     const res = resultText(row.result);
-    return {...base, ...cells(row.result), exitPrice: row.exit ? price(row.exit.price) : '—', stop: price(row.initial_stop ?? row.stop),
-      exit: row.exit ? `${price(row.exit.price)} at ${clockOf(row.exit.at)}` : 'Not available',
+    // T-3893: a fill away from the level it hit shows the price filled, the level, and the server's reason
+    const note = row.exit && row.result?.exit_note ? row.result.exit_note : null;
+    const filled = note ? row.result.exit_price : row.exit?.price;
+    return {...base, ...cells(row.result), exitPrice: row.exit ? price(filled) : '—', stop: price(row.initial_stop ?? row.stop),
+      exitNote: note ? `Level ${price(row.exit.price)}: ${note}` : null,
+      exit: row.exit ? `${price(filled)} at ${clockOf(row.exit.at)}` : 'Not available',
       reason: row.exit ? exitReason(row.exit.type) : 'Closed', result: res.text, tone: res.tone, costs: res.costs, status: 'Closed'};
   }
   const open = resultText(row.open);
