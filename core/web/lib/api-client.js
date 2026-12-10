@@ -457,7 +457,15 @@ export async function getKiteConnection() {
 
 // T-3313: every registered Kite account's login state (id, label, connected); never a key or token. T-3546: a read that
 // fails throws with its reason (the HTTP status or the network error), so a page can say "account status unavailable".
-export async function readKiteAccounts() {
+// T-3970: the header's query and the holdings read asked at the same moment on one page load; callers that overlap share
+// the one request (nothing is kept after it settles).
+let kiteAccountsInFlight = null;
+export function readKiteAccounts() {
+  kiteAccountsInFlight ||= fetchKiteAccounts().finally(() => { kiteAccountsInFlight = null; });
+  return kiteAccountsInFlight;
+}
+
+async function fetchKiteAccounts() {
   const res = await tracedFetch('/api/broker/kite/accounts', { cache: 'no-store' });
   const body = await res.json().catch(() => null);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

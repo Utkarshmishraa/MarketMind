@@ -65,3 +65,18 @@ describe('T-3546 the Kite accounts are never silently missing', () => {
     expect((await cardsHtml({dev: true, query: failed('HTTP 503')})).cards).toEqual([]);
   });
 });
+
+describe('T-3970 one page load asks for the account list once', () => {
+  it('reads that overlap share one request; a later read asks again', async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify({accounts: []}), {status: 200}));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const {readKiteAccounts} = await import('../lib/api-client');
+      const asked = () => fetch.mock.calls.length;
+      await Promise.all([readKiteAccounts(), readKiteAccounts()]);
+      expect(asked()).toBe(1);
+      await readKiteAccounts();
+      expect(asked()).toBe(2);
+    } finally { vi.unstubAllGlobals(); }
+  });
+});
