@@ -145,8 +145,9 @@
 
 /* FactTiles (T-1943): a drawer's facts as KPI tiles, wrapping to the drawer's width; each tile as tall as its text */
 /* T-3969 (Research > Paper: 5 tiles in a 7-track row, two empty slots): auto-fit drops the empty tracks, so the tiles share the row */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 8px; }
-.tile { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
+/* a row that holds fewer tiles stretches to fill the width: no empty slot beside the last tile */
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.tile { flex: 1 1 150px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
 .tile[data-tone='stale'] { border-style: dashed; }
 
 /* Sparkline */
