@@ -45,6 +45,8 @@ import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
 import {aboutNames, storiesOn} from '@/lib/story-match';
 import {indexEntry} from '@/lib/indices.js';
+import Brief, {briefTitle} from '@/components/changes/Brief';
+import {useShellAccess} from '@/lib/use-shell-status';
 import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
@@ -426,6 +428,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   // UI WP-2 (spec N2): News › World is the world feed by where it matters (India effect, US, rest of the world), with
   // its own figures; your trades, today's ideas and India's index chips are India's (./news-screens worldCardPlan)
   const world = tab === 'world';
+  const access = useShellAccess();   // the brief is the owner's read (as on Home)
   const updating = pages.some((p) => p.isPlaceholderData) || heldRead.isPlaceholderData || heldMore.some((q) => q.isPlaceholderData);
   const planInput = {status: firstAnswerStatus({feedPending: first.isPending, feedError: first.isError, world,
       minePending: reads.some(([, , pending]) => pending), heldPending: Boolean(heldAbout) && heldRead.isPending}),
@@ -467,10 +470,14 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus), focus: focusName || undefined});
   const top = <>{toolbar}{first.isPending ? null : <NewsStateChip state={state} />}</>;
   const label = tab === 'india' ? 'News · India' : 'News · World';
+  // T-3750: the same brief of the hour Home shows, on India's whole page, joining once the page's own cards are in
+  const briefKind = closed ? 'aftermarket' : 'premarket';
+  const brief: GridCard[] = world || focus || access === 'tester' || planInput.status !== 'ok' ? []
+    : [{id: 'brief', title: briefTitle(briefKind), urgency: 'info', body: <Brief kind={briefKind} />}];
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['other', 'mine'].includes(p.id) ? holdingsNote : null, updating))} />
+      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={[...brief, ...plans.map((p) => toCard(p, now, failuresFor(p), ['other', 'mine'].includes(p.id) ? holdingsNote : null, updating))]} />
     </main>
   );
 }
