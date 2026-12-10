@@ -45,6 +45,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
@@ -133,6 +134,14 @@ def load_config(path: Path | None = None) -> dict:
 
 
 # ── indicators ───────────────────────────────────────────────────────────────────────────────────────────────
+@lru_cache(maxsize=8192)
+def _bucket(at: datetime, minutes: int) -> datetime:
+    """T-4178 (live 9 Dec 2026: signals/decision/BANKEX 0.7 s in the morning, 1.7 s by the afternoon): one model builds
+    its underlying and ten option series from the SAME snapshot minutes, so each minute's bucket was worked out eleven
+    times on every build. The grid owner's answer for one instant never changes, so it is asked once."""
+    return engine_bars.bucket_open(at, minutes, engine_bars.CLOCK)
+
+
 def make_bars(points, minutes: int) -> list[list[float]]:
     """[(datetime, value)] -> [[open, high, low, close]] per `minutes` bucket (per day). Values are the per-minute
     snapshot samples, so a bar's high/low are the extremes of those samples, not of every tick. T-3248: the bucket is the
@@ -142,7 +151,7 @@ def make_bars(points, minutes: int) -> list[list[float]]:
     for at, v in points:
         if v is None:
             continue
-        k = engine_bars.bucket_open(at, minutes, engine_bars.CLOCK)
+        k = _bucket(at, minutes)
         if k != key:
             bars.append([v, v, v, v])
             key = k
