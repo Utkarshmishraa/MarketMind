@@ -297,11 +297,12 @@ export function hourWord(hour) {
   return `${String(h).padStart(2, '0')}:00-${String((h + 1) % 24).padStart(2, '0')}:00`;
 }
 
-/** "820 KB", "2.1 MB" for a byte count. */
+/** "820 KB", "2.1 MB" for a byte count; a quiet hour says "under 1 KB", an hour with nothing "empty". */
 export function sizeWord(bytes) {
   const n = Number(bytes) || 0;
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n <= 0) return 'empty';
+  return n < 1024 ? 'under 1 KB' : `${Math.round(n / 1024)} KB`;
 }
 
 /** "Today" or "12 Nov" for an IST date "2026-11-12". */
