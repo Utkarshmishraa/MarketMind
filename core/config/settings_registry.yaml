@@ -5204,97 +5204,60 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'UNCALIBRATED (11 Nov 2026): first value from the 23:30 incident (about 1 GB free when the Docker engine failed); the watchdog heavy-work.json series calibrates it.'
-- id: ops.wsl_vm_session_memory_mb
+- id: ops.wsl_vm_memory_mb
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WSL_VM_SESSION_MEMORY_MB
-  default: 16384
-  label: WSL VM memory in market hours
-  meaning: The WSL VM size from the morning start to the end of the session window of a session day (.wslconfig memory=, switched automatically); the live services' measured peaks, the jobs session limit, the Docker reserve and test headroom fit it (tests/ops/test_memory_budget.py).
+    key: WSL_VM_MEMORY_MB
+  default: 12288
+  label: WSL VM memory
+  meaning: The one WSL VM size, day and night (%USERPROFILE%\.wslconfig memory=).
   unit: MB
   range: 4096-65536
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  enforcement_evidence: deploy/docker/watchdog.py vm_size_warning, heavy_target; tests/ops/test_memory_budget.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
-- id: ops.wsl_vm_session_cpus
+  note: 'Owner 10 Dec 2026.'
+- id: ops.wsl_vm_cpus
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WSL_VM_SESSION_CPUS
+    key: WSL_VM_CPUS
   default: 16
-  label: WSL VM CPUs in market hours
-  meaning: The WSL VM's processors= from the morning start to the end of the session window of a session day.
+  label: WSL VM CPUs
+  meaning: The one WSL VM processors= value, day and night.
   unit: CPUs
   range: 2-24
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  enforcement_evidence: deploy/docker/watchdog.py vm_size_warning, heavy_target; tests/ops/test_memory_budget.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
-- id: ops.wsl_vm_night_memory_mb
+  note: 'Owner 10 Dec 2026.'
+- id: ops.local_ai_start
   group: ops
   source:
     kind: conf
     file: deploy/ops.conf
-    key: WSL_VM_NIGHT_MEMORY_MB
-  default: 20480
-  label: WSL VM memory for the night jobs
-  meaning: The WSL VM size outside market hours (weekends and holidays too); every container's memory limit with the jobs heavy ceiling plus the Docker reserve must fit it (tests/ops/test_memory_budget.py), and the jobs heavy profile is granted only at this size.
-  unit: MB
-  range: 4096-65536
+    key: LOCAL_AI_START
+  default: 0
+  label: Start the local AI program
+  meaning: 1 = the stack starts Ollama; 0 = never started, so nothing uses the GPU.
+  unit: flag
+  range: 0-1
   risk_class: OPERATIONS
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
+  enforcement_evidence: deploy/docker/rest_cycle.py local_ai_start; tests/ops/test_memory_budget.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3379 (owner 14 Nov 2026: 22 GB) and T-3804 (owner 17 Nov 2026: the night size of the two): written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
-- id: ops.wsl_vm_night_cpus
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: WSL_VM_NIGHT_CPUS
-  default: 22
-  label: WSL VM CPUs for the night jobs
-  meaning: The WSL VM's processors= outside market hours.
-  unit: CPUs
-  range: 2-24
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3804 (owner 17 Nov 2026 07:58: "wsl should be restarted with less power for market hours so we have memory and cpu and ram for us as well"): the owner''s values of 17 Nov 2026; written to .wslconfig and applied by deploy/docker/rest_cycle.py do_vm_size.'
-- id: ops.wsl_vm_switch_minutes
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: WSL_VM_SWITCH_MINUTES
-  default: 10
-  label: Minutes kept clear before the session window for a WSL size switch
-  meaning: The longest a whole WSL size switch may take (every step counts down to it); a switch starts only when the session window (FREEZE_START) is at least this many minutes away.
-  unit: minutes
-  range: 5-60
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py do_vm_size; tests/ops/test_t3804_wsl_vm_size.py
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'UNCALIBRATED (17 Nov 2026): the hand switch of 17 Nov took about 3 min from the rest to every container healthy.'
+  note: 'Owner 10 Dec 2026.'
 - id: ops.vm_docker_reserve_mb
   group: ops
   source:
@@ -5777,7 +5740,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: AI_ON_USE
-  default: '1'
+  default: '0'
   label: Start the AI only when it is used
   meaning: 'T-3495 (owner 13 Nov 2026: ai should go down with the stack and be up only when required or used). 1 = the host watchdog starts the ai container and Ollama when the ideas service asks the AI for something while they are not running, and for one short news run every AI_NEWS_EVERY_MINUTES while the stack rests; ai it started stops after AI_IDLE_STOP_MINUTES without a use (never inside the change freeze). 0 = ai runs only with the stack or by hand (mm ai on).'
   unit: 0 or 1
@@ -6514,7 +6477,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_OFF_MARKET
-  default: '22'
+  default: '16'
   label: Jobs service CPUs off-market when no heavy job runs
   meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart (the OFF_IDLE profile; a heavy job gets JOBS_CPUS_HEAVY).
   unit: CPUs
@@ -6548,7 +6511,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_HEAVY
-  default: '22'
+  default: '16'
   label: Jobs service CPUs while a heavy job runs off-market
   meaning: 'Owner 14 Nov 2026 night (the config of the 14 Nov rebuild). The OFF_HEAVY profile''s CPU limit, set by the host watchdog while a JOBS_HEAVY_JOBS job runs or is due off-market.'
   unit: CPUs
@@ -6565,7 +6528,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_MEMORY_HEAVY_MB
-  default: '12288'
+  default: '7808'
   label: Jobs service memory while a heavy job runs off-market
   meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_NIGHT_MEMORY_MB (tests/ops/test_memory_budget.py); granted only while the WSL VM is at that night size (T-3804).'
   unit: MB

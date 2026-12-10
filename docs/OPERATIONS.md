@@ -1020,57 +1020,17 @@ grants jobs only what is free), so the night budget is the measured peaks (1-10 
 12,288 MB + Docker 1,024 MB = 19,719 of 20,480 MB. The session size holds every limit. `tests/ops/test_memory_budget.py`
 holds both, and the watchdog warns (`heavy-work.json` `vm.size_warning`) while the VM differs from the part of the day.
 
-### WSL VM size by the part of the day (T-3804; one rule since 10 Dec 2026)
+### WSL VM size: one size (owner 10 Dec 2026)
 
-| Part | When (the one session owner, `core/shared/session.py`) | `.wslconfig` | ops.conf |
-|---|---|---|---|
-| session | a session day (an unverified day too) from MORNING_START to FREEZE_END | memory=16GB processors=16 | WSL_VM_SESSION_MEMORY_MB / _CPUS |
-| night | everything else: after the close, nights, weekends, holidays | memory=20GB processors=22 | WSL_VM_NIGHT_MEMORY_MB / _CPUS |
+16 CPUs and 12 GB, day and night: `deploy/ops.conf` WSL_VM_CPUS / WSL_VM_MEMORY_MB, set once in
+`%USERPROFILE%\.wslconfig` (`processors=16`, `memory=12GB`). Nothing switches it. The watchdog warns when the running VM
+differs; the heavy jobs profile (7.6 GB, 8 backtest workers) never asks for more than is free. Because no switch restarts the stack, the
+watchdog restarts the ideas service once on a session morning if it has run for 6 hours or more (it grows day to day).
+To change the size: edit both places, then off-market `wsl --shutdown` and restart Docker Desktop.
 
-**The rule: outside the session window the VM is always at the size of the part of the day** (owner 10 Dec 2026: "size
-rule is always getting missed due to some job or the other"). Only on a machine that opts in (user environment
-`MM_WSL_VM_SWITCH=1`). One function does every switch (`deploy/docker/rest_cycle.py` `do_vm_size`, the whole stack at
-rest). The stack is at rest at the morning start, at the night rest and when a deploy starts a resting stack; a
-**running** stack on the wrong size is handled by the watchdog (`align_step` -> `scripts\mm.ps1 vm-align`): it stops
-both projects, switches and starts everything again from the desired-stack record. So the night size comes right after
-the session window (before the after-close jobs), and the session size at 07:45. A running job or backtest never holds
-it (the jobs loop runs what is missing again at its start; a rebuild resumes). It is retried every 10 minutes until the
-size is right.
-
-Refused (one plain `vm_size` / `vm_align` row in `rest-log.jsonl`, tried again, never an incident):
-inside the session window or when it begins within WSL_VM_SWITCH_MINUTES (10, the longest a whole switch may take), a
-deploy or the rest holding the deploy lock, Compact-Disks.ps1's own refusals (the Run-Docker lock: a deploy, the nightly
-snapshot; the external-copy lock: Copy-BackupToDrive, Mirror-Archive, a compact; any running container; a test, gate,
-study or AI-training process in WSL), and the hard rule asked again just before `wsl --shutdown`. The switch: `.wslconfig`
-memory= and processors= written atomically (temp file + replace; every other line and comment stays; a header with a
-trailing comment is recognised; one dated `# MarketMind vm-size` line), the owner's file before the first switch kept
-forever as `.wslconfig.mm-backup-<date>`, then the proven restart (`wsl --shutdown`, `docker desktop stop`, `docker
-desktop start`, as Compact-Disks.ps1), the engine answering and `docker info` showing the size, every step counting
-down to a deadline WSL_VM_SWITCH_MINUTES after the start (so before the window), under the deploy lock and the
-maintenance flag. A failure puts the earlier `.wslconfig` back, says which size is in force (the VM kept its size; the
-next boot gets the earlier size; or the VM already runs the new size until its next restart) and the stack starts on
-whatever size exists. Incidents (System > Health, `wsl-vm-size`): one per failed switch, and one per session day when
-the VM is not at the session size inside the session window. A non-trading day keeps the night size. By hand,
-off-market, with the stack at rest: `scripts\mm.ps1 vm-size`.
-
-Where switching is on, the jobs heavy profile is held below the night size and says so in plain words ("Night jobs run
-small: ...") in the watchdog's jobs note and on System > Health (the machine memory row); where it is off (no
-MM_WSL_VM_SWITCH=1, or a watchdog that does not see it) nothing is held for the VM size, only clamped to what the VM has.
-A refused row names the containers that blocked it; the same containers blocking two moments in a row raise one plain
-alert naming them. Every switch moment writes one line (`mm-start.log`, the rest row's `vm_switch`): switching ON/OFF,
-what this process sees and what the user environment holds (a mismatch means: restart the watchdog task).
-
-The heavy jobs profile asks for at most the VM's CPUs (JOBS_HEAVY_LIVE_CPUS=0: all 22) and its memory minus the Docker
-reserve and the live services' use.
-
-The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
-measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`
-`heavy_work_why`, `deploy/ops.conf` HEAVY_WORK_*) makes every test runner wait, then refuse with one line, while a backtest
-runs or the VM has less than VM_FREE_HOLD_MB free; the reverse, the backtest rebuild stops itself (resumable) when the VM
-has less than `core/config/backtest.yaml` `parallel.vm_free_min_mb` free. The host watchdog writes
-`local-data\docker\watchdog\heavy-work.json` every run and an incident row below VM_FREE_INCIDENT_MB (UNCALIBRATED).
-Test copies live in `/var/tmp` (disk), only the tests' temp files in `/dev/shm`. The numbers are checked by
-`tests/ops/test_memory_budget.py`; change a limit there and here together.
+Local AI (owner 10 Dec 2026, until the system proves itself without it): LOCAL_AI_START=0 and AI_ON_USE=0 (Ollama is
+never started, nothing uses the GPU), and this machine's ai-mode is on-demand, so the ai container is not part of the
+stack. No news headlines are collected while it is off. Back on: ai-mode always, the two ops.conf flags, deploy.
 
 ## Reporting baseline for hit rates (T-293)
 

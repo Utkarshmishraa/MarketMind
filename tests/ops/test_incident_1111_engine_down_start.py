@@ -213,9 +213,6 @@ def test_10_dec_2026_compact_snapshot_cleanup_and_rest_never_stop_docker_under_e
     # a compact has Docker stopped: no start, by mm start or the watchdog
     ok, line = rc.ensure_engine(Silent(), state_dir=tmp_path, app=lambda: DESKTOP, mutex=lambda n: n == rc.COMPACT_MUTEX)
     assert not ok and "compact" in line and Silent.started == []
-    # the WSL size switch of the night rest / morning start refuses under each of them
-    for held in (rc.RUN_DOCKER_MUTEX, rc.EXTERNAL_COPY_MUTEX, rc.NIGHTLY_SNAPSHOT_MUTEX, rc.COMPACT_MUTEX):
-        assert rc.machine_busy(Silent(), mutex=lambda n: n == held), held
     scripts = {n: (ROOT / "deploy" / "docker" / n).read_text(encoding="utf-8-sig")
                for n in ("Compact-Disks.ps1", "Daily-Cleanup.ps1", "Nightly-Snapshot.ps1")}
     # the PowerShell side uses the same names, and the cleanup holds the lock before it touches Docker or WSL

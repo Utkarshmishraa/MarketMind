@@ -106,10 +106,6 @@
                               tape compacted, the collector jobs of config/batches.yaml succeeded); the watchdog runs it by
                               itself; refused from the morning start of a trading day until the session hold ends
                               (T-4154, as rest). The app stack still rests after the chain.
-    vm-size                   T-3804: with the stack at rest, bring the WSL VM to the size of the part of the day
-                              (deploy/ops.conf WSL_VM_*); never inside the session window.
-    vm-align                  T-3804: outside the session window, stop a stack that runs on another size than the part of
-                              the day's, switch and start it again (the watchdog runs it by itself and retries).
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -576,12 +572,6 @@ function WatchDecisions([string]$service, [datetime]$DeployStart = [datetime]::M
     foreach ($n in @($v.Notes)) { if ($n) { Say "ideas watch note: $n" } }
     return $v
 }
-function WakeVmSize {
-    $py = Join-Path $repo '.venv-win\Scripts\python.exe'
-    if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
-    & $py (Join-Path $repo 'deploy\docker\rest_cycle.py') 'vm-size' '--wake' | Out-Host
-    return $LASTEXITCODE
-}
 function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch]$RestartAll) {
     $aiWasRunning = Test-MmAiRunning -Project $ProdEnv.name   # T-1550: read before the up, as Run-Docker reads it
     # T-2442: the desired-stack record. Before anything starts it names this commit for the services the deploy covers
@@ -596,14 +586,6 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
     $resting = Get-MmRestingMark -StateDir $prodStateDir
     if ($resting) {
         Say "the stack is RESTING for the night (mm rest, session $($resting.session)): this $($script:Lane) starts the app stack on $sha8 and clears the resting mark; the collector stays at rest until the morning start"
-        # T-3804 (19 Nov 2026: a night release started the stack, so no morning start ran and the VM kept the night size
-        # all session): while everything is still at rest, the WSL VM gets the size the stack this deploy starts will
-        # need (the session size once the night's last rest time is over; deploy/docker/rest_cycle.py do_wake_size, the
-        # one switch with every refusal of its own). Exit 1 only when a switch failed and Docker does not answer.
-        if ((WakeVmSize) -ne 0) {
-            Say "NOT DEPLOYED: the WSL size switch failed and Docker is not answering; nothing was started (scripts\mm.ps1 start, then deploy again)"
-            Record $sha $service 'NOT DEPLOYED: Docker did not answer after a failed WSL size switch; nothing was started'; return 1
-        }
     }
     Set-MmDesiredStack -LocalData $localData -Services $covered -Sha8 $sha8 -By $script:Lane -Why "$($script:Lane) of $sha8" -State deploying -Base $known
     if ($resting -and $service) {
@@ -1074,17 +1056,6 @@ switch ($Command) {
         if ($Command -in @('rest', 'rest-collector')) { $a += $Command; if ($Rest) { $a += $Rest[0] } }
         else { $a += 'start'; if ($Rest -contains '-NoWait') { $a += '--no-wait' } }
         & $py @a | Out-Host
-        exit $LASTEXITCODE
-    }
-    { $_ -in @('vm-size', 'vm-align') } {
-        # T-3804: vm-size brings the WSL VM to the size of the part of the day with the stack at rest (deploy/docker/
-        # rest_cycle.py do_vm_size, the same function the morning start and the rest call); refused inside the session
-        # window, no override. vm-align (the watchdog runs it by itself): it stops a stack that runs on another size,
-        # switches and starts the stack again (do_align); refused in the session window and while a deploy, a backup, a
-        # disk copy or a test run is going. Jobs and rebuilds never hold it.
-        $py = Join-Path $repo '.venv-win\Scripts\python.exe'
-        if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
-        & $py (Join-Path $repo 'deploy\docker\rest_cycle.py') $Command | Out-Host
         exit $LASTEXITCODE
     }
     default { Get-Help $PSCommandPath -Detailed | Out-String | Write-Output }

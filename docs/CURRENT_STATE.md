@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
-| broker | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| ai | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
+| broker | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
 | collector | `03534bb2` | 10 Dec 19:55 IST | deploy collector 03534bb2, check passed |
-| ideas | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
-| jobs | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
-| market-data | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
-| trades | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
-| web | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| ideas | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
+| jobs | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
+| market-data | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
+| trades | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
+| web | `c132823c` | 10 Dec 21:07 IST | deploy/gate of c132823c, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Dec 21:07 IST · `c132823c` · deployed, check passed · T-4380
+- 10 Dec 21:01 IST · `251efd06` · deployed, check passed · every service at 251efd06; no ticket names this commit
 - 10 Dec 19:55 IST · `03534bb2` · collector deployed, check passed · collector at 03534bb2; no ticket names this commit
 - 10 Dec 19:54 IST · `03534bb2` · deployed, check passed · T-3963, T-4046, T-4170, T-4256, T-4375
 - 10 Dec 19:52 IST · `bb3b1649` · rolled back to bb3b1649 after 03534bb2 · trades at bb3b1649; no ticket names this commit
-- 10 Dec 19:52 IST · `9a54cac1` · rolled back to 9a54cac1 after 03534bb2 · web at 9a54cac1; no ticket names this commit
-- 10 Dec 19:52 IST · `8d56dbf9` · rolled back to 8d56dbf9 after 03534bb2 · broker,ai at 8d56dbf9; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
@@ -66,7 +66,7 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (36; open tickets whose notes say Monday or in session):
+**In-session checks pending** (37; open tickets whose notes say Monday or in session):
 
 - T-3589 (in progress): RECURRING: Desk refresh 3.5-7.1 s off-market, slowest part 'building the list' (owner log 14 Nov; T-1501 clos…
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
@@ -93,7 +93,7 @@
 - T-3970 (todo): The page's own activity post fails often (503)
 - T-4029 (in progress): Ideas page feels slow to load: the ideas service's monitor build and mood read are slow all session
 - T-4046 (in review): Collector judges F&O capture by stock hours: from 15:15 to the F&O close its capture is not judged and reads…
-- … and 11 more (Development page)
+- … and 12 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

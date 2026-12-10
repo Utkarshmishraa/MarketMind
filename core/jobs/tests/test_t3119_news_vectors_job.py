@@ -33,3 +33,12 @@ def test_the_job_posts_to_the_embed_route(token):  # noqa: F811
 def test_a_refused_run_fails_so_the_chain_can_try_again(token):  # noqa: F811
     code, out = ai_intake.run(httpx.MockTransport(lambda _r: httpx.Response(500)), path=ai_intake.NEWS)
     assert code == 1 and out["status"] == "FAILED"
+
+
+def test_with_ai_off_the_night_jobs_are_done_not_failed(monkeypatch, capsys):
+    from jobs import ai_intake
+    monkeypatch.setattr(ai_intake, "run", lambda **kw: (ai_intake.AI_OFF, {"status": "AI_OFF"}))
+    assert ai_intake.main(["--refresh"]) == 0 and ai_intake.main(["--news-vectors"]) == 0
+    assert "AI is off" in capsys.readouterr().out
+    assert ai_intake.main([]) == ai_intake.AI_OFF   # the loop's intake logs it once itself
+

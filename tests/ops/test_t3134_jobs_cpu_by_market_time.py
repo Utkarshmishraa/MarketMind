@@ -229,7 +229,7 @@ def test_the_workers_rule_fits_the_measured_memory_off_market_and_in_session(mon
                             memory_limit_mb=small)
     in_session = inc.worker_count(config, SESSION_DAY.astimezone(timezone.utc), cpus=int(SESSION), memory_limit_mb=small)
     assert in_session == min(idle, int(SESSION) // 2) and off >= 2   # half the CPUs in session, never above off-market
-    assert off == config["parallel"]["max_workers"]   # the heavy profile runs the full pool (12, the 14 Nov rebuild)
+    assert 6 <= off <= config["parallel"]["max_workers"]   # owner 10 Dec 2026 (12 GB VM): the pool takes what memory allows
     # T-3480 (13 Nov 2026): a worker measured at ~656 MB (backtest.tools.worker_memory), budgeted at worker_memory_mb, plus
     # the parent's merge, below the rebuild's 92 % stop of the jobs limit (compose.yaml, T-3379)
     par = config["parallel"]
