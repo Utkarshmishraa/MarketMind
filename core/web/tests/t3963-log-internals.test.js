@@ -20,6 +20,12 @@ describe('a logged line carries no route or internal name', () => {
     expect(rowText({words: line})).toBe(words);
     expect(plainLogText(line)).toBe(words);
   });
+  it('a request line is a sentence, with no route, id or body', () => {
+    expect(plainLogText('GET /kite/positions?account=a answered 503 in 12 ms (budget 500 ms) #3f9a1c answered [hidden]'))
+      .toBe('The kite positions request was answered 503 after 12 ms');
+    expect(plainLogText('GET /api/market/indices answered 200 in 900 ms (slow: budget 500 ms) #3f9a1c'))
+      .toBe('The indices request was answered 200 after 900 ms (limit 500 ms)');
+  });
   // the service's own sentence (console_text) of a slow read and of its end
   it.each([
     ['Slow page or read: symbol read:/api/ideas/mood/indices, error Mood indices read takes 805 ms (budget 500 ms); said once until it works again',

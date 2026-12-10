@@ -131,6 +131,10 @@ export function plainLogText(text, service = '') {
   s = s.replace(/\bHttp request: (?:GET|HEAD) \/health\/[\w/-]* answered (\d{3})\b/i,
     (_m, code) => `${service ? `${serviceWord(service)} service` : 'A service'} did not answer its health check (${code})`);
   s = s.replace(/\bHttp request: (GET|POST|PUT|DELETE) (\/\S*) answered (\d{3})\b/i, (_m, _v, path, code) => `A ${pathWords(path.replace(/^\/api\/[a-z-]+\//, ''))} request was answered ${code}`);
+  // T-4220 (live 10 Dec: 'GET /kite/positions answered 503 ... answered [hidden]'): a service's own request line; the
+  // ids and bodies stay in the row's details
+  s = s.replace(/^(?:GET|HEAD|POST|PUT|PATCH|DELETE) (\/\S*) answered (\d{3}) in (\d+) ms(?: \((slow: )?budget (\d+) ms\))?.*$/,
+    (_m, path, code, ms, slow, budget) => `The ${pathWords(path.split('?')[0].replace(/^\/api\/[a-z-]+\//, ''))} request was answered ${code} after ${ms} ms${slow ? ` (limit ${budget} ms)` : ''}`);
   const {head, fields} = splitFields(asFields(s));
   let sentence = head;
   if (Object.keys(fields).length) {
