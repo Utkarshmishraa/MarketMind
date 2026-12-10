@@ -229,9 +229,46 @@ def families_tab(summary: dict | None, register: dict | None, stages: dict | Non
 
 
 def research_tab(research: dict | None) -> dict:
-    """The Research rules tab body: the library's read as it is (tiers, edge over the control, market-type cells, the
-    session's fired list), or UNAVAILABLE with its reason."""
-    return research if research else {"state": "UNAVAILABLE", "reason": "the research rules could not be read"}
+    """The Research rules tab body: the library's tiers, edge over the control, market-type cells and the session's fired
+    list, or UNAVAILABLE with its reason. T-4362 (live 10 Dec 2026: 29.7 MB, 3.4 MB gzipped, about 950 ms to load): only
+    what the page shows is sent; the grading workings and the per-year splits stay in the library. Built once per library
+    value (the same object while its file is unchanged), so http_perf.KeptJson keeps its bytes."""
+    global _RESEARCH_KEPT
+    if not research:
+        return {"state": "UNAVAILABLE", "reason": "the research rules could not be read"}
+    held = _RESEARCH_KEPT
+    if held is None or held[0] is not research:
+        held = _RESEARCH_KEPT = (research, _page_library(research))
+    return held[1]
+
+
+_RESEARCH_KEPT: tuple[dict, dict] | None = None   # (the library's value, what the tab sends of it)
+# grading workings no screen reads (components/backtesting/research-rules.js, research-cells.js, research-groups.js)
+TIER_WORKINGS = frozenset({"forward_cost_basis", "checks", "dsr_basis", "evidence_reasons", "evidence_ladder", "basis",
+                           "t_basis", "cost_check", "baseline", "control"})
+FIGURE_KEYS = ("n", "mean", "t")
+CELL_KEYS = ("rule", "line", "tier", "timeframe", "side", "market_type", "n", "win_pct", "mean_net_pct", "edge_over_control_pct")
+
+
+def _page_tier(tier: dict) -> dict:
+    out = {k: v for k, v in tier.items() if k not in TIER_WORKINGS}
+    for k in ("primary", "forward"):
+        if isinstance(out.get(k), dict):
+            out[k] = {f: out[k][f] for f in FIGURE_KEYS if f in out[k]}
+    if isinstance(out.get("decay"), dict):
+        out["decay"] = {k: v for k, v in out["decay"].items() if k != "control"}
+    return out
+
+
+def _page_library(research: dict) -> dict:
+    out = dict(research)
+    if "rules" in out:
+        out["rules"] = [{**{k: v for k, v in r.items() if k != "lines"},
+                         **({"tiers": {line: _page_tier(t) for line, t in r["tiers"].items()}} if r.get("tiers") else {})}
+                        for r in out["rules"] or []]
+    if "market_cells" in out:
+        out["market_cells"] = [{k: c[k] for k in CELL_KEYS if k in c} for c in out["market_cells"] or []]
+    return out
 
 
 # ── T-3426 (owner 13 Nov 2026 00:00): every setup and research rule the system found, in one stable order, each with its switch ──

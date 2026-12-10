@@ -55,6 +55,13 @@ try {
     # 1. the record itself: one writer, the other services keep their entry, groups per commit
     Reset
     Check 'no record and no last-good.txt: nothing is known' ((Get-MmDesiredMap -LocalData $ld -Services $all).Count -eq 0)
+    # T-4338: no record and no last-good.txt, but a passed commit in good-history.txt: a Docker restart recovers that stack
+    $hist = Join-Path $ld 'deploy-smoke\good-history.txt'
+    Set-Content -LiteralPath $hist -Value @('bbbb2222', 'cccc3333') -Encoding ascii
+    $m = Get-MmDesiredMap -LocalData $ld -Services $all
+    Check 'no record, no last-good.txt: the newest good-history.txt commit for every service' ($m.Count -eq $all.Count -and @($m.Values | Select-Object -Unique) -join '' -eq 'bbbb2222')
+    Check 'the collector record never borrows the app good-history' ((Get-MmDesiredMap -LocalData $ld -Services $all -Record collector).Count -eq 0)
+    Remove-Item -LiteralPath $hist -Force
     Set-Content -LiteralPath (Join-Path $ld 'deploy-smoke\last-good.txt') -Value 'aaaa1111' -Encoding ascii
     $m = Get-MmDesiredMap -LocalData $ld -Services $all
     Check 'no record yet: last-good.txt for every service (the first run after T-2442)' ($m.Count -eq $all.Count -and @($m.Values | Select-Object -Unique) -join '' -eq 'aaaa1111')

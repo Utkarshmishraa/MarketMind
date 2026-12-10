@@ -12,7 +12,7 @@ import {checkNow} from '../components/market-insight/check-now.js';
 import {directionMeter} from '../components/market-insight/direction-meter.js';
 import {nearPriceLead} from '../components/market-insight/options-model.js';
 import {CARD_MEANINGS, FACE_TERMS, firstUses, termsIn} from '../components/market-insight/page-words.js';
-import {gridCards, optionsScreen, withTermNotes} from '../components/market-insight/InsightScreen.jsx';
+import {Readings, VerdictBand, gridCards, revealCard, optionsScreen, withTermNotes} from '../components/market-insight/InsightScreen.jsx';
 import {glossaryEntry} from '../lib/glossary';
 import {FIXTURE_RENDERERS, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import {renderWithQuery} from './support/render-query';
@@ -39,8 +39,8 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const out = checkNow({...base, meter, near: near({LONG_BUILDUP: [25050, 25100]})});
     expect(out.lean).toBe('up');
     expect(out.lines.map(l => l.label)).toEqual(['Lean', 'Strength', 'Levels', 'Buying options']);
-    expect(lineOf(out, 'lean')).toBe('NIFTY leans up: direction score 66 of 100 (50 = neutral), untested; it leans up at 60 or more, down at 40 or less; its inputs, the near-price signals among them, vote 2 up · 1 neutral.');
-    expect(lineOf(out, 'strength')).toBe('New positions near the price agree (they lean up); puts vs calls 1.12 over all recorded strikes (more puts open).');
+    expect(lineOf(out, 'lean')).toBe('NIFTY leans up: direction score 66 of 100 (50 = neutral), untested; up needs 60 or more, down 40 or less; its inputs, the near-price signals among them, vote 2 up · 1 neutral.');
+    expect(lineOf(out, 'strength')).toBe('New positions near the price agree; puts vs calls 1.12 over all recorded strikes (more puts open).');
     expect(lineOf(out, 'levels')).toBe(LEVELS);
     expect(lineOf(out, 'buying')).toBe(BUYING);
     expect(out.note).toMatch(/untested\. Not advice\.$/);
@@ -50,8 +50,8 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     const meter = directionMeter('NIFTY', decision('BEARISH', 31, [vote('pcr_oi', -1), vote('writer_pressure', -1), vote('underlying_alphatrend', 1)]));
     const out = checkNow({...base, meter, near: near({LONG_BUILDUP: [25050]})});
     expect(out.lean).toBe('down');
-    expect(lineOf(out, 'lean')).toBe('NIFTY leans down: direction score 31 of 100 (50 = neutral), untested; it leans up at 60 or more, down at 40 or less; its inputs, the near-price signals among them, vote 1 up · 2 down.');
-    expect(lineOf(out, 'strength')).toBe('New positions near the price lean up, against the score; puts vs calls 1.12 over all recorded strikes (more puts open).');
+    expect(lineOf(out, 'lean')).toBe('NIFTY leans down: direction score 31 of 100 (50 = neutral), untested; up needs 60 or more, down 40 or less; its inputs, the near-price signals among them, vote 1 up · 2 down.');
+    expect(lineOf(out, 'strength')).toBe('Weak: new positions near the price do not agree; puts vs calls 1.12 over all recorded strikes (more puts open).');
   });
 
   it('neutral: no clear lean, mixed near-price positions; closed market and expiry day say so', () => {
@@ -60,8 +60,8 @@ describe('T-3403 What to check now: four plain lines from the served facts', () 
     expect(mixed.lean).toBe('mixed');
     const out = checkNow({...base, meter, near: mixed, closed: true, expiry: {...EXPIRY, isExpiryDay: true}});
     expect(out.lean).toBe('neutral');
-    expect(lineOf(out, 'lean')).toBe('NIFTY has no clear lean: direction score 50 of 100 (50 = neutral), untested; it leans up at 60 or more, down at 40 or less; its inputs, the near-price signals among them, vote 1 up · 1 down.');
-    expect(lineOf(out, 'strength')).toMatch(/^New positions near the price show no clear lean; /);
+    expect(lineOf(out, 'lean')).toBe('NIFTY has no clear lean: direction score 50 of 100 (50 = neutral), untested; up needs 60 or more, down 40 or less; its inputs, the near-price signals among them, vote 1 up · 1 down.');
+    expect(lineOf(out, 'strength')).toMatch(/^New positions near the price agree; /);
     expect(lineOf(out, 'buying')).toMatch(/^Expiry today: option prices and volatility are unstable with under 1 day left\. Straddle premium at the nearest strike · 215\.4 pts/);
     expect(out.note).toMatch(/^Market closed: the last session's readings\./);
   });
@@ -110,6 +110,15 @@ describe('T-3403 the page: summary first, a meaning line on every card, no term 
     expect(text(renderWithQuery(<>{cards[0].detail}</>))).toMatch(/not yet tested on past data/);
   });
 
+  it('the verdict is its own full-width band: the lean and levels in view, the working collapsed', () => {
+    const [check] = page({...SCREEN_DATA, direction});
+    const out = renderWithQuery(<VerdictBand card={check} />);
+    expect(out).toContain('data-testid="option-verdict"');
+    const open = out.slice(0, out.indexOf('<details class'));
+    expect(text(open)).toContain('NIFTY 50 leans up: direction score 66 of 100');
+    expect(text(out.slice(out.indexOf('How this is worked out')))).toMatch(/not yet tested on past data/);
+  });
+
   it('every card says what it means for you first, and has its longer help', () => {
     const cards = page({...SCREEN_DATA, direction});
     for (const id of ['check', 'ladder', 'change', 'signals', 'direction', 'means', 'iv', 'find']) expect(cards.map(c => c.id)).toContain(id);
@@ -152,5 +161,38 @@ describe('T-3403 the page: summary first, a meaning line on every card, no term 
       expect(BANNED_CASED(short) || /\b(PCR|OI|ATM)\b/.test(short), id).toBe(false);
       expect(short.length, id).toBeLessThan(100);   // T-3268: short on-screen text
     }
+  });
+});
+
+describe('Owner 9 Dec 2026: one verdict, the chain high, the other readings one press away', () => {
+  it('the near-price lines never state a second direction', () => {
+    const near = {counts: {ce: {LONG_UNWINDING: [25100]}, pe: {LONG_BUILDUP: [25000]}}};
+    const lead = nearPriceLead(near);
+    expect(lead.lean).toBe('down');
+    expect(lead.text).not.toMatch(/leans?\b/i);
+    const check = checkNow({name: 'NIFTY 50', meter: {score: 66, lean: 'up', agreement: '3 up'}, near: lead});
+    const strength = check.lines.find(l => l.id === 'strength').text;
+    expect(strength).toBe('Weak: new positions near the price do not agree.');
+    expect(check.lines.map(l => l.text).join(' ').match(/leans (up|down)/gi)).toHaveLength(1);
+  });
+
+  it('the secondary cards are folded under one line that names a card needing attention', () => {
+    const cards = [{id: 'iv', title: 'Volatility by strike', urgency: 'act', body: <p>x</p>}];
+    const out = renderWithQuery(<Readings cards={cards} />);
+    expect(out).toContain('data-testid="option-readings"');
+    expect(out).not.toMatch(/<details[^>]*\sopen/);
+    expect(text(out)).toContain('check: Volatility by strike');
+    expect(renderWithQuery(<Readings cards={cards} fold={false} />)).not.toContain('data-testid="option-readings"');
+  });
+
+  it('a button that points at a folded card opens the fold first', () => {
+    const fold = {open: false};
+    const el = {closest: () => fold, scrollIntoView: () => {}};
+    const raf = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = f => f();
+    expect(revealCard('option-chart', {querySelector: () => el})).toBe(true);
+    globalThis.requestAnimationFrame = raf;
+    expect(fold.open).toBe(true);
+    expect(revealCard('nothing', {querySelector: () => null})).toBe(false);
   });
 });

@@ -110,15 +110,19 @@ export function IndexToday({row, phase, spark, can, selected, onSelect, prev = n
 /** T-3637 (owner 15 Nov 2026: a text wall in a narrow column): the nearest event leads, the next few are bullets (each
  *  with its period), the whole list by period behind 'more'. No event at all: the grouped list says so per period. */
 export function EventsBody({events}) {
+  // opened, the full list by period replaces the short list (it repeats those lines), so no event shows twice
+  const [open, setOpen] = useState(false);
   if (!events.groups.length) return <EmptyState state="unavailable" title="Events not available" reason={events.detail} />;
   const all = events.groups.flatMap(g => g.items.map(e => ({when: g.when, e})));
   if (!all.length) return <EventsList events={events} />;
   const {lead, bullets} = leadBullets(all);
   const line = ({when, e}) => <>{`${when} · ${eventText(e)}`}</>;
   return <div data-testid="dash-events-face">
-    <p className={styles.eventLead} data-testid="dash-event-lead">{line(lead)}</p>
-    {bullets.length ? <ul className={styles.eventBullets}>{bullets.map((x, i) => <li key={i} data-testid="dash-event-bullet">{line(x)}</li>)}</ul> : null}
-    <details data-testid="dash-events-more"><summary>more</summary><EventsList events={events} /></details>
+    {open ? null : <>
+      <p className={styles.eventLead} data-testid="dash-event-lead">{line(lead)}</p>
+      {bullets.length ? <ul className={styles.eventBullets}>{bullets.map((x, i) => <li key={i} data-testid="dash-event-bullet">{line(x)}</li>)}</ul> : null}
+    </>}
+    <details data-testid="dash-events-more" onToggle={e => setOpen(e.currentTarget.open)}><summary>{open ? 'fewer' : 'more'}</summary><EventsList events={events} /></details>
   </div>;
 }
 
@@ -150,7 +154,7 @@ export const sectorLabel = name => SECTOR_LABELS[name] || name;
  *  columns, rising (strongest first) and falling (weakest first), so the leader and the weakest head their columns; each
  *  row is the name, the move, the company count and a small bar (at most a third of the row, one scale for both). */
 export function sectorSides(sectors) {
-  return {up: sectors.filter(s => s.avg >= 0), down: sectors.filter(s => s.avg < 0).sort((a, b) => a.avg - b.avg)};
+  return {up: sectors.filter(s => s.avg > 0), down: sectors.filter(s => s.avg < 0).sort((a, b) => a.avg - b.avg), flat: sectors.filter(s => s.avg === 0)};
 }
 
 function SectorList({rows, title, scale, testId}) {
@@ -173,7 +177,7 @@ export function SectorBars({sectors, frozen}) {
   if (!sectors.length) return <EmptyState state="waiting" what="company prices" reason="A sector's move is the average of its priced companies." />;
   const scale = Math.max(0, ...sectors.map(s => Math.abs(s.avg)));
   const best = sectors[0], worst = sectors.length > 1 ? sectors[sectors.length - 1] : null;
-  const {up, down} = sectorSides(sectors);
+  const {up, down, flat} = sectorSides(sectors);
   // T-4162 (live 19 Nov 2026: every sector up, and an empty "Falling (0) · None" list took half the card): a side with
   // no sector is one short line under the other side's list, which then has the card's whole width
   const none = sectorNone(up, down);
@@ -183,6 +187,7 @@ export function SectorBars({sectors, frozen}) {
       {up.length ? <SectorList rows={up} title="Rising" scale={scale} testId="sectors-up" /> : null}
       {down.length ? <SectorList rows={down} title="Falling" scale={scale} testId="sectors-down" /> : null}
       {none ? <p className={`${styles.dim} ${styles.sideNote}`} data-testid="sectors-none">{none}</p> : null}
+      {flat.length ? <p className={`${styles.dim} ${styles.sideNote}`} data-testid="sectors-flat">Unchanged: {flat.map(s => sectorLabel(s.name)).join(', ')}</p> : null}
     </div>
   );
 }

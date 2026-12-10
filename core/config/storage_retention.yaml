@@ -2,8 +2,9 @@
 # Owner rule (6 Nov 2026): data on D: is deleted only once a verified copy is on the external drive E:. Both rules below
 # therefore pack what they would remove into the archive outbox first (shared.contracts.archive_copy) and remove it only
 # behind Mirror-Archive.ps1's verified receipt for exactly that package. Every value is an ARCHITECT proposal for the
-# owner's review (settings registry storage.*: DECISION_PENDING); both rules stay off until the owner says yes AND
-# Mirror-Archive.ps1 copies the two new package kinds (gate-versions=*, migration-backup=*).
+# owner's review (settings registry storage.*). gate_versions stays off until the owner says yes; migration_backups and
+# one_off_folders are on (owner 9 Dec 2026). Mirror-Archive.ps1 copies the package kinds (gate-versions=*,
+# migration-backup=*, one-off=*).
 gate_versions:
   # The backtest gate store (replay-data backtest/gate.sqlite3) keeps every config version's cells for good: 50 versions,
   # ~29.5k cells each, ~350 MB of the 380 MB file on the 16 Nov copy, ~10 MB more per new version. Kept always: the
@@ -17,9 +18,17 @@ migration_backups:
   # kept for good today (2.3 GB across volumes on 16 Nov). Kept always: the newest keep_newest copies of each database
   # and every copy younger than keep_days. Only the folders the jobs container may write are reached (jobs-state,
   # replay-data, insight-data-state); the decisions, trades and broker volumes are mounted read-only or not at all.
-  enabled: false
+  # ON since the owner's storage order of 9 Dec 2026 ("clean up and remove what is not used or required"): 3.1 GB on 9 Dec.
+  # Packed into the outbox and Mirror-Archive.ps1 copies migration-backup=* to E:; removal only behind its receipt.
+  enabled: true
   keep_newest: 2
   keep_days: 14
+one_off_folders:
+  # Owner order 9 Dec 2026: folders nothing reads. replay-check/ (jobs-state, 3.5 GB) is the run_day output of the 8 Nov
+  # investigation T-3266 (done; only the board row names it). Same terms as the copies above: packed whole as
+  # one-off=<folder>, removed on D: only behind the verified external-drive receipt.
+  enabled: true
+  folders: [replay-check]
 compaction:
   # After the gate rule removed rows: shared.observability.compaction on gate.sqlite3 with these thresholds (the same
   # values as deploy/docker/data-volumes.json "compaction"): one full VACUUM only when at least min_free_mb AND

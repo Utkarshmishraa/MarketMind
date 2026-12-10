@@ -35,7 +35,7 @@ option_quality:
   # the one taped session (16 Oct, 70 stock-option alerts, 33 closed): the pre-registered spread-vs-T1 test supported
   # no change; contracts this rule calls THIN exited slower and dearer. Re-score after 10 more taped sessions.
   max_bid_ask_spread_percent: 2.0 # PROVISIONAL (T-496) — spread as % of option premium
-  min_option_volume: 100          # PROVISIONAL (T-496) — minimum traded contracts (day volume from the quote)
+  min_option_volume: 100          # PROVISIONAL (T-496) — minimum traded lots (day volume from the quote)
   min_option_oi: 250              # PROVISIONAL (T-496; owner 24 Oct: 500 -> 250 after local-data/perf/liquidity-calibration-2026-10-24.md) — minimum open interest (lots, from the quote)
   # T-362: ENFORCED by the idea gate `expiry` check (calendar days from the approval date to the contract expiry;
   # an expired contract always fails). 1 = no fresh entry on the expiry day itself.

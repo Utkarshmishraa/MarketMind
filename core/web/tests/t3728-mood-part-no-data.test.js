@@ -26,7 +26,7 @@ describe('a mood part the service could not read', () => {
 
   it('a part that was read keeps its word, and a part with no walls draws no positioning rows', () => {
     const [row] = partRows(mood([{key: 'positioning', name: 'Option positioning', reading: 0, status: 'OK', reason: 'option positioning is balanced'}]));
-    expect(row.value).toBe('0 neutral');
+    expect(row.value).toBe('Neutral');
     expect(positioningRows(mood([noOi]))).toEqual([]);
   });
 });

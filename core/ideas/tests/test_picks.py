@@ -50,7 +50,7 @@ def lv(ltp, **extra):
 def test_config_resolves_from_risk_and_ideas_yaml():
     cfg = picks_config.load_config()
     assert cfg["max_picks"] == 5 and cfg["max_triggered"] == 5 and cfg["min_rr"] == 1.5
-    assert cfg["last_entry"].strftime("%H:%M") == "15:15" and cfg["buffer_pct"] == 0.1   # T-874: INDEX.close (CAS era)
+    assert cfg["last_entry"].strftime("%H:%M") == "15:30" and cfg["buffer_pct"] == 0.1   # T-874: INDEX.close (CAS era ended 7 Dec 2026: the index closes 15:30)
     assert [t.strftime("%H:%M") for t in cfg["rescore"]] == ["09:30", "09:45", "10:15", "11:00", "12:00", "13:00"]
     assert sum(cfg["weights"].values()) == 100
 

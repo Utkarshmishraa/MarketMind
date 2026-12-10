@@ -49,11 +49,11 @@ describe('Backtest: monitoring and evidence are separate columns (T-3635: the sw
   const SWITCHES = [{key: 'MY_B', kind: 'strategy', name: 'Beta setup', grade: 'NO EDGE', on: true, priority: null,
     switch: {name: 'strategy.MY_B', value: true, set_at: null}, reason: null}];
 
-  it('an ON switch reads "Monitoring on" in its own column, the grade in another; the card says approved by you, not certified', () => {
+  it('an ON switch reads "Monitoring on" in its own column, the verdict in another; the card says approved by you, not certified', () => {
     const card = myStrategiesCard({data: {my_strategies: {line: '', strategies: STRATS}, switch_list: SWITCHES}});
     const html = renderToStaticMarkup(<DrawerProvider>{card.body}</DrawerProvider>);
     const cells = Object.fromEntries([...html.matchAll(/<td data-label="([^"]+)">(.*?)<\/td>/g)].map(m => [m[1], text(m[2])]));
-    expect(cells).toMatchObject({Grade: 'No edge', 'Live alerts': 'Alerts on'});
+    expect(cells).toMatchObject({Verdict: 'No edge', 'Live alerts': 'Alerts on'});
     expect(card.help).toMatch(/approved by you and not certified/);
     expect(text(html)).not.toMatch(/Proven/);
   });

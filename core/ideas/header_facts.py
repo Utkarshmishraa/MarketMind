@@ -283,14 +283,17 @@ def calendar_item(day_state: str | None, coverage: dict | None, *, detail: dict 
                   next_session: date | None = None) -> dict[str, Any]:
     """The session calendar for today (shared.session day_state; coverage = Schedule.coverage, T-766); ``detail`` =
     calendar_detail of a verified trading day (lines; an expiry today is named in the words)."""
-    if day_state in (None, "UNKNOWN", "SPECIAL_PENDING", "UNVERIFIED"):
-        return _item("cal", ACT, "Session calendar not verified for today: no new alerts", glance="Not verified")
     cov = coverage or {}
+    if day_state in (None, "UNKNOWN", "SPECIAL_PENDING", "UNVERIFIED"):
+        words = cov.get("detail") if cov.get("state") == "BLOCK" else None   # T-3373: name the missing year's list
+        return _item("cal", ACT, words or "Session calendar not verified for today: no new alerts", glance="Not verified")
     if cov.get("state") == "BLOCK":
         return _item("cal", ACT, cov.get("detail") or "Holiday calendar not verified", glance="Not verified")
     lines = (detail or {}).get("lines") or None
     if cov.get("state") == "WARN":
-        return _item("cal", WATCH, cov.get("detail") or "Holiday calendar ends soon", lines, glance="Ends soon")
+        through = cov.get("through")   # T-3373: the row names the missing year, not only that the calendar ends
+        glance = f"{int(through[:4]) + 1} list missing" if through else "Ends soon"
+        return _item("cal", WATCH, cov.get("detail") or "Holiday calendar ends soon", lines, glance=glance)
     words = {"OPEN": "Calendar verified: a trading day", "WEEKEND": "Calendar verified: weekend",
              "HOLIDAY": "Calendar verified: exchange holiday"}.get(day_state, "Calendar verified")
     glance = {"OPEN": "Trading day", "WEEKEND": "Weekend", "HOLIDAY": "Holiday"}.get(day_state, "Verified")

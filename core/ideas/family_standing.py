@@ -61,6 +61,12 @@ class Config:
     since: str | None = None
     owner: dict = field(default_factory=dict)       # family -> {decided, basis}
     problems: tuple = ()
+    # live_edge (owner 9 Dec 2026, "fewer, better ideas"): only a family with an edge may raise a live idea. ``edge_on`` False is the
+    # one explicit switch; a missing block is ON (fail closed). ``edge_grades``: the research grades that count (the grade words of
+    # ideas.my_strategies.GRADES); ``edge_families``: family -> basis, an owner-listed family whose measured record earns it a live idea.
+    edge_on: bool = True
+    edge_grades: frozenset = frozenset({"Proven", "Small edge"})
+    edge_families: dict = field(default_factory=dict)
 
 
 def _parse(raw: dict) -> Config:
@@ -77,7 +83,15 @@ def _parse(raw: dict) -> Config:
         after = str(item["after"])   # paper only on every session AFTER this one (the decision's own day already ran)
         datetime.strptime(after, "%Y-%m-%d")
         owner[family] = {"decided": str(item["decided"]), "after": after, "basis": str(item.get("basis") or "")}
-    return Config(auto.get("enabled") is True, since, owner)
+    edge = raw.get("live_edge") or {}
+    grades = frozenset(str(g) for g in edge.get("grades", ("Proven", "Small edge")))
+    families = {}
+    for item in edge.get("families") or []:
+        family = str(item["family"]).strip()
+        if not family or family in families:
+            raise ValueError(f"live_edge: family {family!r} is empty or listed twice")
+        families[family] = str(item.get("basis") or "")
+    return Config(auto.get("enabled") is True, since, owner, (), edge.get("enabled") is not False, grades, families)
 
 
 def load(path: Path | str | None = None) -> Config:
@@ -90,6 +104,38 @@ def load(path: Path | str | None = None) -> Config:
         problem = f"{type(exc).__name__}: {exc}"[:300]
         _log.warning("family_standing_config_problem problem=%s", problem)
         return Config(problems=(problem,))
+
+
+# -- live ideas need an edge --------------------------------------------------------------------------------------------
+NO_EDGE_WORDS = "No proven edge yet: shown as a paper idea until its record earns a live alert"
+
+
+def edge_hold(cfg: Config, family: str, grade: str | None) -> str | None:
+    """Why a decision of ``family`` (its research ``grade`` word, e.g. "Small edge") may NOT be a live idea, in plain words; None when it
+    may. Live only with a graded edge (``cfg.edge_grades``) or on the owner's ``live_edge.families`` list. Fails closed: a config that
+    could not be read holds every family. ``live_edge.enabled: false`` is the one switch that lifts the rule. Pure."""
+    if cfg.problems:
+        return "Held to paper: the live-edge rule could not be read"
+    if not cfg.edge_on or grade in cfg.edge_grades or family in cfg.edge_families:
+        return None
+    return NO_EDGE_WORDS
+
+
+def edge_gate(family: str, grade: str | None) -> str | None:
+    """``edge_hold`` on the shipped config: the one callable the live lane (LaneDeps.edge_gate) and the idea engine's commit pass use."""
+    return edge_hold(load(), family, grade)
+
+
+PAPER_WORDS = {OWNER: "You moved it to paper after it lost on its record",
+               AUTO: "It lost money after costs on its paper record, so it moved to paper"}
+
+
+def paper_reason(cfg: Config, marks: dict[str, dict], family: str, grade: str | None) -> str | None:
+    """Why a screen must say "Paper only" for ``family`` instead of "Alerts on", in plain words; None when it may alert live.
+    The two holds the live lane applies, in one place: ``marks`` (``paper_families``: the owner's list and the demotions),
+    then ``edge_hold``. Pure."""
+    mark = marks.get(family)
+    return PAPER_WORDS[mark["source"]] if mark else edge_hold(cfg, family, grade)
 
 
 # -- the record ------------------------------------------------------------------------------------------------------

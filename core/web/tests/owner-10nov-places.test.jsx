@@ -36,6 +36,8 @@ describe('the Desk shows ideas still to take', () => {
     expect(defaultRow(deskSections(BODY)).key).toBe('idea:O1');
     expect(defaultRow(deskSections({rows: [BODY.rows[1]]})).key).toBe('level:NIFTY');
     expect(defaultRow(deskSections({rows: []}))).toBeNull();
+    // a choice that holds only Info rows (holding reviews) opens the first of them
+    expect(defaultRow(deskSections({rows: [{key: 'review:S', kind: 'review', band: 'info', label: 'SBIN'}]})).key).toBe('review:S');
     const html = page(BODY);
     expect(html).toMatch(/data-testid="desk-case"[^>]*data-key="idea:O1"/);
     expect(html).not.toContain('No idea under this choice right now.');

@@ -70,7 +70,7 @@ def test_invalid_conditions_are_refused_with_a_plain_reason(cond, needle):
     ({"timeframe": "60m"}, "timeframe must be one of"),
     ({"entry_from": "09:15"}, "at or after"),
     ({"entry_until": "15:25"}, "at or before"),
-    ({"exit_by": "15:29"}, "at or before"),
+    ({"exit_by": "15:31"}, "at or before"),
     ({"entry_from": "14:00", "entry_until": "10:00"}, "entry_from < entry_until"),
     ({"stop_atr": 0.1}, "stop_atr"),
     ({"target_r": 9}, "target_r"),

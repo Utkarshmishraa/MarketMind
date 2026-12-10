@@ -100,7 +100,7 @@ export function ChartsView(p) {
   // only for the read, never for the canvas paint (a page in a background tab is never painted); with candles in hand
   // they show the last good values, labelled closed off-market
   const contextLoading = contextWaits(d);
-  const kpis = chartKpis({d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading', lines: p.shownLines || d.lines});
+  const kpis = chartKpis({d, view, staleSeconds: p.staleSeconds, loading: p.loading || d.empty?.kind === 'loading', lines: p.shownLines || d.lines, indexFeed: p.indexFeed});
   const buttons = toolbarButtons({indOn: p.indOn, groupsOn: p.groupsOn, show, oiOn: p.oiOn || {}}, {rules: d.rules, indexSeries: d.indexSeries, oiSymbol: p.oiSymbol ?? null,
     trendReason: trendReasonFor(view, p.pair)});
   const session = candleSession(d.closed, {indexSeries: d.indexSeries});

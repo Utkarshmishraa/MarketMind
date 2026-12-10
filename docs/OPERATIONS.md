@@ -661,7 +661,8 @@ at most `RESTART_BUDGET` times an hour (`deploy/ops.conf`). The WSL watchdog and
 `deploy/ops.conf`): SESSION 4 CPUs / `JOBS_MEMORY_MB` 4608 MB (compose.yaml starts here); OFF_IDLE (off-market, nothing
 heavy) 4 CPUs / 4608 MB; OFF_HEAVY (off-market and a `JOBS_HEAVY_JOBS` job, backtest_run, backtest_stale_rebuild,
 research_rules or fo_eod_load, runs in the container (`docker top`) or is still due in the after-close chain (scheduler
-state)) `JOBS_CPUS_HEAVY` 18 / `JOBS_MEMORY_HEAVY_MB` 12288 MB, the 14 Nov rebuild's config, never while Windows uses more
+state)) `JOBS_CPUS_HEAVY` 22 / `JOBS_MEMORY_HEAVY_MB` 12288 MB (owner 10 Dec 2026: off-market every job gets 22 CPUs, and the
+Windows ceiling is 100 % so it never holds), never while Windows uses more
 than `JOBS_HEAVY_WINDOWS_RAM_MAX_PCT` (85 %, UNCALIBRATED) of its RAM (one `jobs_heavy_held` rest-log row per streak).
 T-3803: above that ceiling nothing new gets the heavy profile, but a container whose heavy job is running keeps its
 limits until the job ends (one `jobs_heavy_kept` row per streak, said on System > Health), and the ceiling turns a
@@ -1013,52 +1014,30 @@ of the day" below.
 | jobs (backtests) | **dynamic (owner 14 Nov night)**: 4608m session / idle (compose), 12 GB + 18 CPUs set live for a heavy job; no swap, 12 workers (768 MB a worker, T-3480); WSL 22 GB ceiling | 12 workers measured 10 of 12 GB (T-3480) |
 | Docker engine, kernel, page cache | - | ~1024 reserved (UNCALIBRATED) |
 | test runs (gate, guards, Vitest) | - | 1536 headroom while a backtest runs; ~6 GB when none does |
-| **total of peaks** | | 5818 + 12288 + 1024 + 1536 = **20666 of 22528 MB** |
-| **total of limits (T-3379)** | 9184 + 12288 = 21472 | + 1024 Docker = **22496 of 22528 MB** (32 MB to spare: the next limit raised needs a bigger night VM or another limit lowered) |
 
-T-3379 (board review 12 Nov: the limits summed above the VM): every container's limit plus the Docker reserve must fit
-the VM; the owner chose a bigger VM over a lower jobs limit (14 Nov). The jobs row is budgeted at its heavy ceiling
-(`JOBS_MEMORY_HEAVY_MB`), since the watchdog raises it live. The VM sizes and the reserve are `deploy/ops.conf`
-WSL_VM_NIGHT_MEMORY_MB / WSL_VM_SESSION_MEMORY_MB / VM_DOCKER_RESERVE_MB, the limits are compose.yaml;
-`tests/ops/test_memory_budget.py` fails when the limits (jobs at its heavy ceiling) do not fit the night size or the
-measured peaks (jobs at its session limit) do not fit the session size, and the watchdog warns (`heavy-work.json`
-`vm.size_warning`, never a hold) while the live VM differs from the size of the part of the day.
+Owner 10 Dec 2026: night VM 22 CPUs / 20 GB, session VM 16 CPUs / 16 GB. Container limits are ceilings (the watchdog
+grants jobs only what is free), so the night budget is the measured peaks (1-10 Dec): live services 6,407 MB + jobs
+12,288 MB + Docker 1,024 MB = 19,719 of 20,480 MB. The session size holds every limit. `tests/ops/test_memory_budget.py`
+holds both, and the watchdog warns (`heavy-work.json` `vm.size_warning`) while the VM differs from the part of the day.
 
-### WSL VM size by the part of the day (T-3804, owner 17 Nov 2026)
+### WSL VM size by the part of the day (T-3804; one rule since 10 Dec 2026)
 
 | Part | When (the one session owner, `core/shared/session.py`) | `.wslconfig` | ops.conf |
 |---|---|---|---|
-| session | a session day (an unverified day too) from MORNING_START to FREEZE_END | memory=12GB processors=12 | WSL_VM_SESSION_MEMORY_MB / _CPUS |
-| night | everything else: after the close, nights, weekends, holidays | memory=22GB processors=16 | WSL_VM_NIGHT_MEMORY_MB / _CPUS |
+| session | a session day (an unverified day too) from MORNING_START to FREEZE_END | memory=16GB processors=16 | WSL_VM_SESSION_MEMORY_MB / _CPUS |
+| night | everything else: after the close, nights, weekends, holidays | memory=20GB processors=22 | WSL_VM_NIGHT_MEMORY_MB / _CPUS |
 
-One function, `deploy/docker/rest_cycle.py` `do_vm_size`, does every switch, and only on a machine that opts in
-(user environment `MM_WSL_VM_SWITCH=1`, the owner's PC; docs/COMMANDS.md). It never stops a container: it runs only with
-the whole stack already at rest, at two moments:
-1. **Morning start** (`mm start`, run by the watchdog at MORNING_START, the stack still resting): the session size, then
-   the stack starts. A stack that is already up at MORNING_START gets no start, so two more moments size it for the
-   session (19 Nov 2026: on 18 and 19 Nov a night release had the whole stack up before 08:00 and the VM kept the night
-   size all session):
-   - **a deploy that starts the resting stack** (`mm deploy` -> `rest_cycle.py vm-size --wake`, before anything
-     starts, so nothing is stopped): the session size once the night's last rest time is over (NIGHTLY_RUN_MINUTES
-     before the morning start, 06:00: no rest can follow, so that stack is the session's); before it the night size
-     stays, for the heavy night jobs. Only when the switch failed and Docker does not answer does the deploy stop,
-     with nothing started;
-   - **the minutes before the morning start** (`align_step` in the watchdog -> `scripts\mm.ps1 vm-align`, once per
-     session morning, from WSL_VM_SWITCH_MINUTES + 5 min before MORNING_START until WSL_VM_SWITCH_MINUTES before it,
-     07:45-07:50): a stack that is up on another size is stopped the way the night rest stops it (both projects),
-     then the morning start runs (the switch, then everything up from the desired-stack record), so the collector is
-     back before the session window as on any morning. Refused, with nothing stopped (one `vm_align` row), while a
-     deploy, the snapshot, an external copy, a backtest rebuild, any job in the jobs container, a test run in WSL or
-     a container outside the production stack is going, and at any other time of day. The launch counts as the
-     morning's start attempt: the 08:00 start waits for it and takes over when it did not bring the stack up.
-   Inside the session window nothing ever restarts: the watchdog's warning and the `wsl-vm-size` incident say what was
-   tried, that the owner has no step today, and when the next automatic moment is.
-2. **Night rest** (`mm rest`, after the whole after-close chain, the stack just stopped): the night size, then the
-   nightly suite. The chain's heavy jobs therefore run on the session size: their heavy profile is held (OFF_IDLE, one
-   `jobs_heavy_held` row) because it is granted only on the night size (review 17 Nov 2026: a switch after the
-   collector's rest stopped the jobs container mid-chain; this way no running job is ever ended).
+**The rule: outside the session window the VM is always at the size of the part of the day** (owner 10 Dec 2026: "size
+rule is always getting missed due to some job or the other"). Only on a machine that opts in (user environment
+`MM_WSL_VM_SWITCH=1`). One function does every switch (`deploy/docker/rest_cycle.py` `do_vm_size`, the whole stack at
+rest). The stack is at rest at the morning start, at the night rest and when a deploy starts a resting stack; a
+**running** stack on the wrong size is handled by the watchdog (`align_step` -> `scripts\mm.ps1 vm-align`): it stops
+both projects, switches and starts everything again from the desired-stack record. So the night size comes right after
+the session window (before the after-close jobs), and the session size at 07:45. A running job or backtest never holds
+it (the jobs loop runs what is missing again at its start; a rebuild resumes). It is retried every 10 minutes until the
+size is right.
 
-Refused (one plain `vm_size` row in `rest-log.jsonl`, tried again at the next of the two moments, never an incident):
+Refused (one plain `vm_size` / `vm_align` row in `rest-log.jsonl`, tried again, never an incident):
 inside the session window or when it begins within WSL_VM_SWITCH_MINUTES (10, the longest a whole switch may take), a
 deploy or the rest holding the deploy lock, Compact-Disks.ps1's own refusals (the Run-Docker lock: a deploy, the nightly
 snapshot; the external-copy lock: Copy-BackupToDrive, Mirror-Archive, a compact; any running container; a test, gate,
@@ -1081,11 +1060,8 @@ A refused row names the containers that blocked it; the same containers blocking
 alert naming them. Every switch moment writes one line (`mm-start.log`, the rest row's `vm_switch`): switching ON/OFF,
 what this process sees and what the user environment holds (a mismatch means: restart the watchdog task).
 
-Session size 16 GB / 16 CPUs (owner 18 Nov 2026): the live containers' limits with jobs at its session limit plus the
-Docker reserve (14,304 MB) fit it, so the T-3804 exception of 17 Nov (12 GB session VM, 2,016 MB over) is deleted. The size warning compares the VM with the
-part of the day's size only, so this gap raises no warning. The heavy jobs profile asks for at most the VM's CPUs and
-its memory minus the Docker reserve: the owner's JOBS_CPUS_HEAVY 18 in the 16-CPU night VM gives 16, said in one plain
-line (`config` and `clamped` in the watchdog's jobs note and the rest-log row); the owner decides the value.
+The heavy jobs profile asks for at most the VM's CPUs (JOBS_HEAVY_LIVE_CPUS=0: all 22) and its memory minus the Docker
+reserve and the live services' use.
 
 The live services keep their limits (none is lowered: a session must never be starved); the budget counts their
 measured peaks. Only jobs is lowered, and it cannot overlap the tests: the shared heavy-work lock (`scripts/heavy-run.sh`

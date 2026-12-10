@@ -47,6 +47,12 @@ describe('T-3881 other stocks show today’s move', () => {
     expect(view.other[0].move.reason).toBe(`The price read did not answer for ${view.other[0].symbol}.`);
   });
 
+  it('T-4287: every one of today’s ideas is asked, also past twenty of your own stocks', () => {
+    const names = Array.from({length: 30}, (_, i) => `IDEA${String.fromCharCode(65 + (i % 26))}${i}`);
+    const view = groupBySymbol(names.map(story), {ideas: names});
+    expect([...symbolsNeedingPrice(view, new Map())].sort()).toEqual([...names].sort());   // old code: the first 20 only
+  });
+
   it('a close made from the recorded minute bars is said so on the row (the broker labels it closeFrom), a day bar is not', () => {
     const prices = {prices: [
       {symbol: 'ABB', ltp: 7070, close: 7000, priceBasis: 'DAY_CLOSE', priceAsOf: '2026-11-19T15:30:00+05:30', closeFrom: 'MINUTE_BARS'},

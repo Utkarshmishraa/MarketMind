@@ -106,9 +106,16 @@ if ($hold.Held) {
     exit 0
 }
 
+# 10 Dec 2026: held for the whole run (released when this process ends), so Compact-Disks.ps1 and the WSL size switch
+# never stop Docker under any of its steps. A test's own snapshot root never takes the machine's lock.
+. (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
+$snapshotLock = New-MmMutex $(if ($SnapshotRoot) { "Global\MarketMind-NightlySnapshot-test-$PID" } else { 'Global\MarketMind-NightlySnapshot' })
+try { [void]$snapshotLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { }
+
 $before = @(Get-ChildItem -LiteralPath $snapRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
 # T-2147: the docker CLI lost its engine (Docker Desktop or the engine restarted): not a fault of the snapshot itself
-$engineDropped = 'context canceled|client connection is closing|error during connect|Cannot connect to the Docker daemon'
+# 10 Dec 2026 04:57: the engine was killed mid-run and the CLI said only 'error waiting for container: unexpected EOF'
+$engineDropped = 'context canceled|client connection is closing|error during connect|Cannot connect to the Docker daemon|error waiting for container: unexpected EOF'
 function ConvertTo-MmArgument([string]$Value) {
     # one command-line argument, quoted by the Windows rules (backslashes before a quote doubled)
     if ($Value -ne '' -and $Value -notmatch '[\s"]') { return $Value }

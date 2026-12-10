@@ -23,7 +23,7 @@ export const CARD_MEANINGS = Object.freeze({
     help: 'Change in open calls and puts at the 5 strikes near the price since the first snapshot.',
   },
   signals: {
-    meaning: 'Which way fresh bets near the price point; one input of the direction score.',
+    meaning: 'What traders are doing at the strikes near the price; one input of the direction score.',
     help: 'Calls bought or puts written fit a rise; puts bought or calls written fit a fall. Untested.',
   },
   direction: {
@@ -40,7 +40,7 @@ export const CARD_MEANINGS = Object.freeze({
   },
   find: {
     meaning: 'Look up a stock or an option contract and open it on Charts.',
-    help: 'Type a contract, e.g. NIFTY NOV 23000 CE. The buttons open the chain and option charts.',
+    help: 'Type a contract, e.g. NIFTY Nov 23000 Call. The buttons open the chain and option charts.',
   },
   nolive: {
     meaning: 'Nothing on this page is current right now.',

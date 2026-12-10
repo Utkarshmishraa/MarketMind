@@ -18,6 +18,7 @@ import httpx
 import json
 import shared.session
 import sqlite3
+import threading
 from datetime import date, datetime, time, timezone
 from hashlib import sha256
 from shared.contracts import nearby_strike
@@ -85,6 +86,7 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
         self._ready = False
         self._closed_wire: dict[tuple, tuple] = {}   # T-2241: (from, to) -> (change marker, bytes, ETag)
         self._closed_kept: dict[tuple, tuple] = {}   # T-4199: (from, to) -> (change marker, monotonic at, closed trades body)
+        self._closed_lock = threading.Lock()   # T-4204: one closed-trades build at a time
         # T-2258: the positions answer shared by other services' reads: filter -> (built at, bytes) / the build running
         self._shared_positions: dict[str, tuple[float, bytes, int]] = {}   # (built at, bytes, change count at build)
         self._shared_builds: dict[str, asyncio.Future] = {}

@@ -34,7 +34,9 @@ param(
     [string]$SmokeDir = '',   # T-1416: where last-good.txt / good-history.txt live (tests point it elsewhere)
     [switch]$OlderThanLastGood,
     [switch]$DryRun,
-    [switch]$Force
+    [switch]$Force,
+    [string]$ExternalCopyRoot = '',   # default data-volumes.json after_close.external_copy (tests point it elsewhere)
+    [string]$RunDockerLockName = 'Global\MarketMind-RunDocker'
 )
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -47,6 +49,15 @@ if ($inSession -and -not $Force) { Write-Output "SKIP: market hours ($($ist.ToSt
 # a running release gate holds the VM's CPUs and memory: the cleanup's docker prune waits for the next run
 $gateRunning = @(& wsl.exe -d Ubuntu-22.04 -u root -- pgrep -f 'release-gate.sh' 2>$null).Count -gt 0
 if ($gateRunning -and -not $Force) { Write-Output 'SKIP: a release gate is running; the next scheduled cleanup takes it'; exit 0 }
+
+# 10 Dec 2026: held for the whole cleanup, so a disk compact or a WSL size switch never stops Docker or WSL under it,
+# and it never prunes beside a deploy or a snapshot. Busy: this run is skipped, the next one takes it. -Force does not
+# override it.
+. (Join-Path $PSScriptRoot 'RunDockerLock.ps1')
+if (-not $DryRun) {
+    try { $cleanupLock = Enter-RunDockerLock -Action 'cleanup' -WaitMinutes 0 -Name $RunDockerLockName }
+    catch { Write-Output 'SKIP: a deploy, the nightly snapshot or a disk compact is running; the next cleanup takes it'; exit 0 }
+}
 
 $removed = New-Object System.Collections.Generic.List[string]
 function Drop([string]$path) {
@@ -147,6 +158,39 @@ if (-not $DryRun) {
     $agentOut = & wsl.exe -d Ubuntu-22.04 -u root -- bash /mnt/d/MarketMind/scripts/wsl-run.sh /mnt/d/MarketMind/scripts/agent-scratch-cleanup.sh 2>$null
     $removed.Add("agents: $(@($agentOut) | Select-Object -Last 1)")
 }
+# 8. owner 10 Dec 2026 ("all these kind of cleanup should be part of the nightly rest every day"): caches and outputs that
+#    rebuild themselves. Each step logs one line; no live store, backup, snapshot or archive file is touched here.
+#    8a. WSL package caches (pip, npm, the GPU shader cache): rebuilt on first use. Kept while a test, study, AI run or
+#        a package install uses WSL (or when WSL does not say).
+if (-not $DryRun) {
+    $using = "$(& wsl.exe -d Ubuntu-22.04 -u root -- bash -c "pgrep -fc '$MmWslBusyPattern|[p]ip install|[n]pm |[n]px '" 2>$null)".Trim()
+    if ($using -ne '0') { $removed.Add('wsl package caches kept: WSL is in use or did not answer') }
+    else {
+        $null = & wsl.exe -d Ubuntu-22.04 -u root -- bash -c "rm -rf /root/.cache/pip /root/.npm/_cacache /root/.npm/_npx /root/.nv/ComputeCache; apt-get clean" 2>$null
+        $removed.Add($(if ($LASTEXITCODE -eq 0) { 'wsl package caches removed' } else { "WARN: wsl package cache removal failed (exit $LASTEXITCODE)" }))
+    }
+} else { $removed.Add('wsl package caches (pip, npm, shader cache)') }
+#    (Test a day run folders are NOT cleaned here: their one owner is the after-close job backtest.sandbox.run_retention,
+#    which removes a run's files only behind a verified copy on the external drive and keeps the status files that stop
+#    an old request from being run again.)
+#    8c. owner 10 Dec 2026 ("automate deleting the safety copy after each close"): the rolling hourly safety copy (volume
+#        marketmind-prod-safety, ~20 GB) only covers the session window. Emptied after the close, and only once TODAY's
+#        after-close copy is verified on the external drive: its folder there carries COPIED_FROM, written after every
+#        file matched (copy_status.json is no proof: a failed copy and a snapshot copy write it too).
+function Test-MmSafetyCopyCovered([string]$Root, [string]$Day, [string]$Computer = $env:COMPUTERNAME) {
+    if (-not $Root) { return $false }
+    return Test-Path -LiteralPath (Join-Path $Root "$Computer-volume-backup-$Day\COPIED_FROM")
+}
+if ((Get-Command docker -ErrorAction SilentlyContinue) -and -not $inSession) {
+    if (-not $ExternalCopyRoot) { $ExternalCopyRoot = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'data-volumes.json') -Raw | ConvertFrom-Json).after_close.external_copy }
+    if (-not (Test-MmSafetyCopyCovered $ExternalCopyRoot $ist.ToString('yyyy-MM-dd'))) { $removed.Add("safety copy kept: no verified after-close copy of today on the external drive") }
+    elseif ($DryRun) { $removed.Add("safety copy volume would be emptied (today's after-close copy is on the external drive)") }
+    else {
+        & docker run --rm --network none --user 0 --entrypoint sh -v marketmind-prod-safety:/v marketmind/ai:prod -c 'find /v -mindepth 1 -delete' 2>&1 | Out-Null
+        $removed.Add($(if ($LASTEXITCODE -eq 0) { "safety copy volume emptied (today's after-close copy is on the external drive)" } else { "WARN: the safety copy volume was not emptied (exit $LASTEXITCODE)" }))
+    }
+}
+
 # 6. T-1571: finished agent worktrees in .claude\worktrees (merged into develop, clean, idle > 2 h, not locked by a
 #    running agent). Windows git only, never WSL git (COMMANDS.md Known problem 19). Lists what it removes first.
 if (Get-Command git -ErrorAction SilentlyContinue) {

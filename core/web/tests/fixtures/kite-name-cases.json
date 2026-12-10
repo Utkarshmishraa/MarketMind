@@ -1,5 +1,5 @@
 {
- "_about": "The contract display-name parity: ONE list of cases for the two implementations of a contract's name, Python shared.contracts.kite_names (kite_display_name, contract_name, short_contract) and the web (lib/personal-trades kiteDisplayName and contractName, components/trades/trades-words contractWords). Read by ideas/tests/test_t4309_kite_name_parity.py and core/web/tests/t4309-kite-name-parity.test.js; a case one side cannot meet is a drift to fix, never a case to drop.",
+ "_about": "The contract display-name parity: ONE list of cases for the two implementations of a contract's name, Python shared.contracts.kite_names (kite_display_name, contract_name, short_contract) and the web (lib/personal-trades kiteDisplayName and contractName, components/trades/trades-words shortContract). Read by ideas/tests/test_t4309_kite_name_parity.py and core/web/tests/t4309-kite-name-parity.test.js; a case one side cannot meet is a drift to fix, never a case to drop.",
  "KITE_NAME_CASES": {
   "display": [
    {
@@ -391,6 +391,10 @@
    {
     "in": "NIFTY JAN FUT",
     "out": "NIFTY Jan future"
+   },
+   {
+    "in": "BANKNIFTY JAN FUT",
+    "out": "Bank NIFTY Jan future"
    },
    {
     "in": "NIFTY 2nd w JAN 25000 CE",

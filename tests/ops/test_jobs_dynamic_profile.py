@@ -29,7 +29,11 @@ def _load(name: str, rel: str):
 
 
 wd = _load("watchdog_dynamic_profile", "deploy/docker/watchdog.py")
-CONF = wd.POLICY.load_conf()
+LIVE_CONF = wd.POLICY.load_conf()
+# the profile's behaviour is tested with its own heavy values, VM size and CPUs kept for the live services; the owner's
+# live values are asserted once, below
+CONF = {**LIVE_CONF, "WSL_VM_NIGHT_MEMORY_MB": "22528", "JOBS_HEAVY_LIVE_CPUS": "2", "JOBS_CPUS_HEAVY": "18",
+        "JOBS_MEMORY_HEAVY_MB": "12288", "JOBS_CPUS_OFF_MARKET": "4", "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT": "85", "JOBS_HEAVY_WINDOWS_RAM_HOLD": "1"}
 N = {k: float(CONF[k]) for k in ("JOBS_CPUS_SESSION", "JOBS_CPUS_OFF_MARKET", "JOBS_CPUS_HEAVY", "JOBS_MEMORY_MB",
                                  "JOBS_MEMORY_HEAVY_MB", "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT")}
 JOBS = f"{wd.PROJECT}-jobs"
@@ -80,7 +84,7 @@ def update(cpus, memory_mb=None):
 
 def test_the_profile_values_are_the_owner_config():
     # the 14 Nov rebuild config for heavy jobs; small otherwise; the heavy CPUs fit the 22-CPU VM ceiling
-    assert (N["JOBS_CPUS_HEAVY"], N["JOBS_MEMORY_HEAVY_MB"]) == (18, 12288)
+    assert tuple(float(LIVE_CONF[k]) for k in ("JOBS_CPUS_HEAVY", "JOBS_MEMORY_HEAVY_MB", "JOBS_HEAVY_LIVE_CPUS")) == (22, 12288, 0)
     assert N["JOBS_MEMORY_MB"] < N["JOBS_MEMORY_HEAVY_MB"] and N["JOBS_CPUS_OFF_MARKET"] < N["JOBS_CPUS_HEAVY"] <= 22
     jobs = yaml.safe_load((ROOT / "deploy/docker/compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]
     assert float(jobs["cpus"]) == N["JOBS_CPUS_SESSION"]                       # a recreated container starts small
@@ -100,7 +104,7 @@ def test_t3804_the_heavy_profile_needs_the_night_size_of_the_wsl_vm(tmp_path):
     # owner 17 Nov 2026: where the size switches (MM_WSL_VM_SWITCH=1) the VM is 12 GB until the night rest; 12 GB of jobs
     # in it would starve the live services. Below the night size (or unknown) a heavy job stays at OFF_IDLE, said plainly.
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
-    session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
+    session_vm = 16384 * 0.975   # a daytime VM below the night size, whatever ops.conf holds today
     for vm in ((session_vm, 12), None):
         note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", vm=vm, switch=True)
         assert note["profile"] == "OFF_IDLE" and "not the night size" in note["held"] and calls == []
@@ -114,7 +118,7 @@ def test_t3804_with_the_switch_off_the_heavy_profile_is_never_held_for_the_vm_si
     # night-size hold, only the clamp to what the VM has with room for the live services (T-3863); an unknown size is
     # held at the idle profile (T-3863: read the VM, never assume it)
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
-    session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
+    session_vm = 16384 * 0.975   # a daytime VM below the night size, whatever ops.conf holds today
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(session_vm, 12))
     room = min(int(CONF["JOBS_MEMORY_HEAVY_MB"]), int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]) - LIVE_MB))   # 16 GB session VM: the heavy ask is the bound
     assert note["profile"] == "OFF_HEAVY" and "held" not in note and calls == update(10, room)
@@ -157,6 +161,13 @@ def test_t3804_the_heavy_memory_never_exceeds_the_vm_minus_the_docker_reserve():
     assert f"and {room / 1024:.1f} of 21.5 GB" in out["clamped"] and "JOBS_MEMORY_HEAVY_MB 22000" in out["clamped"]
     plain = wd.heavy_target(idle, CONF, "running: backtest_run", 40.0, (22000.0, 24), live_used_mb=0.0)
     assert plain["memory_mb"] == N["JOBS_MEMORY_HEAVY_MB"] and plain["cpus"] == N["JOBS_CPUS_HEAVY"] and "clamped" not in plain
+
+
+def test_the_owners_pc_never_keeps_a_night_job_small_for_windows_memory():
+    # owner 10 Dec 2026: "size rule is always getting missed due to some job or the other"
+    idle = wd.jobs_cpu_target(NIGHT, LIVE_CONF)
+    out = wd.heavy_target(idle, LIVE_CONF, "running: research_rules", 96.5, (22528.0, 22), live_used_mb=4000.0)
+    assert (out["profile"], out["cpus"], out["memory_mb"]) == ("OFF_HEAVY", 22, 12288) and "held" not in out
 
 
 def test_off_market_without_a_heavy_job_stays_idle(tmp_path):

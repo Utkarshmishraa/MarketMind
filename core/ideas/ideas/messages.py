@@ -79,6 +79,22 @@ def name(idea: Idea) -> str:
     return idea.contract["label"] if idea.contract else idea.symbol
 
 
+def action_head(event: IdeaEvent) -> str:
+    """T-3972: what the alert's title leads with, in a few words, from the plan the event already holds (the engine's own
+    stop move, T-1222; no new level, never an order). '' for an event with nothing to do: the title keeps its own words."""
+    kind = event.type
+    if kind.startswith("TARGET_") and kind != "TARGET_HIT" and not (event.detail or {}).get("final"):
+        number = int(kind.split("_")[1])
+        return f"Stop now at {'cost' if number == 1 else f'target {number - 1}'}: "
+    if kind.startswith("TARGET_"):
+        return "Take profit: "
+    if kind in ("STOP_HIT", "TRAILING_STOP_HIT", "TIME_EXIT", "EXPIRY_EXIT"):
+        return "Exit: "
+    if kind in ("IDEA_CANCELLED", "IDEA_EXPIRED"):
+        return "Do not enter: "
+    return ""
+
+
 def is_final(event: IdeaEvent) -> bool:
     """The event that closes the idea (a stop, a time / expiry exit, the last target)."""
     return closes_idea(event.type, (event.detail or {}).get("final"))

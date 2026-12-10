@@ -8,7 +8,9 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {paneLines, snippetRead, snippetWindow, snippetWords} from '../components/chart/snippet-model.js';
+import {paneLines, snippetRead, snippetWords} from '../components/chart/snippet-model.js';
+import {spreadLabels} from '../lib/chart-scale';
+import {snippetWindow} from '../lib/chart-candle-time';
 import {SnippetWords} from '../components/chart/TriggerSnippet.jsx';
 import {CARD_NAMES, caseCardIds, caseStrings, urgencyOf} from '../components/desk/case/case-model.js';
 import {ideaCards} from '../components/desk/case/IdeaCase.jsx';
@@ -95,20 +97,47 @@ describe('which candles are drawn and which one is the signal', () => {
 });
 
 describe('the lines of each pane', () => {
-  it('the underlying carries the level that broke and where the idea fails; the option its entry, zone, stops and targets', () => {
-    expect(paneLines(TRIGGER, 'underlying').map(l => l.id)).toEqual(['broke', 'invalidation']);
+  it('by default only the five lines that matter: the key level on the underlying; entry, stop, T1, T2 on the option', () => {
+    expect(paneLines(TRIGGER, 'underlying').map(l => l.id)).toEqual(['broke']);
     expect(paneLines(TRIGGER, 'underlying')[0].title).toBe('Broke above 25,300.00');
-    const own = paneLines(TRIGGER, 'contract');
-    expect(own.map(l => l.id)).toEqual(['entry', 'zone', 'stop', 'stop0', 't1', 't2', 't3']);
-    expect(own.find(l => l.id === 'stop0').title).toBe('Stop at start 101.25');
-    expect(paneLines(TRIGGER, 'single').map(l => l.id)).toEqual(['broke', 'entry', 'zone', 'stop', 'stop0', 't1', 't2', 't3']);
+    expect(paneLines(TRIGGER, 'contract').map(l => l.id)).toEqual(['entry', 'stop', 't1', 't2']);
+    expect(paneLines(TRIGGER, 'single').map(l => l.id)).toEqual(['broke', 'entry', 'stop', 't1', 't2']);
   });
 
-  it('draws only what the idea stored: no zone, no second stop and a breakdown say so', () => {
+  it('the one switch adds the rest: the entry zone, where the stop started, T3 and the invalidation', () => {
+    const own = paneLines(TRIGGER, 'contract', true);
+    expect(own.map(l => l.id)).toEqual(['entry', 'stop', 't1', 't2', 'zone', 'stop0', 't3']);
+    expect(own.find(l => l.id === 'stop0').title).toBe('Stop at start 101.25');
+    expect(paneLines(TRIGGER, 'underlying', true).map(l => l.id)).toEqual(['broke', 'invalidation']);
+  });
+
+  it('draws only what the idea stored: a missing target and a breakdown say so', () => {
     const lean = {...TRIGGER, levels: {broke: 25300, direction: 'down', entry: 120.5, stop_now: 101.25, stop_initial: 101.25, targets: []}};
-    expect(paneLines(lean, 'contract').map(l => l.id)).toEqual(['entry', 'stop']);
+    expect(paneLines(lean, 'contract', true).map(l => l.id)).toEqual(['entry', 'stop']);
     expect(paneLines(lean, 'underlying')[0].title).toBe('Broke below 25,300.00');
     expect(paneLines({}, 'contract')).toEqual([]);
+  });
+});
+
+describe('line labels never overlap', () => {
+  const GAP = LAYOUT.snippet.labelH;
+  const apart = out => out.map(t => t.y).sort((a, b) => a - b).every((y, i, all) => !i || y - all[i - 1] >= GAP);
+
+  it('lines at the same or nearly the same price get labels a full label apart', () => {
+    const out = spreadLabels([{id: 'entry', y: 100}, {id: 'stop', y: 101}, {id: 't1', y: 100}, {id: 't2', y: 103}], {gap: GAP, min: GAP / 2, max: 280});
+    expect(apart(out)).toBe(true);
+    expect(out.map(t => t.id)).toEqual(['entry', 'stop', 't1', 't2']);
+  });
+
+  it('labels crowded at the bottom edge are pulled back up inside the chart, still apart', () => {
+    const out = spreadLabels([{id: 'a', y: 270}, {id: 'b', y: 275}, {id: 'c', y: 279}], {gap: GAP, min: GAP / 2, max: 272});
+    expect(apart(out)).toBe(true);
+    expect(Math.max(...out.map(t => t.y))).toBeLessThanOrEqual(272);
+  });
+
+  it('labels already apart stay where their lines are', () => {
+    const out = spreadLabels([{id: 'a', y: 40}, {id: 'b', y: 120}], {gap: GAP, min: 8, max: 280});
+    expect(out.map(t => t.y)).toEqual([40, 120]);
   });
 });
 

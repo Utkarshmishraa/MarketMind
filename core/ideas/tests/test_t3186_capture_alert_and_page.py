@@ -110,3 +110,16 @@ def test_the_data_page_carries_the_newest_backfill_line_and_it_never_raises_the_
     view = dc.build_view(CLOSED, schedule=SCHEDULE, live={}, record=None, record_error="x", engine=None, engine_error="x", night=None, backfill=line)
     plain = dc.build_view(CLOSED, schedule=SCHEDULE, live={}, record=None, record_error="x", engine=None, engine_error="x", night=None)
     assert view["backfill"] == line and view["level"] == plain["level"] and plain["backfill"] is None
+
+
+def test_the_data_page_carries_the_newest_data_quality_rows_by_index(tmp_path):
+    folder = tmp_path / "reconcile"
+    folder.mkdir()
+    row = {"integrity": {"suspect_bars": 2, "repeated_minutes": 1}, "plain": "NIFTY: index 375/375 minutes"}
+    (folder / "sla-2026-11-06.json").write_text(json.dumps({"session": "2026-11-06", "roots": {"NIFTY": row}}), encoding="utf-8")
+    quality = dc.read_quality(tmp_path)
+    assert (quality["session"], quality["word"], quality["tone"]) == ("2026-11-06", "3 bad bars", "check")
+    assert quality["lines"] == [row["plain"]] and dc.read_quality(tmp_path / "none") is None
+    view = dc.build_view(CLOSED, schedule=SCHEDULE, live={}, record=None, record_error="x", engine=None, engine_error="x", night=None, quality=quality)
+    plain = dc.build_view(CLOSED, schedule=SCHEDULE, live={}, record=None, record_error="x", engine=None, engine_error="x", night=None)
+    assert view["quality"] == quality and view["level"] == plain["level"] and plain["quality"] is None

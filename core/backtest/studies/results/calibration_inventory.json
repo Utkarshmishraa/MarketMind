@@ -483,7 +483,7 @@
     "core/trades/order_history.py",
     "core/ideas/config_context.py"
    ],
-   "meaning": "Minimum contracts traded today.",
+   "meaning": "Minimum lots traded today.",
    "why": "Liquidity cuts of the approval gate (bid-ask spread, volume, open interest). The one-session study of 17 Oct and the 6 Nov fits (14 sessions, insufficient) did not set them.",
    "next": "Option quote tape plus outcome of each alert for 40 sessions (about mid-December 2026), then the pre-registered cut study.",
    "data": "partial",

@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageLayout, Chip } from '@/components/ui';
+import CardGrid from '@/components/ui/CardGrid';
+import { rankCards } from '@/lib/ui-core/page-frame';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import s from './InsightScreen.module.css';
@@ -101,6 +103,16 @@ const MAXPAIN_WHY = 'Max pain (◇): least total option value at expiry, ATM ±2
  */
 export const oiAnswered = reads => Boolean(reads?.oi?.data || reads?.oi?.error);
 
+/** Brings a card into view, first opening the "More readings" fold it sits in. -> false while it is not drawn yet. */
+export function revealCard(id, doc = document) {
+  const el = doc.querySelector(`[data-card="${id}"]`);
+  if (!el) return false;
+  const fold = el.closest?.('details');
+  const show = () => el.scrollIntoView({ block: 'start' });
+  if (fold && !fold.open) { fold.open = true; requestAnimationFrame(() => requestAnimationFrame(show)); } else show();   // the grid places its cards once shown
+  return true;
+}
+
 const LEARN_KEY = 'marketmind.mi.v2.learn';
 const {readLearn, writeLearn} = createLearnPreference(LEARN_KEY, {enabledValue: '1', disabledValue: '0'});
 
@@ -145,8 +157,7 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
   const pvoShown = useRef(!initial.pvo);
   useEffect(() => {   // T-1062 / T-4052: an alert link brings the Price vs OI card into view once it is drawn
     if (pvoShown.current) return;
-    const el = document.querySelector(`[data-card="${TOOL_ROWS.pvo}"]`);
-    if (el) { pvoShown.current = true; el.scrollIntoView({ block: 'start' }); }
+    if (revealCard(TOOL_ROWS.pvo)) pvoShown.current = true;
   });
   // T-996: the Direction by index card reads the four indices' rule decisions once the OI read has answered (T-1439)
   // owner 16 Nov 2026: every recorded index of the shared list (the four NSE ones while it is unread)
@@ -172,16 +183,15 @@ export default function InsightScreen({ initial = {}, renderers = DEFAULT_RENDER
     setStrike: v => { setStrike(v); setChartRequest(null); },
     // T-3663 / T-3681: a chart (CHART_ROWS) is never a popup: asking for it picks it in the chart area and brings the area into view
     // T-4052: Price vs OI and the Strike build-up lab are always-open cards (TOOL_ROWS): their buttons bring the card into view
-    openDrawer: id => (CHART_ROWS[id] ? (setUi(u => ({ ...u, charts: toggleChart(u.charts, id, { only: true }) })),
-      document.querySelector(`[data-card="${CHART_AREA}"]`)?.scrollIntoView({ block: 'start' }))
-      : TOOL_ROWS[id] ? document.querySelector(`[data-card="${TOOL_ROWS[id]}"]`)?.scrollIntoView({ block: 'start' })
+    openDrawer: id => (CHART_ROWS[id] ? (setUi(u => ({ ...u, charts: toggleChart(u.charts, id, { only: true }) })), revealCard(CHART_AREA))
+      : TOOL_ROWS[id] ? revealCard(TOOL_ROWS[id])
         : setDrawers(cur => [...cur.filter(x => x !== id), id])),
     toggleChart: id => setUi(u => ({ ...u, charts: toggleChart(u.charts, id) })),
     closeDrawer: id => setDrawers(cur => (id ? cur.filter(x => x !== id) : [])),
     // T-3663: the option chart is its own full-width row (no popup): a strike's chart button loads it there and brings it into view
     openChart: (sym, k, type) => { setSymbol(sym); setStrike({ strike: k, type }); setQ('q3'); setChartRequest({ symbol: sym, strike: k, optionType: type, at: Date.now() });
       setUi(u => ({ ...u, charts: toggleChart(u.charts, 'optionChart', { only: true }) }));
-      requestAnimationFrame(() => document.querySelector(`[data-card="${CHART_AREA}"]`)?.scrollIntoView({ block: 'start' })); },
+      requestAnimationFrame(() => revealCard(CHART_AREA)); },
     openTerm: id => setUi(u => ({ ...u, term: id })),
     closeTerm: () => setUi(u => ({ ...u, term: '' })),
     setBandWhy: id => setUi(u => ({ ...u, bandWhy: id })),
@@ -474,7 +484,10 @@ export function InsightScreenView(props) {
   const shellSession = useShellSession();
   const { ctx, kpis, cards, demoView, untracked } = optionsScreen({ ...props, shellSession });
   const drawnOrder = useRef(null);
-  const kept = keepCardOrder(drawnOrder.current, gridCards(cards, extraCards, layoutPhase(shellSession)));
+  // owner 9 Dec 2026 (the page did not say where to look): the verdict ("What to check now") is not one card of the balanced
+  // grid, where the column fit could place it third; it is the band right under the key figures, and the grid holds the rest
+  const verdict = cards.find(c => c.id === 'check') || null;
+  const kept = keepCardOrder(drawnOrder.current, gridCards(cards.filter(c => c !== verdict), extraCards, layoutPhase(shellSession)));
   if (kept.cards.length) drawnOrder.current = kept.ids;
   // T-3663 / T-3681: the chart area follows every card as a full-width row (layout.json grid.fullRow), once the grid is placed
   const tablesOn = kept.cards.length > 0 && !untracked;   // T-3984: an index market-data does not record has no tables or charts
@@ -488,17 +501,50 @@ export function InsightScreenView(props) {
       {demoView.label ? <span className="ui-sr">{demoView.label}</span> : null}
       {/* T-1666: the chart drawers are drawn in the page's one drawer: a chart opened from a card's drawer stacks on it */}
       {/* T-4052: one label for every index, so the cards keep one order and one place whichever index is shown */}
-      <PageSpotContext.Provider value={{ spot: ctx.frozen?.frozen || !isNum(ctx.data.oi?.data?.spot_price) ? null : ctx.data.oi.data.spot_price, at: ctx.data.oi?.data?.timestamp || null }}>
-      <PageLayout label="Option chain" kpis={kpis} cards={orderedCards} top={<ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />}
+      <PageSpotContext.Provider value={{ symbol, spot: ctx.frozen?.frozen || !isNum(ctx.data.oi?.data?.spot_price) ? null : ctx.data.oi.data.spot_price, at: ctx.data.oi?.data?.timestamp || null }}>
+      {/* owner 9 Dec 2026 (a user does not know what to look at): the key figures, then the one verdict, then the chain;
+          every other reading is one press away. A page with no verdict (not recorded, no live data) shows its card open. */}
+      <PageLayout label="Option chain" kpis={kpis} top={<><ShownLine symbol={symbol} updating={updating} oi={ctx.data.oi?.data} />{verdict ? <VerdictBand card={verdict} /> : null}</>}
         drawers={Object.keys(DRAWERS).filter(id => !CHART_ROWS[id] && !TOOL_ROWS[id]).map(id => (
         <ChartDrawer key={id} id={id} open={openDrawers.includes(id)} onClose={() => actions.closeDrawer(id)}>
           {() => drawerBody(id, ctx, chartRequest)}
         </ChartDrawer>
-      ))} />
-      {tablesOn ? <TablesSection ctx={ctx} indices={indices} /> : null}
+      ))}>
+        <Readings cards={orderedCards} fold={Boolean(verdict)} />
+        {tablesOn ? <TablesSection ctx={ctx} indices={indices} /> : null}
+      </PageLayout>
       </PageSpotContext.Provider>
       {ui.term ? <GlossaryCard id={ui.term} onClose={actions.closeTerm} /> : null}
     </main>
+  );
+}
+
+/** The secondary cards: folded under one line (which says when one of them could not be read or asks for action), so the
+ *  chain follows the verdict; unfolded when the page has no verdict. */
+export function Readings({ cards, fold = true }) {
+  if (!cards.length) return null;
+  const grid = <CardGrid cards={rankCards(cards)} label="Option chain: cards" />;
+  if (!fold) return grid;
+  const act = cards.filter(c => c.urgency === 'act').map(c => c.title);
+  return (
+    <details className={s.readings} data-testid="option-readings">
+      <summary>More readings, charts and contract search{act.length ? <span data-tone="act"> · check: {act.join(', ')}</span> : null}</summary>
+      {grid}
+    </details>
+  );
+}
+
+/** The page's first answer, full width under the key figures: the lean, its strength, the levels and what options cost, then
+ *  (collapsed) how they are worked out. The card's own body and detail, so an error or a loading state shows here too. */
+export function VerdictBand({ card }) {
+  return (
+    <section className={`ui-card ${s.verdict}`} data-testid="option-verdict" data-urgency={card.urgency} aria-label={card.title}>
+      <header className="ui-card-head"><h2 className="ui-card-title">{card.title}</h2></header>
+      <div className="ui-card-body">
+        {card.body}
+        {card.detail ? <details className={s.verdictWhy}><summary>How this is worked out</summary>{card.detail}</details> : null}
+      </div>
+    </section>
   );
 }
 

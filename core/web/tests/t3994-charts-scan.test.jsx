@@ -1,7 +1,7 @@
 // T-3994 / T-4192 (live 19 Nov 2026, after the 16:05 release): the Charts menu still wrote 'NIFTY NOV 25400 CE' and
 // 'BANKNIFTY JAN FUT' for a leg, and a leg with no display name wrote its bare trading symbol; an index option filed under
 // an exchange root (MIDCPNIFTY, NIFTYNXT50) said the root, not the index's name. Root cause: the menu and the chart title
-// named a leg from the service's raw name instead of the one contract wording (trades-words contractWords, then an index
+// named a leg from the service's raw name instead of the one contract wording (trades-words shortContract, then an index
 // root said as its plain name through lib/indices traderName, in chart/model contractLabel). This scan renders the whole Charts page with legs of
 // every index root and fails on any raw code in what a reader sees. SIMULATED legs, fixed clock; visible text only.
 import {describe, expect, it, vi} from 'vitest';

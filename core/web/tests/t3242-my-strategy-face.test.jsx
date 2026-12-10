@@ -7,7 +7,7 @@
 // order; a row's name opens the setup's whole record (every sentence that sat behind each old card's Details).
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {myStrategyOrder, neededTrades, strategyFace, strategyWarnings} from '../components/backtesting/my-strategy-model.js';
+import {myStrategyOrder, neededTrades, recordFigures, strategyFace, strategyWarnings, verdictOf} from '../components/backtesting/my-strategy-model.js';
 import {MyStrategiesTable, StrategyDetail, dayCard, myStrategiesCard} from '../components/backtesting/MyStrategyCards.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
 
@@ -41,12 +41,12 @@ describe('the order', () => {
   });
   it('T-3404: the one card lists every setup as a table row in that order; no setup says what will appear', () => {
     const card = myStrategiesCard({data: {my_strategies: {line: 'My strategy, not proven', strategies: ROWS}}});
-    expect(card).toMatchObject({id: 'my-strategies', title: 'My strategies', count: 6, urgency: 'info'});
+    expect(card).toMatchObject({id: 'my-strategies', title: 'What may raise live ideas', lead: true, count: 6, urgency: 'info'});
     const html = text(<DrawerProvider>{card.body}{card.full}</DrawerProvider>);   // UI spec RR9: the first rows on the face, the rest behind more
     expect([...html.matchAll(/data-family="MY_(\w+)"/g)].map(m => m[1])).toEqual(['proven', 'small', 'strong', 'weak', 'ungraded', 'off']);
-    expect(text(card.chip)).toContain('5 live · 2 with an edge');
+    expect(text(card.chip)).toContain('5 live · 0 paper only');
     const none = myStrategiesCard({data: {my_strategies: {line: 'x', strategies: []}}});
-    expect(text(none.body)).toMatch(/No setup yet: a setup you approve for live alerts appears here/);
+    expect(text(none.body)).toMatch(/No setup yet: a setup you approve appears here/);
     expect(myStrategiesCard({isError: true, error: new Error('HTTP 503')})).toMatchObject({state: 'na', reason: 'Could not be read: HTTP 503'});
   });
 });
@@ -86,8 +86,9 @@ describe('a card face', () => {
     const card = myStrategiesCard({data: {my_strategies: {line, strategies: [s]}}});
     const html = text(<DrawerProvider>{card.body}</DrawerProvider>);
     for (const words of ['selection bias', 'a long sentence', 'Weight:']) expect(html).not.toContain(words);
-    for (const words of ['Stock breakout, DEMA 9/20 · 45 min', 'Picked after the test', 'No edge', '−0.025 R', '10,649', 'aria-haspopup="dialog"']) expect(html).toContain(words);
+    for (const words of ['Stock breakout, DEMA 9/20 · 45 min', 'Picked after the test', 'No edge', 'not enough sessions', 'aria-haspopup="dialog"']) expect(html).toContain(words);
     const record = text(<StrategyDetail s={s} line={line} />);
+    for (const words of ['−0.025 R', '10,649']) expect(record).toContain(words);   // the backtest figures are in the record
     for (const words of ['Live alerts on', 'not proven', 'selection bias', 'a long sentence about x', 'Weight: Lost after time decay.', 'Without the expiry filter.', 'exploratory tuned'])
       expect(record).toContain(words);
     expect(card.urgency).toBe('watch');   // an idea today
@@ -119,5 +120,42 @@ describe('the day card', () => {
     const html = text(dayCard({session: null}).body);
     expect(html).toContain('First comparison');
     expect(html).not.toContain('<details');
+  });
+});
+
+describe('the verdict table figures (after costs, never a guess)', () => {
+  it('uses the live record from 30 results, else the named research run, else says not enough sessions', () => {
+    expect(recordFigures({forward: {trades: 40, win_pct: 50, profit_factor: 1.25}, nightly: {n: 900, win_pct: 60}}))
+      .toMatchObject({win: '50 %', ratio: '1.00 to 1', pf: '1.25', source: 'live, 40 trades'});
+    expect(recordFigures({forward: {trades: 4, win_pct: 75}, nightly: {n: 900, win_pct: 60}}))
+      .toMatchObject({win: '60 %', ratio: '1.50 to 1', pf: 'not enough sessions', source: 'research, 900 trades'});
+    expect(recordFigures({forward: {trades: 40, win_pct: 50}, nightly: null}).pf).toBe('not read');
+    expect(recordFigures({forward: null, nightly: {n: 12, win_pct: 60}})).toMatchObject({win: 'not enough sessions', ratio: 'not enough sessions', pf: 'not enough sessions'});
+  });
+  it('words the verdict: Proven, Small edge, No edge, else Not enough data', () => {
+    expect(['PROVEN', 'SMALL EDGE', 'NO EDGE', null].map(grade => verdictOf({grade}).word)).toEqual(['Proven', 'Small edge', 'No edge', 'Not enough data']);
+  });
+});
+
+describe('A setup the live edge gate holds to paper says "Paper only" with the reason, never "Alerts on"', () => {
+  const WHY = 'No proven edge yet: shown as a paper idea until its record earns a live alert';
+  const held = row('held', {paper_only: WHY});
+  const switches = {MY_held: {kind: 'strategy', key: 'MY_held', name: 'Setup held', on: true, switch: {name: 'strategy.MY_held'}}};
+
+  it('in the table, in its record and in the card\'s count', () => {
+    const table = text(<DrawerProvider><MyStrategiesTable list={[held]} line="L" switches={switches} /></DrawerProvider>);
+    expect(table).toContain('Paper only');
+    expect(table).toContain(WHY);
+    expect(table).not.toMatch(/Alerts on|Live alerts on/);
+    expect(table).toContain('aria-label="Setup held: paper only, switch off"');
+    const record = text(<StrategyDetail s={held} line="L" />);
+    expect(record).toContain('Paper only');
+    expect(record).not.toContain('Live alerts on');
+    const card = myStrategiesCard({data: {my_strategies: {line: 'x', strategies: [held, row('live', {grade: 'PROVEN'})]}}});
+    expect(text(card.chip)).toContain('1 live · 1 paper only');
+  });
+
+  it('comes after the setups that may alert, before the ones switched off', () => {
+    expect(ids(myStrategyOrder([row('off', {enabled: false}), held, row('live')]))).toEqual(['live', 'held', 'off']);
   });
 });

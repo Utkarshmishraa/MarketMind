@@ -29,8 +29,10 @@ export function priceLadder(row = {}) {
   const qty = isNum(row.qty) ? Math.abs(row.qty) : null;
   const lot = lotOf(row);
   const fromEntry = (p, units) => (entry == null || units == null ? null : Math.round(sign * (p - entry) * units * 100) / 100);
-  const steps = Array.isArray(row.file?.profit_steps?.steps) ? row.file.profit_steps.steps.filter(s => isNum(s?.premium)) : [];
-  const targets = (Array.isArray(row.file?.targets) ? row.file.targets : []).filter(t => isNum(t?.price) && isNum(t?.n));
+  // T-4256: a protection leg is judged by its pair's stop on the future: no target or profit step on the option's price
+  const protection = row.stop_of === 'pair';
+  const steps = !protection && Array.isArray(row.file?.profit_steps?.steps) ? row.file.profit_steps.steps.filter(s => isNum(s?.premium)) : [];
+  const targets = (!protection && Array.isArray(row.file?.targets) ? row.file.targets : []).filter(t => isNum(t?.price) && isNum(t?.n));
   const lastMove = (Array.isArray(row.file?.stop_moves) ? row.file.stop_moves : []).at(-1) || null;
 
   const priced = [];
@@ -42,7 +44,7 @@ export function priceLadder(row = {}) {
     if (s) used.add(s);
     priced.push({key: `t${t.n}`, kind: 'target', label: `Target ${t.n}`, price: t.price, reachedAt: t.hit_at || null, step: s || null});
   }
-  for (let n = TARGET_SLOTS; n >= 1; n -= 1) {
+  for (let n = protection ? 0 : TARGET_SLOTS; n >= 1; n -= 1) {
     if (!targets.some(t => t.n === n)) missing.beyond.push({key: `t${n}`, kind: 'target', label: `Target ${n}`, note: `No target ${n} set`});
   }
   for (const s of steps) {
@@ -56,7 +58,7 @@ export function priceLadder(row = {}) {
   else missing.stopEnd.push({key: 'entry', kind: 'entry', label: 'Entry', note: 'Your average price is not known'});
   // owner 12 Nov 2026: a hedge's protection leg carries the pair's stop, a price of the protected future, never of this
   // option: it gets no rung (it read +15.8 lakh at 24,810 on a 372 put), only a line saying where the stop is
-  if (row.stop_of === 'pair') missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Pair stop',
+  if (protection) missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Pair stop', onFuture: isNum(row.stop) ? row.stop : null,
     note: `${isNum(row.stop) ? row.stop.toFixed(2) : 'Not known'} on the protected future, not on this option`});
   else if (isNum(row.stop)) priced.push({key: 'stop', kind: 'stop', label: 'Stop', price: row.stop, moved: lastMove});
   else missing.stopEnd.push({key: 'stop', kind: 'stop', label: 'Stop', note: 'No stop is set'});

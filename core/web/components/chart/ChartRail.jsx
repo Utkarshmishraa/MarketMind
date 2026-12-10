@@ -74,7 +74,7 @@ export function ChartRail({sections, selectedKey, onSelect, currentWatchItem, ma
         {it.kind === 'watch' ? <button type="button" className={styles.watchRemove} aria-label={`Remove ${it.label} from manual watch`} onClick={() => onRemoveFromWatch(it.key)}>Remove</button> : null}
       </li>); })}
     {more > 0 ? <li><button type="button" className={styles.btn} data-testid="rail-more"
-      onClick={() => setPages(p => ({...p, [gid]: (p[gid] || 1) + 1}))}>Show {more} more of {(g.items.length - shownN).toLocaleString('en-IN')}</button></li> : null}
+      onClick={() => setPages(p => ({...p, [gid]: (p[gid] || 1) + 1}))}>Show {more} more{g.items.length - shownN > more ? ` of ${(g.items.length - shownN).toLocaleString('en-IN')}` : ''}</button></li> : null}
   </ul>;
   });
   const section = sec => (

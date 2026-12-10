@@ -24,7 +24,9 @@ function Get-RunDockerLockNotePath([string]$Name) {
 function Get-RunDockerLockHolderWords([string]$Action) {
     switch -Regex ($Action) {
         '^snapshot' { return 'the nightly snapshot' }
+        '^compact-disks$' { return 'the disk compact (Docker is stopped)' }
         '^compact' { return 'the nightly compaction' }
+        '^cleanup$' { return 'the daily cleanup' }
         '^migrate' { return 'the volume migration' }
         '^(up|build|down)$' { return 'another deploy or rollback' }
         '^(feed-up|feed-down)$' { return 'a collector deploy or the night rest' }
@@ -53,6 +55,32 @@ function Format-RunDockerLockHolder {
     return "$($Holder.Holder) (since $($Holder.Since.ToString('HH:mm')), $mins min ago, process $($Holder.Pid))"
 }
 
+# 10 Dec 2026: Compact-Disks.ps1 runs elevated and now HOLDS locks the others (not elevated) open: every lock grants the
+# current user full control, so an elevated creator never locks them out (they wait, as for any holder)
+function New-MmMutex([string]$Name) {
+    $rights = New-Object System.Security.AccessControl.MutexSecurity
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $rights.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule($user, 'FullControl', 'Allow')))
+    $created = $false
+    return New-Object System.Threading.Mutex($false, $Name, [ref]$created, $rights)
+}
+
+function Test-MmMutexHeld([string]$Name) {
+    # is it held now? Asked without keeping it (rest_cycle.py mutex_busy's question)
+    $m = $null
+    try {
+        if (-not [System.Threading.Mutex]::TryOpenExisting($Name, [ref]$m)) { return $false }
+        $got = $false
+        try { $got = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+        if ($got) { $m.ReleaseMutex() }
+        return (-not $got)
+    } catch { return $true }   # it exists but cannot be opened: treated as held
+    finally { if ($m) { $m.Dispose() } }
+}
+
+# a gate, the nightly suite, a study or an AI training / scoring run in WSL (rest_cycle.py WSL_BUSY_PATTERN is the same)
+$MmWslBusyPattern = '[r]un-gate.sh|[p]ytest|[v]itest|[p]laywright|[b]acktest.tools|[l]ora-venv|[a]iad.intelligence'
+
 function Enter-RunDockerLock {
     param(
         [Parameter(Mandatory)] [string]$Action,
@@ -60,7 +88,7 @@ function Enter-RunDockerLock {
         [string]$Name = 'Global\MarketMind-RunDocker',
         [string]$Holder = ''   # T-3796: how a waiter names this holder (default from -Action)
     )
-    $lock = New-Object System.Threading.Mutex($false, $Name)
+    $lock = New-MmMutex $Name
     $held = $false
     try { $held = $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) {
@@ -93,7 +121,7 @@ function Enter-MmExternalCopyLock {
         [double]$WaitMinutes = 20,
         [string]$Name = 'Global\MarketMind-ExternalCopy'
     )
-    $lock = New-Object System.Threading.Mutex($false, $Name)
+    $lock = New-MmMutex $Name
     $held = $false
     try { $held = $lock.WaitOne([TimeSpan]::FromMinutes($WaitMinutes)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) {

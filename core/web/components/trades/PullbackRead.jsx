@@ -67,6 +67,13 @@ export function factRows(f = {}) {
   ];
 }
 
+/** T-4295: true when the AI's record line ("AI right N of M; saying 'fails' every time: K of M") shows it right less often
+ *  than always saying 'fails' on the same reads: the card then says so beside the AI label. */
+export function aiWorseThanGuess(line) {
+  const m = /AI right (\d+) of \d+; saying 'fails' every time: (\d+) of \d+/.exec(line || '');
+  return Boolean(m) && Number(m[1]) < Number(m[2]);
+}
+
 /** The AI's part: its own call (T-3623: recorded and scored apart, never the verdict), or plainly why there is none. */
 export function answerWords(read, limitSeconds) {
   if (read.state === 'PENDING') return `AI ${read.verdict ? 'explanation' : 'read'} coming, up to ${limitSeconds} s`;
@@ -103,6 +110,7 @@ export function PullbackView({body}) {
     {verdict ? <p className={cs.head} data-testid="pullback-verdict"><Chip>{verdict.label}</Chip>
       <strong>{verdict.head}</strong> <span className={cs.state}>{verdict.words}</span></p> : null}
     <p className={verdict ? undefined : cs.head} data-testid="pullback-answer"><Chip tone="info">AI</Chip>
+      {aiWorseThanGuess(read.record_line) ? <Chip tone="mute" data-testid="pullback-worse-chip">worse than a simple guess</Chip> : null}
       {verdict ? <span>AI's own call, scored apart: </span> : null}<strong>{answerWords(read, body.limit_seconds)}</strong>
       {read.state === 'READY' && read.provider ? <span className={cs.state}>AI: {read.provider}{read.model ? ` (${read.model})` : ''}{typeof read.seconds === 'number' ? `, ${Math.round(read.seconds)} s` : ''}</span> : null}
     </p>

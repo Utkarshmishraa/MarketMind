@@ -1,5 +1,6 @@
 import s from './MarketInsight.module.css';
-import { DataStateBar, Dial, Panel, Stat } from './ui';
+import { useContext } from 'react';
+import { DataStateBar, Dial, Panel, Stat, PageSpotContext, pageSpotOf } from './ui';
 import { chainWalls } from '@/lib/option-context';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
 import { exactMoney } from '@/lib/ui-core/money.js';
@@ -16,6 +17,7 @@ import { indexName } from '@/lib/indices';
 export const crore = v => (isNum(v) ? `${exactMoney(v, { sign: true })} Cr` : DASH);
 
 export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, now }) {
+  const pageSpot = useContext(PageSpotContext);   // T-4191: the page's one spot
   const d = sm || {};
   const walls = chainWalls(oiData);   // T-2507 audit M9: the one walls reader
   const straddle = oiData?.straddle || d.straddle || null;
@@ -25,7 +27,7 @@ export function SmartMoneyBlock({ symbol, sm, oiData, error, loading, session, n
     <div className={s.column}>
       <div className={s.colHead}>
         <span className={s.colTitle}>{indexName(symbol)} OI-change premium flow</span>
-        <span className={`${s.mono} ${s.small}`}>SPOT: {price(oiData?.spot_price, 1)}</span>
+        <span className={`${s.mono} ${s.small}`}>SPOT: {price(pageSpotOf(pageSpot, symbol, oiData?.spot_price), 1)}</span>
       </div>
       <DataStateBar data={sm} error={error} loading={loading} session={session} now={now} />
       <Panel title={`Flow ${AGREEMENT_LABEL.toLowerCase()}`}>

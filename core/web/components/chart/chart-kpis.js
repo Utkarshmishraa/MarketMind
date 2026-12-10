@@ -7,7 +7,7 @@
 import {fixed} from '@/lib/ui-core/money.js';   // T-2507: the one price format (was chart/model.js fmtPrice)
 import {fmtQty} from './model';
 import {kpiQty, sentenceMoney} from '@/lib/ui-core/money.js';
-import {candleSession} from '@/lib/market-day';
+import {candleSession, indexDayFacts} from '@/lib/market-day';
 import {levelName} from './display';
 import {istDateKey, istDateWeekday} from '@/lib/ist-format';
 
@@ -23,6 +23,8 @@ export const CHANGE_BASIS = 'from the open';
 export const CHANGE_BASIS_HELP = "from the shown session's first candle open to the price now (not the previous close the market strip uses).";
 /** T-3813: what the price tile is with the market closed, beside the header strip's exchange close. */
 export const CLOSED_PRICE_HELP = day => `Market closed: the close of the last candle${day ? ` of ${day}` : ''}. The header strip shows the exchange's official closing price; for a stock that is an average of the last 30 minutes, so the two can differ.`;
+/** T-4224: the same for an index whose official close the feed sent: the header strip's own figure. */
+export const INDEX_CLOSE_HELP = day => `Market closed: the exchange's closing value of the index${day ? ` on ${day}` : ''}, the same figure as the header strip. The last intraday candle can end at a different value.`;
 
 /** T-2571: each Charts KPI tile's (?) text, the one place: what the number is and where it comes from, then what to do
  *  when it is amber or red. Plain words only (tests/t2567-kpi-help.test.js). Values of this chart go in each drawer. */
@@ -74,14 +76,17 @@ export function changeFromOpen(s, price, today = null) {
  * The KPIs in priority order: Price now, To your stop, To Target 1, Chart high-low, Volume today (always all five, T-2620).
  * `d` = deriveChart output, `view` = the chart view (title, option, trade), `staleSeconds` = the quote stale limit.
  */
-export function chartKpis({d, view, staleSeconds, loading = false, lines = null}) {
+export function chartKpis({d, view, staleSeconds, loading = false, lines = null, indexFeed = null}) {
   const option = Boolean(view?.option);
   const derivative = option || view?.basis === 'contract';   // T-4019: a future's volume is units too (lots x lot size), never shares
   const s = candleSession(d?.closed);   // T-2507 audit M13: the one candle-session summary
-  const last = finite(d?.lastPrice);
   const age = d?.age || {};
   const ageS = finite(age.secs);
   const closed = age.tone === 'CLOSED';
+  // T-4224: with the market closed an index's price is the exchange's close (indexDayFacts), never the last candle's
+  const shownDay = s ? istDateKey(new Date(s.lastTime * 1000)) : null;
+  const officialClose = closed && d?.indexSeries ? indexDayFacts(indexFeed, view?.chartSymbol, shownDay).close : null;
+  const last = officialClose ?? finite(d?.lastPrice);
   const base = {ageS, staleAfterS: finite(staleSeconds) ?? undefined, closed};
   const pending = (id, label, source) => ({id, label, value: null, loading: true, help: CHART_KPI_HELP[id], source});
   if (loading && !s && last === null) {
@@ -116,8 +121,13 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
       help: CHART_KPI_HELP.t1, detail: `${earlier}Target ${n + 1} ${fixed(price)}; rupees for ${fmtQty(qty)} ${reached ? 'beyond it' : 'there'}`,
       source: 'Your recorded target × quantity', ...base};
   };
-  const todayKey = closed || !d?.intraday ? null : d?.phase?.date || null;   // T-4169: while open, only today's session has a change from the open
-  const fromOpen = changeFromOpen(s, last, todayKey)?.pct ?? null;
+  // T-4169: while open, only today's session has a change from the open, on every candle size (live 10 Dec: the 1D chart
+  // set Wed's day move beside Thursday's live price)
+  const todayKey = closed ? null : d?.phase?.date || null;
+  // before today's first closed candle, today's open comes from the index feed, or from the day candle still forming
+  const forming = todayKey && !d?.intraday && d?.forming && istDateKey(new Date(d.forming.time * 1000)) === todayKey ? finite(d.forming.open) : null;
+  const dayOpen = todayKey && d?.indexSeries ? indexDayFacts(indexFeed, view?.chartSymbol, todayKey).open ?? forming : forming;
+  const fromOpen = changeFromOpen(s, last, todayKey)?.pct ?? (dayOpen && last !== null ? (last - dayOpen) / dayOpen * 100 : null);
   // UI WP-2 (spec CH1, owner review 16 Nov: "Price now: Top strip", "To your stop: No trade", "Volume today: None" on an
   // index): the trade tiles only with an open trade; otherwise the distance to the nearest level above and below. An
   // index shows its price (its change from the open on a tile of its own, in volume's place). Always five tiles (T-2620).
@@ -145,7 +155,7 @@ export function chartKpis({d, view, staleSeconds, loading = false, lines = null}
         : fromOpen === null || index ? undefined : `${fromOpen > 0 ? '+' : ''}${fromOpen.toFixed(1)} % ${CHANGE_BASIS}${closedPrice && sessionDay ? `, ${sessionDay}` : ''}`,
       changeValue: index ? undefined : fromOpen ?? undefined, changeKind: 'price',
       state: AGE_STATE[age.tone] || 'info', help: CHART_KPI_HELP.price,
-      detail: (closedPrice ? `${CLOSED_PRICE_HELP(sessionDay)} Change: ${CHANGE_BASIS_HELP}` : `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`).replace(/\s+/g, ' ').trim(),
+      detail: (closedPrice ? `${(officialClose === null ? CLOSED_PRICE_HELP : INDEX_CLOSE_HELP)(sessionDay)} Change: ${CHANGE_BASIS_HELP}` : `${age.text || ''} Change: ${CHANGE_BASIS_HELP}`).replace(/\s+/g, ' ').trim(),
       unit: option ? 'premium' : undefined, source: 'candles last · price stream · change from the session open', ...base},
     !tradeOpen ? levelTile('above', 1)
     : stop === null || last === null

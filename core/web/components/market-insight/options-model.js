@@ -229,8 +229,9 @@ const strikesText = list => list.map(k => numberText(k)).join(', ');
 export const LEAD_NOTE = 'Plain reading of Kite option positions: what changes fit, not who traded. Untested; not advice.';
 
 /**
- * The Near-price signals card's lead (T-3218): which way the new and closing positions near the price lean, with the
- * strongest one in words ("Leans up: puts being written at 25,000, which fits a bet that the index stays above it.").
+ * The Near-price signals card's lead (T-3218): the strongest new or closing position near the price in words ("Puts being
+ * written at 25,000, which fits a bet that the index stays above it."). The page has one verdict (What to check now), so
+ * this line never says which way the index leans (owner 9 Dec 2026); `lean` only ranks the card.
  * `near` = nearPriceSignals(); `closed` = the market is closed (the line is the last session's).
  * -> {lean: 'up' | 'down' | 'mixed', text}; null without classified strikes.
  */
@@ -250,13 +251,14 @@ export function nearPriceLead(near, { closed = false, mark = null } = {}) {
   const up = weight('up'), down = weight('down');
   const lean = up > 0 && up >= CLEAR_LEAN * down ? 'up' : down > 0 && down >= CLEAR_LEAN * up ? 'down' : 'mixed';
   let text;
-  if (lean === 'mixed') text = `No clear lean near the price: ${said(top('up'))}, but ${said(top('down'))}.`;
+  if (lean === 'mixed') text = `Mixed near the price: ${said(top('up'))}, but ${said(top('down'))}.`;
   else {
     const i = top(lean);
-    text = `Leans ${lean}: ${said(i)}, which fits ${FITS[`${i.leg}-${i.cls}`](i.strikes.length === 1)}.`;
+    const words = said(i);
+    text = `${words[0].toUpperCase()}${words.slice(1)}, which fits ${FITS[`${i.leg}-${i.cls}`](i.strikes.length === 1)}.`;
   }
   // T-3980: a lean read on old quotes or an untraded chain is said as such, never as a plain lean
-  if (mark) return { lean: 'mixed', marked: true, text: `No lean stated: ${mark.label.toLowerCase()}.${mark.reason ? ` ${mark.reason}.` : ''}` };
+  if (mark) return { lean: 'mixed', marked: true, text: `Nothing read from these: ${mark.label.toLowerCase()}.${mark.reason ? ` ${mark.reason}.` : ''}` };
   return { lean, text: closed ? `${LAST_SESSION_PREFIX}${text}` : text };
 }
 

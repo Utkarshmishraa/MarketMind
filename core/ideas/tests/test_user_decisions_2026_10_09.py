@@ -39,7 +39,9 @@ def test_committed_config_has_no_stock_count_cap_and_keeps_the_old_cap():
 
 def test_without_the_stock_cap_every_stock_idea_notifies_whatever_its_score():
     ideas = [stock(n) for n in range(12)] + [stock(20, score=59.0)]
-    apply_notification_budget(ideas, PARAMS)
+    params = copy.deepcopy(PARAMS)
+    params["notifications"]["max_live_per_day"] = None   # owner 9 Dec 2026: the shipped daily cap is its own test (test_edge_only_live_ideas)
+    apply_notification_budget(ideas, params)
     assert all(i.notify for i in ideas)
 
 

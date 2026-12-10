@@ -97,7 +97,27 @@ _QUOTED_KEY = re.compile(r"(?:\bthe )?[`'\"]([A-Za-z][A-Za-z0-9_]*)[`'\"]( row\b
 _SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 
 
+# live 10 Dec 2026: "This idea fired due to NEW IDEA event at 09:30:00 IST on 2026-12-10": event codes and machine dates
+# are not words for a reader
+_EVENT_CODES = ((re.compile(r"\b(?:an? |the )?NEW[ _]IDEA(?: event)?\b"), "a new alert"),
+                (re.compile(r"\b(?:an? |the )?ACTIVATED(?: event)?\b"), "the entry alert"))
+_ISO_DAY = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_ZERO_SECONDS = re.compile(r"\b(\d{2}:\d{2}):00(?= IST\b)")
+
+
+def _day_words(m: re.Match) -> str:
+    try:
+        day = datetime.fromisoformat(m.group(1))
+    except ValueError:
+        return m.group(1)
+    return f"{day.day} {day:%b %Y}"
+
+
 def plain_words(text: str) -> str:
+    for code, words in _EVENT_CODES:
+        text = code.sub(words, text or "")
+    text = _ZERO_SECONDS.sub(r"\1", _ISO_DAY.sub(_day_words, text or ""))
+
     def quoted(m: re.Match) -> str:
         key = m.group(1)
         words = PLAIN_KEYS.get(key) or WORD_KEYS.get(key) or (key.replace("_", " ") if "_" in key else None)
@@ -152,6 +172,26 @@ def drop_test_wording(text: str) -> tuple[str, bool]:
     sentences = re.split(r"(?<=[.!?])\s+", text or "")
     kept = [x for x in sentences if not _TEST_WORDS.search(x)]
     return " ".join(kept).strip(), len(kept) != len(sentences)
+
+
+# T-3920 (live 10 Dec 2026: "The idea has entered" on a card reading "Not triggered yet"): whether the entry is reached
+# moves with the price, while a note is kept for minutes; the card's Trade levels say it, the note does not.
+_ENTRY_STATE = re.compile(
+    r"\bentry (?:level|price) (?:was|has been|is) (?:not (?:yet )?)?(?:reached|triggered|crossed|hit)\b"
+    r"|\b(?:idea|trade|it) (?:has|had|is|was) (?:not )?(?:yet )?(?:already |now |been )?(?:entered|activated|triggered)\b"
+    r"|\b(?:idea|trade) (?:entered|activated)\b", re.IGNORECASE)
+_SENTENCE_GAP = re.compile(r"((?<=[.!?])\s+|\n+)")
+_PART_HEAD = re.compile(r"^\W*(?:why it fired|what to check|data quality)\W*:\**\s*", re.IGNORECASE)
+
+
+def drop_entry_state(text: str) -> str:
+    """The note without its sentences on whether the entry is reached; a part's heading stays."""
+    pieces = _SENTENCE_GAP.split(text or "")
+    for i in range(0, len(pieces), 2):
+        if _ENTRY_STATE.search(pieces[i]):
+            head = _PART_HEAD.match(pieces[i])
+            pieces[i] = head.group(0) if head else ""
+    return re.sub(r"[ \t]{2,}", " ", "".join(pieces)).strip()
 
 
 def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None = None,
@@ -241,7 +281,7 @@ def build_router(live_store, *, answer_fn: Callable[..., Awaitable[dict]] | None
         if contradicts_direction(out.get("answer", ""), ev["idea"].get("direction")):
             return unavailable("the AI answer named the opposite market view of this card, so it is not shown")
         # T-2671: the quote this answer was written from, so a cached read can tell when the card moved on
-        return finish(out.get("answer", ""), out, {"subject": {"idea_id": idea["idea_id"]},
+        return finish(drop_entry_state(out.get("answer", "")), out, {"subject": {"idea_id": idea["idea_id"]},
                                                    "quote_basis": quote_basis(ev["idea"]["card_state"])})
 
     # T-3790 (live 17 and 19 Nov 2026: the code-template note never reached the reader): the template is written by code

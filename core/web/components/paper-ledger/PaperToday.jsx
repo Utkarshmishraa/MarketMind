@@ -32,7 +32,7 @@ export function RowDetail({row}) {
     why={<><Chip tone="dec">{row.paper}</Chip> {row.status}</>}
     rows={[{label: 'Type', value: row.type}, {label: 'Side', value: row.side}, {label: 'Size', value: row.lot}, {label: 'Opened', value: row.carried},
       {label: 'Stop', value: row.stop}, {label: 'Next target', value: trade ? row.next : null}, {label: 'Price now', value: trade ? row.now : null},
-      {label: 'Exit reason', value: trade ? null : row.reason}]} />;
+      {label: 'Exit reason', value: trade ? null : row.reason}, {label: 'Why this exit price', value: row.exitNote || null}]} />;
 }
 
 function TradeRow({row}) {
@@ -43,7 +43,7 @@ function TradeRow({row}) {
       onClick={() => drawer.open({id: `paper-today:${row.id}`, title: row.name, state: <Chip tone="dec">Paper</Chip>, body: <RowDetail row={row} />})}>{row.name}</button></th>
     <td>{row.side}</td>
     <td>{row.entryPrice}</td>
-    <td>{row.exitPrice}</td>
+    <td>{row.exitPrice}{row.exitNote ? <small className={own.dim} data-testid="paper-today-exit-note"> {row.exitNote}</small> : null}</td>
     <td data-tone={row.tone}>{row.r}</td>
     <td data-tone={row.tone}>{row.rupees}</td>
     <td><Chip tone={REASON_TONE[reason] || 'info'} data-testid="paper-today-reason">{reason}</Chip></td>

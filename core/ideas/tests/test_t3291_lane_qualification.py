@@ -121,7 +121,7 @@ def test_the_settings_fail_closed_and_can_be_switched_off():
 
 def test_no_count_limit_unless_configured_and_the_di_gap_tightens_adx():
     cfg = _cfg()
-    assert cfg["max_alerts_per_session"] is None and cfg["max_alerts_per_close"] is None   # owner 10 Nov: no count cap
+    assert cfg["max_alerts_per_session"] == 10 and cfg["max_alerts_per_close"] is None   # owner 9 Dec 2026: 10 live a day, no per-close cap
     with pytest.raises(qualify.QualifyConfigError):
         qualify.settings(_params(min_di_gap=-1))
     bars, at = _trend(2.0), OPENED + timedelta(minutes=60)
@@ -251,7 +251,7 @@ def test_past_the_sessions_short_list_the_rest_are_logged_list_full(store, score
     (first,) = lane.run(10)                      # RELIANCE crosses on the 09:25 close
     (second,) = lane.run(20)                     # TCS on the 09:35 close: the list already holds one
     assert first.state == "ALERTED" and second.state == "REFUSED"
-    assert second.check["words"] == "Not alerted: today's list is full (1 alerts)"
+    assert second.check["words"] == "Not alerted: today's limit of 1 live idea(s) is used up; this one ranked below them"
     assert record.alerted_count(store, DAY.isoformat()) == 1 and len(_inbox(store)) == 1
 
 

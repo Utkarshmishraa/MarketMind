@@ -9,6 +9,7 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Chip, DataTable, PageLayout} from '@/components/ui';
+import ReadError from '@/components/ui/ReadError';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
@@ -66,11 +67,11 @@ export function happenedLine(r) {
 
 const COLUMNS = [
   {key: 'name', header: 'Idea', label: 'Idea', render: r => <><b data-testid="day-name">{shortContract(r.name)}</b> <small>{r.kind}</small>
-    <div><small>{r.rule}</small></div></>},
+    <div><small>{ruleLabel(r.rule)}</small></div></>},
   {key: 'when', header: 'Signal and alert', label: 'Signal and alert', render: r => <>{r.signal_at ? `signal ${istClock(r.signal_at)}` : DASH}
     <div><small>{r.alerted && r.alert_at ? `alerted ${istClock(r.alert_at)}${lag(r.alert_lag_seconds) ? `, ${lag(r.alert_lag_seconds)}` : ''}` : r.state}</small></div></>},
   {key: 'levels', header: 'Levels', label: 'Levels', render: r => (isNum(r.entry) || isNum(r.stop_in_force) ? levelsLine(r) : DASH)},
-  {key: 'happened', header: 'What happened', label: 'What happened', render: r => <>{happenedLine(r)}{r.reason ? <div><small>{r.reason}</small></div> : null}</>},
+  {key: 'happened', header: 'What happened', label: 'What happened', render: r => <>{happenedLine(r)}{r.reason && r.reason !== r.state ? <div><small>{r.reason}</small></div> : null}</>},
   {key: 'result', header: 'Result per lot', label: 'Result per lot', align: 'end', sortValue: r => r.result_rupees_1_lot,
     render: r => (isNum(r.result_rupees_1_lot) ? <span className={styles.num} data-tone={tone(r.result_rupees_1_lot)}>{amount(r.result_rupees_1_lot)}
       <div><small>{r.result_basis}</small></div></span> : <span title="Not decided or not priced yet">{DASH}</span>)},
@@ -119,7 +120,8 @@ export function ruleLabel(key) {
   const at = Math.max(text.lastIndexOf(' - '), text.lastIndexOf(' · '));
   const head = at > 0 ? text.slice(0, at + 3) : '', tail = at > 0 ? text.slice(at + 3) : text;
   const named = familyName(tail);
-  return named ? `${head}${named}` : text;
+  // T-4309 (live 10 Dec: 'F&O breakout/breakdown · Fno breakdown'): a tail that already says the group's words stands alone
+  return named ? (named.startsWith('F&O ') && head.startsWith('F&O ') ? named : `${head}${named}`) : text;
 }
 
 function ByGroup({title, groups}) {
@@ -154,12 +156,13 @@ function Filters({table, value, onChange}) {
 }
 
 /** The board over one answer (pure apart from its handlers). */
-export function DayReviewBoard({table, shown, loading = false, error = '', filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = '', trades = []}) {
+export function DayReviewBoard({table, shown, loading = false, error = '', filterError = '', onRetry = null, filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = '', trades = []}) {
   const label = 'Trades · Day review';
   const t = shown || table;
   let body = null;
   if (!t && loading) body = <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
-  else if (!t && error) body = <p className={styles.dim} role="alert" data-testid="day-unreadable">The day’s ideas could not be read: {error}</p>;
+  // the endless-loader fix (live 9 Dec: the ideas service answered 503): a failed read says so in plain words, with Retry
+  else if (!t && error) body = <div role="alert" data-testid="day-unreadable"><ReadError what="the day’s ideas" lastGood="No successful read yet. The ideas service did not answer." onRetry={onRetry} /></div>;
   const cards = t ? [
     {id: 'day', title: `Every idea · ${dayWords(t)}`, w: 2, body: <>
       <p className={styles.dim} data-testid="day-nav">
@@ -170,6 +173,7 @@ export function DayReviewBoard({table, shown, loading = false, error = '', filte
       </p>
       {t.note ? <p className="ui-state" data-tone="act" data-testid="day-note">{t.note}</p> : null}
       <Filters table={table || t} value={filters} onChange={onFilters} />
+      {filterError ? <p className="ui-state" data-tone="act" role="alert" data-testid="day-filter-unreadable">This filter could not be read, so the table below is not filtered. Pick it again in a moment.</p> : null}
       <DayTable table={t} />
     </>},
     {id: 'yours', title: 'Your trades this day', body: <YourTrades rows={trades} />},
@@ -192,6 +196,6 @@ export default function DayReviewView() {
   const cut = useDayTable({session, ...filters}, active);
   const pick = next => { setSession(next || ''); setFilters({}); };
   return <DayReviewBoard table={all.data ?? null} shown={active ? cut.data ?? null : all.data ?? null} loading={all.isLoading}
-    error={all.error ? all.error.message || 'no answer' : ''} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick}
+    error={all.error ? all.error.message || 'no answer' : ''} filterError={active && cut.error ? 'unreadable' : ''} onRetry={() => all.refetch()} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick}
     csvHref={tableUrl({session: all.data?.session || session, ...filters}, true)} />;
 }

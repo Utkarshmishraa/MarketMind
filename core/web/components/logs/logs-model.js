@@ -104,13 +104,38 @@ function slowSubject(symbol) {
 const secondsWords = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${n} s`);
 const stateWords = (s) => s.replace(/\b[A-Z]{2,}\b/g, (w) => STATE_WORDS[w] ?? w);
 
+// T-3963 (live 10 Dec: '/api/ideas/market/quotes was answered 502', 'cache aiad-news', 'api:SERVER /news', 'Database
+// orchestrator.sqlite3 was slow', 'Swr refresh failed'): what is left of a route or an internal name anywhere in a line.
+// Then (same day): 'error _Unavailable', '[ConnectTimeout]': a program's error class is dropped, or said in words when it
+// is the only reason the line gives.
+const ERROR_CLASS = /(?:_[A-Za-z]*|[A-Z][A-Za-z]*)(?:Error|Exception|Timeout|Unavailable)/.source;
+const classWords = (name) => (/Unavailable$/.test(name) ? 'not available' : /Timeout/.test(name) ? 'timed out' : 'it failed');
+const withoutInternals = (s) => s
+  .replace(new RegExp(`\\s*\\[${ERROR_CLASS}\\]`, 'g'), '')
+  .replace(new RegExp(`(?:\\berror[ =])?\\b(${ERROR_CLASS})\\b`, 'g'), (_m, name) => classWords(name))
+  .replace(/: error (?=[a-z])/g, ': ')
+  .replace(/\bapi:([A-Za-z_]+)\s+(\/[^\s,;:)]*)/g, (m) => slowSubject(m) ?? m)
+  .replace(/(^|[\s(])\/api\/[a-z-]+\/([^\s,;:)]*)/g, (_m, lead, path) => `${lead}the ${pathWords(path.split('?')[0])} read`)
+  .replace(/\bDatabase [\w-]+\.(?:sqlite3?|db)\b/gi, 'A database')
+  .replace(/\bswr refresh\b/gi, 'Background refresh')
+  .replace(/\bcache aiad-([a-z]+)/gi, 'saved $1 answers');
+
+// T-3963 (live 10 Dec: 'Slow page or read: symbol read:/api/ideas/mood/indices'): the service's own sentence
+// (console_text) writes the fields as "symbol X, error Y"; read them as the same key=value fields as the raw line.
+const asFields = (s) => (/^Slow page or read(?: recovered)?: symbol /i.test(s)
+  ? s.replace(': symbol ', ' symbol=').replace(/, (error|failures) /g, ' $1=').replace(/, over s (?=\d)/g, ' over_s=') : s);
+
 /** One logged line as one plain sentence. `service` = the service that logged it (names a health check). */
 export function plainLogText(text, service = '') {
   let s = plainMessage(String(text || '').trim());
   s = s.replace(/\bHttp request: (?:GET|HEAD) \/health\/[\w/-]* answered (\d{3})\b/i,
     (_m, code) => `${service ? `${serviceWord(service)} service` : 'A service'} did not answer its health check (${code})`);
   s = s.replace(/\bHttp request: (GET|POST|PUT|DELETE) (\/\S*) answered (\d{3})\b/i, (_m, _v, path, code) => `A ${pathWords(path.replace(/^\/api\/[a-z-]+\//, ''))} request was answered ${code}`);
-  const {head, fields} = splitFields(s);
+  // T-4220 (live 10 Dec: 'GET /kite/positions answered 503 ... answered [hidden]'): a service's own request line; the
+  // ids and bodies stay in the row's details
+  s = s.replace(/^(?:GET|HEAD|POST|PUT|PATCH|DELETE) (\/\S*) answered (\d{3}) in (\d+) ms(?: \((slow: )?budget (\d+) ms\))?.*$/,
+    (_m, path, code, ms, slow, budget) => `The ${pathWords(path.split('?')[0].replace(/^\/api\/[a-z-]+\//, ''))} request was answered ${code} after ${ms} ms${slow ? ` (limit ${budget} ms)` : ''}`);
+  const {head, fields} = splitFields(asFields(s));
   let sentence = head;
   if (Object.keys(fields).length) {
     const named = slowSubject(fields.symbol);
@@ -135,7 +160,7 @@ export function plainLogText(text, service = '') {
     .replace(/\b(\d+)\/(\d+) (\w+)/g, '$1 of $2 $3')
     .replace(/\bnext run in (\d+) s\b/g, (_m, n) => `next run in ${secondsWords(Number(n))}`)
     .replace(/\brun (partly working|failed|OK)\b/, 'run $1');
-  return withoutCodes(sentence);
+  return withoutCodes(withoutInternals(sentence));
 }
 
 /** T-3640: identical consecutive lines (same service, level and words) as ONE row with a count and its time span; the
@@ -178,6 +203,22 @@ export function repeatWords(group, now = Date.now()) {
   return `×${group.count} · ${rowTime(group.firstAt, now)}-${istClock(group.lastAt, true)}`;
 }
 
+/** The service's own sentence for a trader: no code file or line, thread, error class or machine state words ("inbox.py:429:select
+ *  took 2.4 s (..., thread ideas-worker_13, threads 27)", "culprit ideas/batch_health.py:486 _mtime ...", "[TimeoutError]",
+ *  "FAILED, -"). The full raw line stays in the row's details ("As logged"). */
+export function serverWords(text) {
+  const s = String(text || '').trim()
+    .replace(/\b[\w-]+\.py:\d+:\w+ took\b/g, 'a read took')
+    .replace(/,\s*culprit\s.*$/i, '')
+    .replace(/\s*\((?:working s [\d.]+, )?in write (?:yes|no), thread [^,)]+, threads \d+\)/g, '')
+    .replace(/;\s*write log [\d.]+ MB\)/g, ')').replace(/,\s*write log [\d.]+ MB\)/g, ')').replace(/\s*\(write log [\d.]+ MB\)/g, '')
+    .replace(/event loop lag ms (\d+), threshold ms (\d+), gc pause ms \d+/i, 'held up $1 ms (limit $2 ms)')
+    .replace(/event loop lag ms (\d+)/i, 'held up $1 ms')
+    .replace(/,\s*-\s*$/, '')
+    .replace(/\bstudy\.json\b/g, 'a study file');
+  return plainLogText(s.replace(/^(Event loop) (blocked|unblocked|lag):/i, (_m, _e, what) => `Service ${what.toLowerCase() === 'lag' ? 'slow' : what.toLowerCase()}:`));
+}
+
 /** "21:32:05" today, "11 Nov, 21:32:05" on another IST day. */
 export function rowTime(at, now = Date.now()) {
   const day = istDate(at);
@@ -189,7 +230,7 @@ export function rowTime(at, now = Date.now()) {
 export function rowText(row) {
   // T-3807 (live 19 Nov 2026: 'Sqlite slow', 'Monitor build slow', 'Watchdog incident' with no detail): the service's own sentence
   // (ideas/operations_logs words_of: shared.observability.console_text, the line `docker logs` shows) is the headline
-  if (typeof row?.words === 'string' && row.words.trim()) return row.words.trim();
+  if (typeof row?.words === 'string' && row.words.trim()) return serverWords(row.words);
   const event = String(row?.event || '');
   const message = String(row?.message || '').trim().replace(CODE_HEAD, (code) => plainLabel(code));
   const named = event && event !== 'application_log' ? plainLabel(event) : '';
@@ -280,11 +321,12 @@ export function hourWord(hour) {
   return `${String(h).padStart(2, '0')}:00-${String((h + 1) % 24).padStart(2, '0')}:00`;
 }
 
-/** "820 KB", "2.1 MB" for a byte count. */
+/** "820 KB", "2.1 MB" for a byte count; a quiet hour says "under 1 KB", an hour with nothing "empty". */
 export function sizeWord(bytes) {
   const n = Number(bytes) || 0;
   if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n <= 0) return 'empty';
+  return n < 1024 ? 'under 1 KB' : `${Math.round(n / 1024)} KB`;
 }
 
 /** "Today" or "12 Nov" for an IST date "2026-11-12". */

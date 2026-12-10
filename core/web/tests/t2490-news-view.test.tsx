@@ -195,6 +195,9 @@ describe('T-2490 cards', () => {
     const none = newsCardPlan(groupBySymbol([], {}), {status: 'ok', loaded: 9, matching: 0});
     expect(none.map((p) => p.id)).toEqual(newsCardPlan(view, ok).map((p) => p.id));
     expect(none.slice(1).every((p) => p.line === 'Nothing here matches these filters.')).toBe(true);
+    // an index with no story at all (the server answers none) keeps every card too
+    const empty = newsCardPlan(groupBySymbol([], {}), {status: 'ok', loaded: 0, matching: 0, narrowed: true});
+    expect(empty.map((p) => p.id)).toEqual(none.map((p) => p.id));
   });
 });
 
@@ -245,13 +248,13 @@ describe('T-2490 rows, drawer content and toolbar (server render)', () => {
 });
 
 // T-2507 (design 8.2: "research News -> link"): other pages link to /news?symbol=X; the page then shows that symbol's
-// stories from the one matcher (lib/story-match storiesOn), an index also by its name in the headline. Fails on the old
+// stories from the one matcher (lib/story-match storiesOn), an index by the news tag. Fails on the old
 // code: the page read no ?symbol= and story-match had no storiesOn.
 describe('T-2507 /news?symbol= shows one symbol\'s stories', () => {
-  it('a stock by its tag; an index (rarely tagged) also by its name as a word; nothing for no symbol', () => {
+  it('a stock or an index by its tag only; nothing for no symbol', () => {
     expect(storiesOn(stories, 'reliance').map((s) => s.title)).toEqual(['Reliance new unit', 'Reliance and Infosys, older']);
     const nifty = [...stories, story('n', 'NIFTY 50 slips at the close', [], '2026-10-30T05:40:00Z'), story('m', 'NIFTYBEES inflows', [], '2026-10-30T05:41:00Z')];
-    expect(storiesOn(nifty, 'NIFTY', ['NIFTY 50']).map((s) => s.title)).toEqual(['Index rally', 'NIFTY 50 slips at the close']);
+    expect(storiesOn(nifty, 'NIFTY').map((s) => s.title)).toEqual(['Index rally']);
     expect(storiesOn(stories, '')).toEqual([]);
     expect(storiesOn(stories, '<x>')).toEqual([]);
   });
@@ -262,6 +265,6 @@ describe('T-2507 /news?symbol= shows one symbol\'s stories', () => {
       count="2 shown" onRefresh={() => {}} refreshing={false} refreshDisabled={false} onMore={() => {}} moreLabel="Load more" moreDisabled={false} error=""
       focus="NIFTY" allHref="/news" />);
     expect(html).toContain('data-testid="news-focus"');
-    expect(html).toMatch(/Only NIFTY · <a href="\/news">Show all<\/a>/);
+    expect(html).toMatch(/Only NIFTY 50 · <a href="\/news">Show all<\/a>/);
   });
 });

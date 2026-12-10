@@ -264,9 +264,9 @@ function Get-MmRestartPlan {
         $stamp = Get-MmContainerBuildSha "$Prefix-$svc"
         # 24 Oct (deploy of 14f9eebe failed): a container with no MARKETMIND_BUILD_SHA cannot take '' for the hash - setting
         # $env:X to '' DELETES the variable, so compose stopped the whole deploy with "required variable
-        # MARKETMIND_BUILD_SHA is missing". T-2633: the ai service carries no stamp because its config never names it, so
-        # its config hash is the same under any stamp: it is compared under this deploy's own stamp (a config that did
-        # use the stamp would hash differently and be recreated). No deploy stamp either = recreate (never keep on doubt).
+        # MARKETMIND_BUILD_SHA is missing". T-2633: a container without a stamp is compared under this deploy's own stamp:
+        # a config that never names the stamp hashes the same under any, one that does hashes differently and is
+        # recreated. No deploy stamp either = recreate (never keep on doubt).
         if (-not $stamp) { $stamp = $deployStamp }
         if (-not $stamp) { $recreate += $svc; $why[$svc] = 'no build stamp to compare'; continue }
         if (-not $byStamp.ContainsKey($stamp)) { $byStamp[$stamp] = @() }

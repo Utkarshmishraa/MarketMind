@@ -11,10 +11,9 @@
 // The stock's move today: Kite's own day change for a holding, else the batched price read the page already has;
 // nothing is invented ("move today not available"). Read only: nothing here is an order, approves or sizes a trade.
 import type {StoryView} from './model';
-import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import {isIndex} from '@/lib/indices';
 import {istDateWeekday} from '@/lib/ist-format';
-import {storiesOn} from '@/lib/story-match';
+import {aboutNames, storiesOn} from '@/lib/story-match';
 
 export type Tie = 'position' | 'holding' | 'idea' | 'other';
 export const TIES: readonly Tie[] = ['position', 'holding', 'idea', 'other'];
@@ -24,6 +23,10 @@ export const MOVE_UNAVAILABLE = 'move today not available';
 /** T-3881: the other stocks whose price joins the page's one batched read: the rows the Other stocks card shows before
  *  "more" (./news-screens ROWS_IN_CARD; tests/t3881-news-other-moves.test.ts holds the two equal). */
 export const OTHER_PRICED = 14;
+/** T-4287 (live 20 Nov 04:05: BAJAJ-AUTO, ITC, ABB "move n/a · not read yet"): the most of your own stocks and today's
+ *  ideas in that read. It was 20, which holdings alone fill with the market closed, so later ideas were never asked. With
+ *  OTHER_PRICED it stays within the broker's recorded-close limit (live_prices_service _RECORDED_MAX_PER_READ). */
+export const OWN_PRICED = 80;
 /** why an other stock further down the card has no move (its hover) */
 export const OTHER_NOT_PRICED = `Prices are read for your own stocks, today’s ideas and the first ${OTHER_PRICED} other stocks.`;
 
@@ -252,23 +255,13 @@ export function namesOffsets(total: number | null | undefined): number[] {
   return Array.from({length: pages}, (_, i) => i * HOLDINGS_NEWS_LIMIT);
 }
 
-/** Every name an index goes by in a headline, from its one label (INDICES): "Bank NIFTY" -> BANK NIFTY, BANKNIFTY,
- *  NIFTY BANK and its F&O root. [] for a stock. */
-export function indexNames(symbol: string): string[] {
-  const index = (INDICES as ReadonlyArray<{symbol: string; label: string}>).find((i) => i.symbol === symbol);
-  if (!index) return [];
-  const label = index.label.toUpperCase();
-  const before = /^(\w+) NIFTY$/.exec(label);
-  return [...new Set([symbol, label, label.replace(/ /g, ''), ...(before ? [`NIFTY ${before[1]}`] : [])])];
-}
-
-/** The symbols of your positions, holdings and today's ideas in one sorted `about` value (with each index's names):
+/** The symbols of your positions, holdings and today's ideas in one sorted `about` value (with each index's news tag):
  *  one stable read for both cards, whatever order the reads answered in. '' when you have none: nothing is asked.
  *  The broker takes at most 2,000 characters of `about` (knowledge_controller): every stock you hold or trade is
  *  always in it, the ideas' stocks in name order while they fit ABOUT_MAX (the rest are still counted from the feed). */
 export const ABOUT_MAX = 1900;
 export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings' | 'ideas'>): string {
-  const names = (list: ReadonlyArray<string>) => list.flatMap((s) => [s, ...indexNames(s)]);
+  const names = (list: ReadonlyArray<string>) => list.flatMap(aboutNames);
   const asked = new Set(names([...(mine.positions || []), ...(mine.holdings || [])]));
   let size = [...asked].join(',').length;
   for (const name of names([...(mine.ideas || [])].sort())) {
@@ -278,19 +271,6 @@ export function holdingsAbout(mine: Pick<Mine, 'positions' | 'holdings' | 'ideas
     size += 1 + name.length;
   }
   return [...asked].sort().join(',');
-}
-
-/** The stories on one symbol of yours. An index is rarely tagged, so its headline names count; the bare word NIFTY
- *  inside another index's name ("Nifty Bank") is not NIFTY. */
-export function storiesOnSymbol(stories: ReadonlyArray<StoryView>, symbol: string): StoryView[] {
-  const names = indexNames(symbol);
-  if (!names.length) return storiesOn(stories, symbol) as StoryView[];
-  // another index's names are cut first, except a name inside this index's own (NIFTY in NIFTY 50, SENSEX in SENSEX 50)
-  const others = (INDICES as ReadonlyArray<{symbol: string}>).filter((i) => i.symbol !== symbol)
-    .flatMap((i) => indexNames(i.symbol)).filter((n) => !names.some((own) => own.includes(n)));
-  const byKey = new Map(stories.map((s) => [s.key, s]));
-  const cut = stories.map((s) => ({...s, title: others.reduce((t, n) => t.split(n).join(' '), String(s.title || '').toUpperCase())}));
-  return (storiesOn(cut, symbol, names) as StoryView[]).map((s) => byKey.get(s.key) as StoryView);
 }
 
 export type HoldingsRead = 'ok' | 'loading' | 'failed' | 'cut';
@@ -305,7 +285,7 @@ export function holdingLines(stories: ReadonlyArray<StoryView>, mine: Mine, read
   const symbols = [...new Set([...(mine.positions || []), ...(mine.holdings || [])])];
   const unique = [...new Map(stories.map((s) => [s.key, s])).values()];
   const rows = symbols.map((symbol) => {
-    const row = rowOf(symbol, storiesOnSymbol(unique, symbol), mine);
+    const row = rowOf(symbol, storiesOn(unique, symbol) as StoryView[], mine);
     return row.stories.length ? row : {...row, note: read === 'ok' ? NO_STORY_LINE : NOT_CHECKED[read]};
   });
   return rows.sort((a, b) => Number(!a.stories.length) - Number(!b.stories.length) || TIES.indexOf(a.tie) - TIES.indexOf(b.tie)
@@ -373,7 +353,7 @@ export function groupBySymbol(stories: ReadonlyArray<StoryView>, mine: Mine = {}
 
 /** The symbols the page should ask prices for: every stock of yours in the news that Kite's holdings did not already
  *  price, capped so one batched read stays small. */
-export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'> & {other?: ReadonlyArray<SymbolRow>}, have: ReadonlyMap<string, number>, cap = 20, otherCap = OTHER_PRICED): string[] {
+export function symbolsNeedingPrice(view: Pick<NewsView, 'mine' | 'watch'> & {other?: ReadonlyArray<SymbolRow>}, have: ReadonlyMap<string, number>, cap = OWN_PRICED, otherCap = OTHER_PRICED): string[] {
   // an index's move comes from the index read the shell already makes, never from a stock price read
   const own = [...view.mine, ...view.watch].map((r) => r.symbol).filter((s) => !have.has(s) && symbolKind(s) !== 'index').slice(0, cap);
   // T-3881 (17 Nov in session: BANKBARODA, INDUSINDBK, ABB, YESBANK, CUMMINSIND each 'move n/a' under Other stocks

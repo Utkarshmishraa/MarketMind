@@ -137,6 +137,9 @@ def test_schedule_window_shown_before_the_open_only_with_the_gift_gap_of_its_ses
     morning = twr.view(row, None, gift, datetime(2026, 11, 5, 9, 14, tzinfo=IST))
     assert morning["desk_visible"] and morning["text"] == "Tomorrow's watchlist: 12 picks for today"
     assert morning["gap"]["implied_gap_pct"] == 0.42 and "higher open" in morning["picks"][0]["gap_note"]
+    # live 9 Dec 2026: a gap of +0.02% (0.0% on screen) said "higher open (+0.0%)"; it points neither way
+    flat = twr.view(row, None, {**gift, "implied_gap_pct": 0.021}, datetime(2026, 11, 5, 9, 14, tzinfo=IST))
+    assert all("gap_note" not in p for p in flat["picks"])
     other = twr.view(row, None, {**gift, "target_session": "2026-11-06"}, datetime(2026, 11, 5, 9, 0, tzinfo=IST))
     assert other["gap"] is None
     opened = twr.view(row, None, gift, datetime(2026, 11, 5, 9, 15, tzinfo=IST))

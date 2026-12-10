@@ -18,6 +18,8 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable
 
+from shared.observability.packed_read import packed_dicts
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS instrument_versions (
     exchange TEXT NOT NULL, instrument_token INTEGER NOT NULL, tradingsymbol TEXT NOT NULL, name TEXT,
@@ -105,7 +107,7 @@ class InstrumentMaster:
             q += " AND tradingsymbol=?"
             args.append(tradingsymbol)
         with self._connect() as conn:
-            return [dict(r) for r in conn.execute(q, args).fetchall()]
+            return packed_dicts(conn, q, tuple(args))   # T-4327: one SQLite step, not a turn per row
 
     def latest(self, exchange: str, tradingsymbol: str, day: date) -> list[dict]:
         """T-3792: the newest listing of ``tradingsymbol`` first seen on or before ``day`` (the stored list may end the
@@ -113,14 +115,14 @@ class InstrumentMaster:
         q = ("SELECT * FROM instrument_versions WHERE exchange=? AND tradingsymbol=? AND first_seen<=? "
              "ORDER BY last_seen DESC LIMIT 1")
         with self._connect() as conn:
-            return [dict(r) for r in conn.execute(q, (exchange, tradingsymbol, day.isoformat())).fetchall()]
+            return packed_dicts(conn, q, (exchange, tradingsymbol, day.isoformat()))
 
     def token_history(self, exchange: str, instrument_token: int) -> list[dict]:
         """Every contract a token has meant, oldest first (Kite re-uses tokens after expiry)."""
         with self._connect() as conn:
-            return [dict(r) for r in conn.execute(
-                "SELECT * FROM instrument_versions WHERE exchange=? AND instrument_token=? ORDER BY first_seen",
-                (exchange, instrument_token)).fetchall()]
+            return packed_dicts(
+                conn, "SELECT * FROM instrument_versions WHERE exchange=? AND instrument_token=? ORDER BY first_seen",
+                (exchange, instrument_token))
 
     def status(self) -> dict:
         with self._connect() as conn:

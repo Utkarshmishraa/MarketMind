@@ -58,7 +58,8 @@ REGIMES = ("uptrend", "downtrend", "sideways")
 # the classifier's gate label in the owner's words (owner 10 Nov 2026: uptrend, downtrend or sideways)
 REGIME_WORDS = {"TREND_UP": "uptrend", "TREND_DOWN": "downtrend", "RANGE": "sideways", "unknown": "unknown"}
 RULE_KEYS = ("components", "required", "min_agree", "adx_min", "min_di_gap")   # what a regime block may change
-OFF_WORDS = {"downtrend": "NIFTY in a downtrend: no tested rule makes money here"}
+OFF_WORDS = {"downtrend": "NIFTY in a downtrend: no tested rule makes money here",
+             "sideways": "NIFTY sideways: this month's alerts in a sideways market mostly hit the stop"}   # owner 9 Dec 2026 (ideas.yaml by_regime)
 EDGE_GRADES = frozenset({"Proven", "Small edge"})   # my_strategies.GRADES of research_rules PROVEN / SMALL EDGE
 WORDS = {"adx": "ADX", "supertrend": "Supertrend", "breakout": "breakout", "ema": "average", "fisher": "Fisher",
          "edge": "graded edge", "market": "NIFTY"}

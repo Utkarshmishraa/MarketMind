@@ -17,7 +17,7 @@ the next-session return ends at that session's close, the next-3-session return 
 cannot verify fails closed: the row says the session is not verified, never a guessed day.
 
 Prices: market-data's recorded day closes (GET /api/market/recorded?interval=day, T-3109: held day pieces only, NO Kite
-call), read with AIAD_MARKET_DATA_URL like the traded universe (aiad.news.universe). A row whose prices are not
+call), read with AI_MARKET_DATA_URL, the one name of the traded universe (aiad.news.universe). A row whose prices are not
 recorded yet, or whose sessions have not closed yet, says so. The provider label is context, not a signal.
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, timezone
 
-from aiad.news import drishti
+from aiad.news import drishti, universe
 
 log = logging.getLogger(__name__)   # routed through shared logging by the service setup
 
@@ -57,7 +57,7 @@ NEWEST = 100
 PLACEBO_SEED = 4119
 SEGMENT = "CM_CAS"              # equity cash with derivatives: the traded universe's close
 _IST = timezone(timedelta(hours=5, minutes=30), "IST")
-URL_ENV = "AIAD_MARKET_DATA_URL"
+URL_ENV = universe.URL_ENV    # the one name of market-data's address (compose sets it)
 
 
 # ---- the session owner ----------------------------------------------------------------------------------------------

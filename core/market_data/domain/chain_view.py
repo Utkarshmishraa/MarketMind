@@ -179,11 +179,16 @@ def traded_pair(ce_oi, ce_volume, pe_oi, pe_volume) -> bool:
                for v in (ce_oi, ce_volume, pe_oi, pe_volume))
 
 
-def near_price_trades(legs, atm, step) -> dict:
+def near_price_trades(legs, atm, step, closed: bool = False) -> dict:
     """Whether the chain traded near the price: every strike of ATM +-ATM_BAND_STEPS (the band label_chain judges
     freshness on) is a ``traded_pair``. ``legs``: (strike, call OI, call day volume, put OI, put day volume) per strike.
     Fail closed, as the freshness rule: one idle strike in the band, or no band at all, is NO_TRADES, with the strikes
-    named."""
+    named. T-4019 (live 10 Dec 2026, before the open: "No NIFTY 50 options traded near the price on Wed 9 Dec"):
+    out of session (``closed``) a chain with no day volume on ANY leg has had Kite's day counters reset, so volume says
+    nothing there and the strikes are judged on open positions alone."""
+    legs = list(legs)
+    if closed and not any(isinstance(v, (int, float)) and v > 0 for row in legs for v in (row[2], row[4])):
+        legs = [(k, ce_oi, ce_oi, pe_oi, pe_oi) for k, ce_oi, _, pe_oi, _ in legs]
     band = sorted((row for row in legs if step and atm is not None
                    and abs(round((row[0] - atm) / step)) <= ATM_BAND_STEPS), key=lambda row: row[0])
     idle = [k for k, *sides in band if not traded_pair(*sides)]
@@ -219,7 +224,8 @@ def oi_analytics_from_chain(chain: dict) -> dict:
     stats = chain["_analytics"]
     near = near_price_trades([(r["strikePrice"], r["CE"].get("openInterest"), r["CE"].get("totalTradedVolume"),
                                r["PE"].get("openInterest"), r["PE"].get("totalTradedVolume"))
-                              for r in chain.get("strikes") or []], chain.get("atm_strike"), chain.get("strike_step"))
+                              for r in chain.get("strikes") or []], chain.get("atm_strike"), chain.get("strike_step"),
+                             closed=chain.get("source") == "KITE_CLOSED")
     freshness = chain.get("freshness")
     silent = no_direction(chain.get("source"), near, (freshness or {}).get("reason"))
     pressure, straddle, comparison = stats["pressure"], stats["straddle"], stats["strike_comparison"]

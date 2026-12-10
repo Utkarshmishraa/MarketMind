@@ -100,7 +100,7 @@ def day_folders(base: Path | None) -> dict[str, int] | None:
 
 
 # T-3374: the Kite archive's dataset name of each live dataset (backtest.tools.kite_archive manifest.json)
-ARCHIVE_DATASET = {"ticks": "ticks", "bars_1m": "bars_1m", "quote_tape": "quotes_tape"}
+ARCHIVE_DATASET = {"ticks": "ticks", "bars_1m": "bars_1m_live", "quote_tape": "quotes_tape"}   # 9 Dec 2026: Kite's bars_1m is no longer archived
 
 
 def archived_sessions(outbox: Path | None) -> dict[str, dict[str, bool]]:
@@ -270,6 +270,19 @@ def read_backfill(root: Path | None) -> dict | None:
             "label": "Kite minute backfill", "word": "Done" if done else "Waiting", "text": str(body["plain"])}
 
 
+def read_quality(root: Path | None) -> dict | None:
+    """T-3737 D-6: the newest session's per-index data-quality rows (data_quality.root_sla), or None. A measurement with
+    no target: it never raises the card's level; "check" only when stored bars fail the candle check."""
+    from ideas.alerts.ops_facts import read_newest_report
+    body = read_newest_report(root, "sla-")
+    rows = list(((body or {}).get("roots") or {}).values())
+    if not rows:
+        return None
+    bad = sum(r["integrity"]["suspect_bars"] + r["integrity"]["repeated_minutes"] for r in rows)
+    return {"session": body.get("session"), "label": "Data quality by index", "tone": "check" if bad else "ok",
+            "word": f"{bad:,} bad bars" if bad else "No bad bars", "lines": [str(r["plain"]) for r in rows]}
+
+
 def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None,
              capture: dict | None = None) -> dict:
     label, what = LIVE[key]
@@ -394,6 +407,29 @@ def raw_capture_line(engine: dict | None, phase: str = "session") -> dict | None
             "text": f"{raw.get('text') or ''}.{cover}{(' Check: ' + checks + '.') if checks else ''}".strip(),
             "subscribed": inst.get("subscribed"), "received": inst.get("received"),
             "coverage_rows": coverage_rows(cov, phase), "connection_rows": connection_rows(raw)}
+
+
+def feed_breaks_line(engine: dict | None, today: str) -> dict | None:
+    """T-4075 (3): today's breaks of the live feed and what was refilled, from the collector's /health ``gap_refills``.
+    None when the collector did not answer, is older, or reports another day."""
+    gaps = (engine or {}).get("gap_refills")
+    if not isinstance(gaps, dict) or gaps.get("day") != today:
+        return None
+    count = int(gaps.get("breaks_today") or 0)
+    holes = int(gaps.get("symbols_with_a_hole") or 0)
+    minute = gaps.get("minute_refills") or {}
+    refilled, failed, waiting, capped = (int(minute.get(k) or 0) for k in ("refilled", "failed", "waiting", "capped"))
+    parts = [f"{count} break(s) of the live feed today" if count else "No break of the live feed today"]
+    last = (gaps.get("breaks") or [None])[-1]
+    if last:
+        parts.append(f"The last one was from {last.get('from')} to {last.get('to')}")
+    if refilled or failed or waiting or capped:
+        parts.append(f"One-minute candles refilled from Kite: {refilled} done, {failed} failed, {waiting} waiting"
+                     + (f", {capped} left out by the daily limit" if capped else ""))
+    if holes:
+        parts.append(f"Symbols still missing candles: {holes}")
+    return {"label": "Feed breaks", "word": f"{count} today" if count else "None today",
+            "tone": "check" if failed or capped or holes else "ok", "text": ". ".join(parts) + "."}
 
 
 # collector/capture_pool.py KEY_WORDS: the word a capture connection carries when it runs on the same Kite key as the
@@ -565,7 +601,7 @@ def index_rows(held: dict[str, dict[str, int]] | None, feed: dict | None = None)
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
                engine: dict | None, engine_error: str | None, night: date | None,
                collector_rest: str | None = None, capture: dict | None = None, backfill: dict | None = None,
-               indices: dict[str, dict[str, int]] | None = None) -> dict:
+               indices: dict[str, dict[str, int]] | None = None, quality: dict | None = None) -> dict:
     """The page body (pure: every fact is passed in; ``collector_rest``: ops_board.collector_resting at ``now``)."""
     import shared.session
     phase, newest_closed = phase_of(now, schedule)
@@ -609,8 +645,8 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
             "window": {"sessions": WINDOW_SESSIONS, "from": live_window[0] if live_window else None,
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
-            "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
-            "index_rows": idx_rows,
+            "datasets": datasets, "ticks": ticks, "backfill": backfill, "quality": quality, "raw_capture": raw,
+            "index_rows": idx_rows, "feed_breaks": feed_breaks_line(engine, today),
             "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
@@ -642,7 +678,7 @@ def collect(now: datetime) -> dict:
     return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir(), archive),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
                       night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root), backfill=read_backfill(root),
-                      indices=index_sessions(root))
+                      indices=index_sessions(root), quality=read_quality(root))
 
 
 class DataCollectionView:

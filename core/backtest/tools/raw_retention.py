@@ -65,6 +65,8 @@ def sources(day: date, ideas_db: Path = fsc.LIVE_DB, tracker_client=None):
 def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--session", required=True, help="the session just closed (YYYY-MM-DD)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="T-4339: print what retention would reduce and remove; change and record nothing")
     args = parser.parse_args(argv)
     from collector.config import load_config
     from collector.raw_retention import apply
@@ -72,7 +74,10 @@ def run(argv: list[str] | None = None) -> int:
     cfg = load_config()
     root = Path(ka.DATA) / "market_minds"
     record = apply(root, date.fromisoformat(args.session), cfg.capture.keep_raw_sessions, cfg.capture.near_money_pct,
-                   sources, outbox=outbox())
+                   sources, outbox=outbox(), dry_run=args.dry_run)
+    if args.dry_run:
+        print(json.dumps(record, indent=1, sort_keys=True))
+        return 1 if record["failed"] else 0
     message = (f"raw retention: {len(record['reduced'])} day(s) reduced, {len(record['removed'])} day(s) of originals "
                f"removed, {len(record['kept'])} older day(s) kept, {len(record['failed'])} failed")
     for day, why in sorted(record["kept"].items()):

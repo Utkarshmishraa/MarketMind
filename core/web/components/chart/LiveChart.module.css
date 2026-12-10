@@ -189,13 +189,14 @@
   .context > .sideFold { display: flex; }
   .context[data-folded] > :not(.sideFold) { display: none; }
   /* UI WP-2 (spec CH8, owner review 16 Nov: on a phone the chart started at y 760 of 812 under five KPI tiles, nine
-     index chips and the toolbar): the chart first, then the key figures, the controls, the context and the symbol list;
-     the index chips are one select */
+     index chips and the toolbar): the key figures never stand above the chart and the index chips are one select.
+     T-4301 (review 20 Nov: index, candle and range sat under the chart): the controls first, then the chart, the key
+     figures, the context and the symbol list */
   .page { display: flex; flex-direction: column; gap: var(--sp4); }
   .page > .root, .page .grid { display: contents; }
-  .page .main { order: 1; }
-  .page > :global(.ui-kpis) { order: 2; }
-  .page .toolbar { order: 3; }
+  .page .toolbar { order: 1; }
+  .page .main { order: 2; }
+  .page > :global(.ui-kpis) { order: 3; }
   .page .context { order: 4; }
   .page .rail { order: 5; }
   .indexPick { display: none; }
@@ -303,6 +304,8 @@
 .learn b { margin-right: 6px; }
 @media (max-width: 760px) {
   .stockForm { max-width: none; flex-basis: 100%; }
+  /* the candle age sits in a row above the chart instead of over the pane's title */
+  .candleAge { position: static; align-self: flex-end; }
   /* T-4003 (live 19 Nov at 390 px: the open Indicators and Options lines menus ran 51 and 158 px past the screen and
      were cut off): an open menu hung from its own head, wherever in the row that stood. On a narrow screen it hangs
      from the bar and is as wide as the bar, so every switch in it wraps inside the screen */

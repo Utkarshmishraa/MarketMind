@@ -101,6 +101,8 @@ export const checkName = code => CHECK_NAMES[code] || plainLabel(String(code || 
 
 const noPass = r => r.passed?.n === 0 && r.failed?.n > 0;
 export const NO_PASS_WORDS = 'No closed idea passed this check, so it cannot tell good ideas from bad ones yet.';
+/** The backtest check is a label, never a block (decision D-013), so its row says what that means for alerts. */
+export const NO_BACKTEST_PASS_WORDS = 'No closed idea passed the nightly backtest. A warning label only: alerts are still sent.';
 
 /** What each confirmation adds over the base trigger (all idea types together), from the server's comparison. */
 export function confirmationRows(view) {
@@ -111,8 +113,8 @@ export function confirmationRows(view) {
     passed: `passed ${r.passed.n}${finite(r.passed.mean_net_r) ? `, ${rFormat.rText(r.passed.mean_net_r)} each` : ''}`,
     failed: `failed ${r.failed.n}${finite(r.failed.mean_net_r) ? `, ${rFormat.rText(r.failed.mean_net_r)} each` : ''}`,
     // T-4293 (live review 20 Nov 2026: '0 passed · 1092 failed' with no meaning): a check no idea passed cannot tell good from bad ideas
-    change: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} from keeping only the passed ones` : noPass(r) ? NO_PASS_WORDS : (r.passed.sample || 'too few to judge'),
-    face: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} each` : noPass(r) ? 'none passed' : 'too few to judge',
+    change: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} from keeping only the passed ones` : noPass(r) ? (r.confirmation === 'backtest_gate' ? NO_BACKTEST_PASS_WORDS : NO_PASS_WORDS) : (r.passed.sample || 'too few to judge'),
+    face: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} each` : noPass(r) ? (r.confirmation === 'backtest_gate' ? 'none passed · alerts still sent' : 'none passed') : 'too few to judge',
     faceCounts: `${r.passed.n} passed · ${r.failed.n} failed`,
     tone: toneOf(r.delta_mean_net_r)}));
 }
@@ -133,7 +135,7 @@ export function summaryLines(s) {
   const stages = Object.entries(s.counts_by_stage || {}).filter(([, n]) => n > 0).map(([k, n]) => `${words(k)} ${n}`);
   const lines = [
     {key: 'stages', head: 'By stage', text: stages.join(' · ') || 'no ideas'},
-    {key: 'types', head: 'Best idea types', text: (s.top_types || []).map(t => `${words(t.family)} ${words(t.side)} ${rFormat.rText(t.expectancy_r)}`).join(' · ') || s.top_types_note || 'none judged yet'},
+    {key: 'types', head: 'Best paper idea types across all sessions', text: (s.top_types || []).map(t => `${words(t.family)} ${words(t.side)} ${rFormat.rText(t.expectancy_r)}`).join(' · ') || s.top_types_note || 'none judged yet'},
     {key: 'failures', head: 'Top failure reasons', text: (s.top_failures || []).map(f => `${f.plain} (${f.count})`).join(' · ') || 'none'},
     {key: 'regimes', head: 'Losses by market type', text: Object.entries(s.regime_failures || {}).map(([k, v]) => `${words(k)} ${v.losses}`).join(' · ') || 'none'},
     {key: 'drift', head: 'Paper vs backtest', text: (s.drift || []).filter(d => finite(d.drift_rupees)).map(d => `${words(d.family)} ${words(d.side)} ${sentenceMoney(d.drift_rupees, {sign: true})}`).join(' · ') || 'too few paper ideas to compare'},
@@ -141,7 +143,7 @@ export function summaryLines(s) {
     {key: 'worse', head: 'Deteriorated', text: (s.changes?.deteriorated || []).map(c => `${words(c.type)} ${rFormat.rText(c.change_r)}`).join(' · ') || 'none'},
   ];
   const top = (s.top_failures || [])[0];
-  const face = [{key: 'ideas', text: `${s.ideas ?? 0} ideas · ${s.overall?.closed ?? 0} closed`},
+  const face = [{key: 'ideas', text: `${s.ideas ?? 0} outcome records · ${s.overall?.closed ?? 0} paper closes`},
     {key: 'reason', text: top ? `top reason: ${words(top.code)}` : 'no failure reason'}];
   // UI spec RP7 (16 Nov: "Session 2026-11-13"): the session as a day ("Fri 13 Nov"); a week keeps its own label
   const day = s.kind === 'weekly' ? '' : istDateWeekday(/^\d{4}-\d{2}-\d{2}$/.test(String(s.period || '')) ? `${s.period}T12:00:00+05:30` : '');

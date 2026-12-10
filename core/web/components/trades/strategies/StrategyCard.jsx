@@ -13,6 +13,7 @@ import {breakevenWords, chargesWords, closedGreeksWords, greekRows, inputLabels,
   whyUnknown} from './strategy-words';
 import {LAYOUT} from '@/lib/ui-layout.js';
 import {useFold} from '@/components/ui/use-viewer-prefs';
+import {traderName} from '@/lib/indices';
 
 const STRUCTURE = {LONG_CALL: 'long call', SHORT_CALL: 'short call', LONG_PUT: 'long put', SHORT_PUT: 'short put',
   LONG_FUTURE: 'long future', SHORT_FUTURE: 'short future', LONG_EQUITY: 'shares held', SHORT_EQUITY: 'shares sold'};
@@ -201,7 +202,8 @@ export function strategyTitle(s) {
   if (!legs.length || names.some(n => !n) || sides.some(w => !w)) return [s?.underlying, structureWords(s?.structure) || 'legs'].filter(Boolean).join(' · ');
   if (legs.length === 1) return `${names[0]} · ${sides[0]}`;
   const root = String(s?.underlying || '');
-  const short = n => (root && n.startsWith(`${root} `) ? n.slice(root.length + 1) : n);
+  const shown = traderName(root);   // T-4261: legs are named with the index's display name, so the prefix strip reads that name
+  const short = n => (root && n.startsWith(`${shown} `) ? n.slice(shown.length + 1) : n);
   // T-4170 (live 19 Nov: Strategies headed the pair "long Jan future + long Jan 60000 Put" while Open called the same pair
   // "protective put") and T-4069: any legs the service recognises as a standard structure (shared classifier: spread,
   // condor, covered call, protective put ...) take the market's name; partly matched legs keep their own words
@@ -218,7 +220,11 @@ export function aheadLines(workbench) {
   for (const s of all) {
     const f = s?.forward;
     if (!f || typeof f !== 'object') continue;
-    for (const l of Array.isArray(f.lines) ? f.lines : []) if (!seen.has(l)) { seen.add(l); lines.push(l); }
+    // a countdown line ("Expires in 4 sessions (Tue 15 Dec)") names no contract; in this one card of every strategy it says whose it is
+    for (const raw of Array.isArray(f.lines) ? f.lines : []) {
+      const l = /(^|: )expires (today|in )/i.test(raw) ? `${strategyTitle(s)}: ${raw.charAt(0).toLowerCase()}${raw.slice(1)}` : raw;
+      if (!seen.has(l)) { seen.add(l); lines.push(l); }
+    }
     notCovered = notCovered || f.not_covered || null;
     error = error || f.error || null;
   }

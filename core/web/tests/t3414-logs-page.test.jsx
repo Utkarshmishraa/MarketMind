@@ -69,6 +69,15 @@ describe('row words', () => {
     expect(rowFacts(slow).facts).toContainEqual(['As logged', 'sqlite_slow database=orchestrator caller=desk_build seconds=1.4']);
     expect(rowText({...slow, words: null})).not.toContain('waiting on a lock');   // no sentence: the web's own reading as before
   });
+  it('the service sentence shows no code file, thread, error class or machine state', () => {
+    const words = (w) => rowText(row({id: 'w2', event: 'application_log', message: 'x', words: w}));
+    const slow = words('Database orchestrator.sqlite3 was slow: inbox.py:429:select took 2.4 s (2.4 s waiting for a free turn, a lock or the disk; write log 6.4 MB) (working s 0.0, in write no, thread ideas-worker_13, threads 27)');
+    expect(slow).toContain('took 2.4 s');
+    expect(slow).not.toMatch(/inbox|thread|write log|\.py/);
+    expect(words('Event loop blocked: event loop lag ms 2118, culprit ideas/batch_health.py:486 _mtime inner')).not.toMatch(/culprit|\.py|event loop lag ms/i);
+    expect(words('Job news vectors for 2026-12-09: FAILED, -')).toBe('Job news vectors for 2026-12-09: failed');
+    expect(words('Pre-market plan built without outcomes: timed out [TimeoutError]')).not.toContain('TimeoutError');
+  });
   it('time in IST, with the date only for another day', () => {
     expect(rowTime('2026-11-12T15:58:07+00:00', NOW)).toBe('21:28:07');
     expect(rowTime('2026-11-11T15:58:07+00:00', NOW)).toBe('11 Nov, 21:28:07');

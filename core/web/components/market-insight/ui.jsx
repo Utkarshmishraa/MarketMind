@@ -16,6 +16,8 @@ export const StaleAfterContext = createContext(null);
  * (a test, another page) draws its own read's. null = none.
  */
 export const PageSpotContext = createContext(null);
+/** The page's spot for `symbol` (the context names its index), else the card's own figure: another index keeps its own. */
+export const pageSpotOf = (page, symbol, own) => (typeof page?.spot === 'number' && (!page.symbol || page.symbol === symbol) ? page.spot : own);
 import { DASH, istTime } from './lib/format';
 import { plainCode } from '@/lib/plain-words';
 import { oiChangeWords } from './page-words';

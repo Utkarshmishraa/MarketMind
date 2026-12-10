@@ -358,6 +358,13 @@ def test_forward_results_count_recorded_fills_and_keep_the_rest_apart():
     assert one["trades"] + one["unpriced"] == 3 and one["sessions"] <= 2
 
 
+def test_forward_results_carry_the_profit_factor_after_costs():
+    """Research page verdict table: gross winning R over gross losing R; None with no losing trade."""
+    rows = [ledger_row(1.5, 900), ledger_row(-1.0, -800, session="2026-11-10"), ledger_row(0.5, 300, session="2026-11-11")]
+    assert my.forward_results(rows)["MY_TEST"]["profit_factor"] == 2.0
+    assert my.forward_results([ledger_row(0.5, 500)])["MY_TEST"]["profit_factor"] is None
+
+
 def test_a_viewer_gets_no_my_strategies_read(tmp_path, mine):
     """T-3273: the prepared Backtest view's My strategies tab (ideas/backtest_view.py) is the owner's only."""
     import httpx

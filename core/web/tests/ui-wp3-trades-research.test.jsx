@@ -127,11 +127,11 @@ describe('TO3 / TO5: short tile labels and short contract names on Trades', () =
     expect(live.slice(0, 2).map(t => t.label)).toEqual(['Net P&L from entry', 'Today (Kite M2M)']);
     expect(live.some(t => /Day P&L/.test(t.label))).toBe(false);
   });
-  it('a Kite option name reads short; anything else is unchanged', () => {
+  it('a Kite contract name reads short; anything else is unchanged', () => {
     expect(shortContract('NIFTY 17th w NOV 25200 CE')).toBe('NIFTY 17 Nov 25200 Call');
-    expect(shortContract('BANKNIFTY NOV 52000 PE')).toBe('BANKNIFTY Nov 52000 Put');
+    expect(shortContract('BANKNIFTY NOV 52000 PE')).toBe('Bank NIFTY Nov 52000 Put');
     expect(shortContract('NIFTY 1st w DEC 24000.5 CE (SIMULATED)')).toBe('NIFTY 1 Dec 24000.5 Call (SIMULATED)');
-    expect(shortContract('NIFTY NOV FUT')).toBe('NIFTY NOV FUT');
+    expect(shortContract('NIFTY NOV FUT')).toBe('NIFTY Nov future');   // T-4261: a future is said in words, as on Charts
     expect(shortContract('INFY')).toBe('INFY');
   });
 });

@@ -60,6 +60,11 @@ describe('the closed trade file of the real BANKNIFTY leg', () => {
     expect(renderWithQuery(<ClosedFileView row={ROW} item={ITEM} now={NOW} error="" />)).toContain('MarketMind first saw this trade at 14:53');
   });
 
+  it('puts the price move with the exit price, not beside the net rupees', () => {
+    expect(t).not.toMatch(/Net [^A-Z]*233\.8/);
+    expect(renderWithQuery(<ClosedFileView row={ROW} item={ITEM} now={NOW} error="" />)).toContain('Price move from your entry: ');
+  });
+
   it('says which stop is meant: the stop at entry for R, the trailed stop in force at the exit for the slip', () => {
     expect(t).toMatch(/Stop at entry ₹?263\.05/);
     expect(t).toMatch(/Stop at exit ₹?1,442\.85/);

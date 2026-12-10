@@ -25,12 +25,12 @@ export function modelChip(word: unknown): {state: ChipState; label: string} {
 /** T-2868 (live 5 Nov: 'Model —'): why no model is named, in words. */
 export function modelReason(word: string): string {
   return word === 'idle' ? 'none loaded' : word === 'loading' ? 'loading' : word === 'checking' ? 'checking'
-    : word === 'loaded' ? 'loaded, name not sent' : 'not known: no answer';   // the chip's sentence says why
+    : word === 'loaded' ? 'loaded, name not sent' : 'no answer from the status check';   // the chip's sentence says why
 }
 
 /** T-3814: the button's words per state (pressable only when idle) and the Now row's short answer. */
 export const BUTTON_WORD: Record<string, string> = {idle: 'Start AI', loading: 'Starting AI...', loaded: 'Loaded and ready',
-  checking: 'Checking…', unavailable: 'Start AI (state not known)'};
+  checking: 'Checking…', unavailable: 'Start AI (no answer yet)'};
 export const NOW_WORD: Record<string, string> = {loaded: 'answers now', idle: 'loads on Start AI or the first question',
   loading: 'loading, up to a minute', checking: 'checking', unavailable: 'the status check did not answer'};
 

@@ -11,7 +11,7 @@ import {urgencyOf} from '@/lib/urgency';
 import {GlanceDot} from '@/components/ui/GlanceRows';
 import {RestartOpener} from './ServiceRestart';
 import {restartPanel} from './restart-model';
-import {healthTone, healthWord, overallParts, serviceCards} from './system-screens';
+import {RESTARTS_OFTEN, healthTone, healthWord, overallParts, restartCount, restartsOften, serviceCards, serviceFine} from './system-screens';
 import {dataCollectionCard} from './data-collection';
 import DataCollectionBody, {DataCollectionDetail} from './DataCollection';
 import {memoryLines, reliabilityCard} from './reliability-model';
@@ -37,12 +37,6 @@ function ServiceDetail({svc}) {
   </div>;
 }
 
-/** T-4304 (live review 20 Nov 2026: Ideas 15, Market data 17, Broker 16 restarts in 24 h, every state 'OK'): a service that
- *  restarts more than this many times in 24 h, on its own or with the whole app, is not simply OK. A reading threshold
- *  for the page (no market or trading value), taken from the review's expected behaviour. */
-export const RESTARTS_OFTEN = 2;
-const count = value => { const n = Number(String(value ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
-
 const upSince = iso => `${istDateKey(iso) !== istDateKey(new Date().toISOString()) ? `${istDateWeekday(iso)} ` : ''}${istClock(iso)}`;
 
 /**
@@ -64,11 +58,14 @@ export function serviceRow(svc, {memory = null, panel = null, restarts = null, a
           // T-3809 (17 Nov: Jobs and Collector "Not known"): a service the board does not probe says when its
           // container started (the watchdog's memory sample carries Docker's start time)
           : memory?.started ? `Up since ${upSince(memory.started)}` : 'Not tracked';
-  const often = Math.max(count(restartsToday), count(withApp)) > RESTARTS_OFTEN && svc.health !== 'RESTING';
+  const often = restartsOften(svc);
+  // T-4304 (live 10 Dec: 'restarting often' beside '1 restart in 24 h'): the row shows the count that makes it often
+  const shown = often && restartCount(restartsToday) <= RESTARTS_OFTEN ? `${withApp} app restarts in 24 h` : since;
+  const fine = serviceFine(svc);
   const error = svc.health === 'OK' || svc.health === 'RESTING' ? (svc.reasons[0] || 'None')
     : svc.message || svc.reasons[0] || 'No health answer';
   return {id: svc.id, name, title: svc.title, health: svc.health, tone: often && healthTone(svc.health) === 'ok' ? 'act' : healthTone(svc.health),
-    state: `${healthWord(svc.health)}${svc.degrading ? ' · slowing' : ''}${often ? ' · restarting often' : ''}`, since,
+    state: `${healthWord(svc.health)}${svc.degrading ? ' · slowing' : ''}${often ? ' · restarting often' : ''}`, since: shown, fine,
     sinceTitle: withApp && withApp !== '0' && appToday !== null ? `Restarts of the whole app in the last 24 h; ${appToday} of them today (the Daily reliability card counts the day).` : undefined, memory: memory ? memory.value : 'Not sampled yet',
     memoryWatch: memory?.level === 'watch', error: plainCode(error), panel};
 }
@@ -169,7 +166,7 @@ export function serviceSectionCards({board, restarts, collection, reliability, n
   const byId = Object.fromEntries(list.map(svc => [svc.id, svc]));
   const rank = {crit: 0, act: 1, ok: 2};
   const worst = rows.reduce((w, r) => (rank[r.tone] ?? 2) < (rank[w] ?? 2) ? r.tone : w, 'ok');
-  const up = rows.filter(r => r.health === 'OK' || r.health === 'RESTING').length;
+  const up = rows.filter(r => r.fine).length;
   const services = board.body ? [{id: 'services', title: 'Services', urgency: urgencyOf(worst), count: rows.length,
     chip: <Chip tone={worst}>{`${up} of ${rows.length} fine`}</Chip>,
     ...(list.some(svc => String(svc.freshness?.state || '').toUpperCase() === 'STALE') ? {state: 'stale'} : {}),

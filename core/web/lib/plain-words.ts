@@ -27,6 +27,7 @@ const JOBS: Words = {
   'bar parity': 'Price bars check', 'capture recover': 'Capture repair', 'family ladder': 'Idea-type ranking',
   'lane challenger': 'Options lane challenger test', 'second opinion retrain': 'AI second opinion retraining',
   'pullback prompt eval': 'AI pullback read check', 'f&o eod load': 'F&O end-of-day load', 'fo eod load': 'F&O end-of-day load',
+  'f&o bhavcopy fetch': 'F&O daily price file fetch', 'fo bhavcopy fetch': 'F&O daily price file fetch',
   'backtest run': 'Backtest run', 'knowledge refresh': 'AI library refresh', 'research rules': 'Research rules run',
   'news briefing': 'News briefing', 'paper ledger': 'Paper trades update', 'holding review': 'Holdings review',
 };
@@ -92,6 +93,7 @@ export function familyName(key: unknown): string {
     else if (w === 'go') out.push('follow-through');
     else if (w === 'vol') out.push('volatility');
     else if (w === 'my') out.push('My');
+    else if (w === 'fno') out.push('F&O');
     else if (w === 'dema' || w === 'ema' || w === 'vwap' || w === 'adx' || w === 'rsi') out.push(w.toUpperCase());
     else out.push(w);
   }

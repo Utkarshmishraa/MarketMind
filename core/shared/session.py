@@ -601,11 +601,13 @@ class Schedule:
         last = date(years[-1], 12, 31) if years else None
         if last is None or today > last or today.year not in self.holidays:
             return {"state": "BLOCK", "through": last.isoformat() if last else None, "days_left": None,
-                    "detail": f"no verified NSE holiday calendar for {today.year}: trading days are UNVERIFIED and ideas fail closed"}
+                    "detail": f"{today.year} holiday list is missing: trading days are not verified and no new alerts are sent "
+                              f"(add {today.year} from the NSE circular)"}
         days = (last - today).days
         if days <= warn_days:   # T-3373: 31 Dec - 30 days = 1 Dec, so the warning starts on 1 December
             return {"state": "WARN", "through": last.isoformat(), "days_left": days,
-                    "detail": f"holiday calendar verified only through {last.isoformat()} ({days} days left): add {last.year + 1} from the NSE circular"}
+                    "detail": f"{last.year + 1} holiday list is missing: from 1 Jan {last.year + 1} no new alerts until it is added "
+                              f"({days} days left; add {last.year + 1} from the NSE circular)"}
         return {"state": "OK", "through": last.isoformat(), "days_left": days, "detail": f"holiday calendar verified through {last.isoformat()}"}
 
     def special_session(self, day: date) -> Era | None:

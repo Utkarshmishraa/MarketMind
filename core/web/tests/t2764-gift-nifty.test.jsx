@@ -97,6 +97,9 @@ describe('Dashboard Morning brief line', () => {
     const full = phaseCardView({id: 'PREOPEN'}, plan, {...OK, implied_gap_pct: 0.026, range_pct: [-0.348, 0.4], summary: {mean_abs_error_pct: 0.374, sessions: 24}}).lines[0];
     expect(full).toBe('GIFT NIFTY points to an opening near 0.0% against the NSE NIFTY close (likely between −0.3% and +0.4%). It is an estimate, off by about 0.4% on average over the last 24 sessions, not yet proven.');
     expect(full).not.toMatch(/RESEARCH|±|\.\./);
+    // enough sessions behind it (the service's own proven_after_sessions): no longer said to be unproven
+    const proven = phaseCardView({id: 'PREOPEN'}, plan, {...OK, summary: {mean_abs_error_pct: 0.342, sessions: 40, proven_after_sessions: 30}}).lines[0];
+    expect(proven).toMatch(/off by about 0\.3% on average over the last 40 sessions\.$/);
     expect(phaseCardView({id: 'PREOPEN'}, plan, {status: 'OK', line: 'served words'}).lines[0]).toBe('served words');
     expect(phaseCardView({id: 'PREOPEN'}, plan, {status: 'NO_QUOTE', line: 'x'}).lines).not.toContain('x');
   });

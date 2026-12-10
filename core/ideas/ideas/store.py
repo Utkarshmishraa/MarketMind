@@ -16,7 +16,7 @@ from ideas.ideas.level_check import ENTRY_TYPES, levels_issue
 from ideas.ideas.lifecycle import HOLD_UNTIL, STAGED_FAMILIES, Idea
 from ideas.ideas.idea_rows import bar_minutes
 from ideas.ideas.entries import late_words
-from ideas.ideas.messages import IDEA_LINES_KEY, LATE_DETAIL_KEY, MISSED_DETAIL_KEY, exit_plan_line, render
+from ideas.ideas.messages import IDEA_LINES_KEY, LATE_DETAIL_KEY, MISSED_DETAIL_KEY, action_head, exit_plan_line, render
 from ideas import family_standing
 from ideas.ideas import my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
@@ -672,7 +672,7 @@ class IdeaStore(IdeaMigrationsMixin, MarketRowsMixin, OfferChecksMixin, Position
                     created.append(self.inbox.accept_in(
                         conn, event_id=event.event_id, source="REPLAY" if test else "IDEAS",
                         category=category,
-                        title=f"{prefix}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
+                        title=f"{prefix}{action_head(event)}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
                         payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
         if triggered:
             from ideas import ai_validation  # advisory only; never affects the idea or its alert

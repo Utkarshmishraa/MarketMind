@@ -33,7 +33,8 @@ const READ = {tab: 'works', parts: {works: {state: 'OK'}}, works: {state: 'OK', 
   counts: {results: 1, rules: 1, positive_in_development: 1, positive_with_t_2_or_more: 1, confirmed_positive: 0, passes_correction: 1, passes_correction_and_confirmed: 0},
   rows: [ROW], used: [], edge_search: EDGE}};
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, ' ').trim();
-const render = card => text(renderToStaticMarkup(card.body));
+// the face holds the plain lines; the full record (groups, edge search, lists) opens from the card's more (owner 9 Dec 2026: summary first)
+const render = card => text(renderToStaticMarkup(<>{card.body}{card.full}</>));
 
 describe('T-4333 the edge search on the What works so far card', () => {
   it('lists the groups in the owner\'s order with their exact counts', () => {

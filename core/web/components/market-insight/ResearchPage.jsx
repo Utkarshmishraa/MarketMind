@@ -105,7 +105,7 @@ function ContractSearch() {
     <>
     <form role="search" className={s.search} data-testid="research-search" onSubmit={e => { e.preventDefault(); const first = picks.stocks[0]?.symbol || researchSymbol(query)?.symbol; if (first) go(first); }}>
       <label className="ui-sr" htmlFor="research-search">Find a stock or option contract</label>
-      <input id="research-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a stock or option (e.g. NIFTY NOV 23000 CE)" autoComplete="off" />
+      <input id="research-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a stock or option (e.g. NIFTY Nov 23000 Call)" autoComplete="off" />
       {query.trim() ? (
         <ul className={s.matches} data-testid="research-matches">
           {universe.isLoading ? <li className={s.dim}>Loading the stock list…</li> : null}

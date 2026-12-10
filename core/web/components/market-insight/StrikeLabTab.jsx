@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { INSIGHT_QUERIES, useInsight } from '@/hooks/useMarketInsight';
-import { BtnGroup, BuildupPill, DataStateBar, Panel } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, Panel, PageSpotContext, pageSpotOf } from './ui';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, isNum, lakhs, price, strike as fmtStrike } from './lib/format';
 import { dayWords } from '@/lib/ist-format';
@@ -80,6 +80,7 @@ export function StrikeCard({ x }) {
 }
 
 export function StrikeLabView(p) {
+  const pageSpot = useContext(PageSpotContext);   // T-4191: the page's one spot
   const { symbols, mode, setMode, range, setRange, filter, setFilter, dates, date, setDate, cols, idx, setIdx, playing, setPlaying, isOpen, session, now } = p;
   const [picked, setPicked] = useState(null);
   const strikesOf = c => (mode === 'LIVE' ? c.live?.data?.strikes || [] : (c.timeline?.data?.timeline || [])[Math.min(idx, (c.timeline?.data?.timeline || []).length - 1)]?.strikes || []);
@@ -117,7 +118,7 @@ export function StrikeLabView(p) {
           const list = filterSide(strikesOf(c), filter);
           const head = mode === 'LIVE' ? c.live?.data : (c.timeline?.data?.timeline || [])[Math.min(idx, (c.timeline?.data?.timeline || []).length - 1)];
           return (
-            <Panel key={symbols[i]} title={`${indexName(symbols[i])} strike quadrant`} actions={<span className={s.small}>ATM: {fmtStrike(head?.atm_strike)} · Spot: {price(head?.spot_price, 1)}{head?.time ? ` · ${head.time}` : ''}</span>}>
+            <Panel key={symbols[i]} title={`${indexName(symbols[i])} strike quadrant`} actions={<span className={s.small}>ATM: {fmtStrike(head?.atm_strike)} · Spot: {price(mode === 'LIVE' ? pageSpotOf(pageSpot, symbols[i], head?.spot_price) : head?.spot_price, 1)}{head?.time ? ` · ${head.time}` : ''}</span>}>
               <DataStateBar data={q?.data} error={q?.error} loading={q?.loading} session={session} now={now} />
               <QuadrantChart strikes={list} symbol={symbols[i]} onPick={setPicked}
                 emptyText={mode === 'HISTORICAL' ? `No recorded strike snapshots for ${dayWords(date) || 'this date'}` : (q?.data?.reason || 'Waiting for live strike data (updates while the NSE F&O session is open)')} />

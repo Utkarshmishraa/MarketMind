@@ -20,7 +20,7 @@ function calmBoard() {
   b.header.overall = 'OK';
   b.header.incidents_today = {status: 'OK', count: 0, needs_human: 0, latest: []};
   b.header.readiness = servedReadiness();
-  b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0}));
+  b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0, stack_restarts_24h: 0, degrading: false, degrading_reasons: []}));
   b.ai.runtime = {...b.ai.runtime, runtime_reachable: true, text_ready: true};   // T-2474: ai names its model runtime
   return b;
 }
@@ -62,6 +62,23 @@ describe('T-2445 health summary', () => {
     const all = byId(s.items);
     expect(all.kite).toMatchObject({word: 'Act now', text: 'Kite login needed: the token has expired', action: {kind: 'login', label: 'Log in on Kite'}});
     expect(all.backups.action).toMatchObject({kind: 'link', href: '/system#storage-act'});   // UI refinement ST5: the stores are Health's
+  });
+
+  it('points capture and calendar warnings to the relevant checks', () => {
+    const r = calm();
+    r.board.header.readiness = servedReadiness({
+      data: {level: 'watch', glance: 'Capture gap'},
+      market: {level: 'watch', glance: 'Collection gap'},
+      cal: {level: 'watch', glance: 'Ends soon'},
+    });
+
+    const items = byId(healthSummary(r).items);
+    expect(items.data.todo).toBe('Check Data collection for missing ticks or bars.');
+    expect(items.market.todo).toBe('Check Data collection for stale or missing market data.');
+    expect(items.cal).toMatchObject({
+      todo: 'Check holiday calendar coverage in Jobs.',
+      action: {kind: 'link', href: '/system#jobs-chain', label: 'Open Jobs'},
+    });
   });
 
   it('says a read that did not answer plainly (could not check), never as fine', () => {

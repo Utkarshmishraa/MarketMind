@@ -25,8 +25,8 @@ const BEAR = 'Options lane bearish PE scenarios in a NIFTY downtrend: S1 trend d
 const MINE = 'My strategy (live): Stock breakout, DEMA 9/20, 45 min';
 const sig = (rule, title, symbol, side, line, level) => ({label: 'RESEARCH', rule, title, symbol, side, line, level, tier: 'NO EDGE', n: 900,
   mean_net_pct: -0.01, t: -0.5, signal_day: '2026-11-16'});
-// 20 stocks x 2 sides x 6 lines (timeframes x stops) = 240 MACD signals, as the live list repeats one name per line
-const STOCKS = Array.from({length: 20}, (_, i) => `STOCK${String(i).padStart(2, '0')}`);
+// 40 stocks x 2 sides x 6 lines (timeframes x stops) = 480 MACD signals, as the live list repeats one name per line
+const STOCKS = Array.from({length: 40}, (_, i) => `STOCK${String(i).padStart(2, '0')}`);
 const FIRED = [
   ...STOCKS.flatMap(s => ['long', 'short'].flatMap(side => ['5m|stop none', '5m|stop 1', '5m|stop 2', '15m|stop none', '15m|stop 1', 'day|stop none']
     .map((line, i) => sig('RETUNE_OSC_MACD_SIGNAL_STOCKS', MACD, s, side, line, 100 + i)))),
@@ -38,31 +38,40 @@ const LOOP = {research_rules: {state: 'OK', session: '2026-11-16', label: 'RESEA
 
 describe('T-3813 Charts rail: research signals grouped, counted and paged', () => {
   it('a rule\'s plain name drops its settings; the full title stays for the tooltip', () => {
-    expect(plainRuleName(MACD)).toBe('MACD(12,26,9) signal cross (retuned)');
+    expect(plainRuleName(MACD)).toBe('MACD(12,26,9) signal cross (new settings searched)');
     expect(plainRuleName(BEAR)).toBe('Options lane bearish PE scenarios in a NIFTY downtrend');
     expect(plainRuleName(MINE)).toBe('My strategy: Stock breakout, DEMA 9/20, 45 min');
     expect(plainRuleName('', 'SOME_RULE')).toBe('SOME_RULE');
   });
 
-  it('one row per rule x name x side with its signal count; the small groups first', () => {
+  it('a saved strategy is named in words, not by its file name; build asides are dropped', () => {
+    expect(plainRuleName('Retune (live My strategy banknifty-trend-calls-same-day): its own candle length x MA base')).toBe('banknifty trend calls same day (new settings searched)');
+    expect(plainRuleName('Retune (research-status My strategy owner-p1-index-calls-late): x')).toBe('owner p1 index calls late (new settings searched)');
+    expect(plainRuleName("Equity breakout, live signals, cash delivery buy (the family's own cost): baseline for BREAKOUT_FUT")).toBe('Equity breakout, live signals, cash delivery buy');
+    expect(plainRuleName('MACD(12,26,9) signal cross with ADX(14) 25 or more (the ADX filter on the existing MACD row); out at the opposite cross')).toBe('MACD(12,26,9) signal cross with ADX(14) 25 or more');
+    expect(plainRuleName('Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): all signals / none')).toBe('Sideways-day filter on EMA 9/20 cross, 30 min breakout');
+  });
+
+  it('one row per rule x name with its signal count; the small groups first', () => {
     const rows = firedRows(FIRED);
-    expect(rows).toHaveLength(40 + 1 + 1);   // not 243
+    expect(rows).toHaveLength(40 + 1 + 1);   // not 483
     expect(rows.slice(0, 2).map(r => [r.group, r.label, r.sub])).toEqual([
       ['My strategy: Stock breakout, DEMA 9/20, 45 min', 'TCS · long', 'level 4,120.50 · 1 signal · No edge on past data'],
       ['Options lane bearish PE scenarios in a NIFTY downtrend', 'NIFTY 50 · short', 'levels 25,207.30 to 25,210.00 · 2 signals · No edge on past data'],
     ]);
-    const macd = rows.filter(r => r.group === 'MACD(12,26,9) signal cross (retuned)');
+    const macd = rows.filter(r => r.group === 'MACD(12,26,9) signal cross (new settings searched)');
     expect(macd).toHaveLength(40);
-    expect(macd[0]).toMatchObject({groupRows: 40, groupSignals: 240, groupTitle: MACD, sub: 'levels 100.00 to 105.00 · 6 signals · also fired the other way in this rule · No edge on past data'});   // T-4311 item 4
+    expect(macd[0]).toMatchObject({groupRows: 40, groupSignals: 480, groupTitle: MACD, sub: 'levels 100.00 to 105.00 · 12 signals · no direction from this rule · No edge on past data'});   // T-4311 item 4
     expect(new Set(rows.map(r => r.key)).size).toBe(rows.length);
   });
 
-  it('T-4311 item 4: a name that fired both ways in one rule says so on both rows; a one-way name does not', () => {
+  it('T-4311 item 4: a name that fired both ways in one rule is one row; a one-way name keeps its side', () => {
     const both = firedRows([sig('R', 'Retune: X', 'ABC', 'long', 'l', 10), sig('R', 'Retune: X', 'ABC', 'short', 'l', 9), sig('R', 'Retune: X', 'DEF', 'long', 'l', 5)]);
-    const by = Object.fromEntries(both.map(r => [r.key, r.sub]));
-    expect(by['fired:R:ABC:long']).toContain('also fired the other way in this rule');
-    expect(by['fired:R:ABC:short']).toContain('also fired the other way in this rule');
-    expect(by['fired:R:DEF:long']).not.toContain('other way');
+    expect(both).toHaveLength(2);
+    const by = Object.fromEntries(both.map(r => [r.key, r]));
+    expect(by['fired:R:ABC'].label).toBe('ABC · both ways');
+    expect(by['fired:R:ABC'].sub).toContain('no direction from this rule');
+    expect(by['fired:R:DEF'].sub).not.toContain('direction');
   });
 
   it('the section says whose session the signals are and that they are not alerts', () => {
@@ -74,7 +83,7 @@ describe('T-3813 Charts rail: research signals grouped, counted and paged', () =
   it('the rail heads each group once with its count and shows a page of rows, with a button for the next page', () => {
     const sec = researchFiredSection(LOOP, {today: '2026-11-17'});
     const html = renderToStaticMarkup(<ChartRail sections={[sec]} selectedKey="" onSelect={() => {}} onAddCurrentToWatch={() => {}} onRemoveFromWatch={() => {}} />);
-    expect(html).toContain('MACD(12,26,9) signal cross (retuned) · 40 names, 240 signals');
+    expect(html).toContain('MACD(12,26,9) signal cross (new settings searched) · 40 names, 480 signals');
     expect(html).toContain('Options lane bearish PE scenarios in a NIFTY downtrend · 1 name, 2 signals');
     expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/Retune:|sample 1 in 4/);   // the raw rule text is only a tooltip (title attribute)
     expect(html.match(/STOCK\d\d/g)).toHaveLength(RAIL_PAGE);

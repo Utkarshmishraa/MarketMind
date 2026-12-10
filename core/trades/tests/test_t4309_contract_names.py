@@ -10,7 +10,7 @@ from trades import portfolio_stress as ps
 
 def test_short_contract_says_options_and_futures_in_the_trades_list_style():
     assert short_contract("NIFTY NOV 25400 CE") == "NIFTY Nov 25400 Call"
-    assert short_contract("BANKNIFTY DEC 62700 PE") == "BANKNIFTY Dec 62700 Put"
+    assert short_contract("BANKNIFTY DEC 62700 PE") == "Bank NIFTY Dec 62700 Put"   # T-4261: the index name
     assert short_contract("NIFTY 17th w NOV 25200 CE") == "NIFTY 17 Nov 25200 Call"
     assert short_contract("NIFTY JAN FUT") == "NIFTY Jan future"
     assert short_contract("RELIANCE") == "RELIANCE" and short_contract(None) == ""

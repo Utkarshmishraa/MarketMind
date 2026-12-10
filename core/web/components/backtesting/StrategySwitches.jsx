@@ -29,7 +29,7 @@ export async function flipSwitch(row, save, onSaved) {
 }
 
 /** T-3635: the Monitoring cell of a My strategies row: the button, its last change as the tooltip, the server's refusal under it. */
-export function SwitchButton({row, onSaved, save = saveSwitch}) {
+export function SwitchButton({row, onSaved, save = saveSwitch, paper = false}) {
   const [msg, setMsg] = useState({text: '', tone: ''});
   const [busy, setBusy] = useState(false);
   const flip = async () => {
@@ -37,9 +37,12 @@ export function SwitchButton({row, onSaved, save = saveSwitch}) {
     setMsg(await flipSwitch(row, save, onSaved));
     setBusy(false);
   };
+  // a setup held to paper never reads "Alerts on": its button names what pressing it does
+  const word = paper ? (row.on ? 'Switch off' : 'Switch on') : (row.on ? 'Alerts on' : 'Alerts off');
+  const label = paper ? `${row.name}: paper only, ${row.on ? 'switch off' : 'switch on'}` : `${row.name}: live alerts ${row.on ? 'on, switch off' : 'off, switch on'}`;
   return <>
     <button type="button" className={`ui-btn ${css.swToggle}`} aria-pressed={row.on} disabled={busy} data-testid="switch-toggle"
-      title={changedLine(row.switch)} aria-label={`${row.name}: live alerts ${row.on ? 'on, switch off' : 'off, switch on'}`} onClick={flip}>{row.on ? 'Alerts on' : 'Alerts off'}</button>
+      title={changedLine(row.switch)} aria-label={label} onClick={flip}>{word}</button>
     {msg.text ? <p role="status" className={css.swNote} data-tone={msg.tone || undefined} data-testid="switch-message">{msg.text}</p> : null}
   </>;
 }

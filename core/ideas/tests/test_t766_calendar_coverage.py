@@ -16,7 +16,7 @@ def test_coverage_ok_warn_and_block_by_days_left():
     warn = s.coverage(date(2026, 12, 2))
     assert warn["state"] == "WARN" and warn["days_left"] == 29 and "add 2027 from the NSE circular" in warn["detail"]
     block = s.coverage(date(2027, 1, 4))
-    assert block["state"] == "BLOCK" and block["days_left"] is None and "ideas fail closed" in block["detail"]
+    assert block["state"] == "BLOCK" and block["days_left"] is None and "no new alerts are sent" in block["detail"]
     assert schedule(2026, 2027).coverage(date(2026, 12, 2))["state"] == "OK"      # the next year added: no warning
     assert schedule().coverage(date(2026, 10, 15))["state"] == "BLOCK"            # no calendar at all
 
@@ -31,8 +31,12 @@ def test_t3373_the_missing_next_year_alerts_from_1_december():
     assert first["state"] == "WARN" and first["days_left"] == 30 and "add 2027" in first["detail"]
     item = hf.calendar_item("OPEN", first)
     assert item["level"] == hf.WATCH and "add 2027 from the NSE circular" in item["words"]
+    assert item["words"].startswith("2027 holiday list is missing: from 1 Jan 2027 no new alerts until it is added")
+    assert item["glance"] == "2027 list missing"
     assert hf.calendar_item("OPEN", s.coverage(date(2026, 11, 30)))["level"] == hf.INFO
     assert hf.calendar_item("OPEN", s.coverage(date(2027, 1, 4)))["level"] == hf.ACT     # still missing: fail closed
+    january = hf.calendar_item("UNKNOWN", s.coverage(date(2027, 1, 4)))
+    assert january["level"] == hf.ACT and january["words"].startswith("2027 holiday list is missing")
 
 
 def test_the_repository_calendar_is_covered_today_and_reports_its_end():

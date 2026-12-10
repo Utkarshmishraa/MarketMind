@@ -81,6 +81,6 @@
 .cellHead a { color: var(--text); text-decoration: none; }
 .cellHead a:hover, .cellHead a:focus-visible { text-decoration: underline; }
 .cellSub { font-size: var(--f12); color: var(--muted); }
-.effects { display: grid; gap: var(--sp1); font-size: var(--f12); font-variant-numeric: tabular-nums; }
+.effects { display: flex; flex-wrap: wrap; column-gap: var(--sp4); row-gap: var(--sp1); font-size: var(--f12); font-variant-numeric: tabular-nums; }
 .effects b { color: var(--text); font-weight: 600; }
 .figure { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

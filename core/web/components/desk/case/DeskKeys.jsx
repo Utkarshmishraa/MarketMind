@@ -78,11 +78,12 @@ export function useDeskKeys(ctx) {
   useEffect(() => { if (ctx.selected && document.activeElement?.closest?.('[data-testid="desk-row"]')) rowButton(ctx.selected)?.focus(); }, [ctx.selected]);
 }
 
-export const SOUND_HELP = 'Sound: the on / off button in the app’s header; each alert type’s tone and voice, the volume and the voice are on System › Health, card Chrome notifications. Alerts/day: Settings.';
+export const SOUND_HELP = 'Sound: the on / off button in the app’s header; each alert type’s tone, voice and volume are on System › Health, card Chrome notifications. Alerts/day: Settings.';
 
 /** The help sheet (the old Desk's ? popover): keys, sound, the tour and the glossary. */
 export function DeskHelp({onTour, cardTitles = []}) {
   const drawer = useDrawer();
+  const terms = glossaryFor('desk');
   return <div className={styles.help} data-testid="desk-help">
     <h3>Keys (no key approves or rejects)</h3>
     <dl className={styles.keys}>{keyHelpLines(cardTitles).map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
@@ -92,8 +93,9 @@ export function DeskHelp({onTour, cardTitles = []}) {
     <h3>Tour</h3>
     <button type="button" className="ui-btn" data-testid="desk-tour-start" onClick={() => { drawer.close(); onTour(); }}>
       {`Take the tour (${TOUR.STEPS.length} steps)`}</button>
-    <h3>Glossary</h3>
-    <dl className={styles.gloss} data-testid="desk-glossary">{glossaryFor('desk').map(g => <div key={g.id}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl>
+    {/* owner 8-9 Nov: each figure is explained behind its own ?, so the Desk lists no terms; no empty heading either */}
+    {terms.length ? <><h3>Glossary</h3>
+      <dl className={styles.gloss} data-testid="desk-glossary">{terms.map(g => <div key={g.id}><dt>{g.term}</dt><dd>{g.text}</dd></div>)}</dl></> : null}
   </div>;
 }
 

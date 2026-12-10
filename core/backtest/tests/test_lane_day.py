@@ -200,6 +200,10 @@ if __name__ == "__main__":   # one run_day process with the setup judgement pinn
     # report row, so the join is switched off here (its own tests: ideas/tests/test_t4054_one_card_per_contract.py)
     from ideas.ideas.option_lane import agree
     agree.alerted_contract = lambda *args, **kwargs: None
+    # 9 Dec 2026: a live alert needs a graded edge (family_standing.edge_gate) and the fixture's My strategy family has none; these tests are about
+    # pricing and the Desk row of an alert, so the edge rule is switched off here (its own tests: ideas/tests/test_edge_only_live_ideas.py)
+    from ideas import family_standing
+    family_standing.edge_gate = lambda family, grade: None
     from ideas.ideas import my_strategies
     from backtest.sandbox import run_day
     my_strategies.scan = pinned_scan

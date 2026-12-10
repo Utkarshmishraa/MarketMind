@@ -62,6 +62,8 @@ describe('the Kite API list is owner only', () => {
 describe('the card model', () => {
   it('filters by status with the counts and drops an empty area', () => {
     expect(filterButtons(BODY).map(b => `${b.id}:${b.count}`)).toEqual(['all:3', 'used:1', 'helpful:0', 'future:1', 'never:1']);
+    // T-3967: an order change is not planned use: its chip reads 'Locked', never 'Future'
+    expect(filterButtons(BODY).find(b => b.id === 'future').label).toBe('Locked');
     expect(filteredGroups(BODY, 'all').map(g => g.rows.length)).toEqual([2, 1]);
     expect(filteredGroups(BODY, 'never').map(g => g.id)).toEqual(['user']);
     expect(filteredGroups(BODY, 'helpful')).toEqual([]);

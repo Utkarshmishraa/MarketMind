@@ -2,7 +2,7 @@
 import { useContext, useState } from 'react';
 import s from './MarketInsight.module.css';
 import { indexName } from '@/lib/indices';
-import { BtnGroup, BuildupPill, DataStateBar, PageSpotContext, Panel } from './ui';
+import { BtnGroup, BuildupPill, DataStateBar, PageSpotContext, pageSpotOf, Panel } from './ui';
 import { readMark } from './lib/read-marks';
 import EmptyState from '@/components/ui/EmptyState';
 import { DASH, enumLabel, isNum, price, strike as fmtStrike } from './lib/format';
@@ -85,7 +85,7 @@ export function barsWords(status, what) {
 
 export function CorridorSummary({ entry }) {
   const pageSpot = useContext(PageSpotContext);   // T-4191: the page's one spot
-  const spot = typeof pageSpot?.spot === 'number' ? pageSpot.spot : entry?.spot_price;
+  const spot = pageSpotOf(pageSpot, entry?.symbol, entry?.spot_price);
   const c = entry?.atm_corridor_summary || {};
   const t = entry?.technical_indicators || {};
   // T-4191 (live 19 Nov 2026: 'OTT Bearish' with the index above its OTT line): the OTT state is read from the recorded
@@ -143,9 +143,9 @@ export function MatrixTable({ entry, mode, onOpenChart, compact = false, ivBasis
   );
 }
 
-const topColumns = onOpenChart => [
+const topColumns = (onOpenChart, pageSpot) => [
   { key: 'index', header: 'Index and spot', render: ({ e, isTop }) => <><strong>{indexName(e.symbol)}</strong> {isTop ? <span className="ui-chip" data-tone="act" title={e.top_recommendation?.label}>Highest-scoring rule match</span> : null}
-    <div className={`${s.tiny} ${s.num}`}>Spot {price(e.spot_price, 1)} · ATM {fmtStrike(e.atm_strike)}</div></> },
+    <div className={`${s.tiny} ${s.num}`}>Spot {price(pageSpotOf(pageSpot, e.symbol, e.spot_price), 1)} · ATM {fmtStrike(e.atm_strike)}</div></> },
   { key: 'trend', header: 'OTT trend', render: ({ e }) => <>OTT {enumLabel(e.technical_indicators?.ott_state)}<div className={s.tiny}>ADX {fixed(e.technical_indicators?.adx, 1)}</div></> },
   { key: 'pattern', header: 'Pattern', render: ({ role }) => (role === 'BUYER' ? 'Long build-up pattern' : 'Short build-up pattern') },
   { key: 'strike', header: 'Top strike (ATM ± 2)', render: ({ e, t }) => <><strong className={s.num}>{t.strike_label || fmtStrike(t.strike)}</strong>
@@ -169,13 +169,14 @@ export function topOttWords(e, t) {
 }
 
 export function TopPicksTable({ entries, onOpenChart }) {
+  const pageSpot = useContext(PageSpotContext);
   const rows = [];
   (entries || []).forEach(e => {
     const top = e.top_recommendation || {};
     if (e.best_buyer_trade) rows.push({ e, t: e.best_buyer_trade, role: 'BUYER', isTop: top.role === 'BUYER' });
     if (e.best_seller_trade) rows.push({ e, t: e.best_seller_trade, role: 'SELLER', isTop: top.role === 'SELLER' });
   });
-  return <DataTable label="Top rule matches" columns={topColumns(onOpenChart)} rows={rows} rowKey={r => `${r.e.symbol}-${r.role}`}
+  return <DataTable label="Top rule matches" columns={topColumns(onOpenChart, pageSpot)} rows={rows} rowKey={r => `${r.e.symbol}-${r.role}`}
     empty={<p className="ui-state" data-testid="atm-none">No index has a long or short build-up pattern right now.</p>} />;
 }
 
@@ -203,7 +204,7 @@ export default function AtmSignalsTable({ data, error, loading, session, now, on
   return (
     <Panel title="Live ATM ± 2 signals & strike matrix"
       actions={<span className="ui-chip" data-tone={chipTone(data?.status === 'OK' ? 'live' : 'watch')}>{entries.length ? `${indexName(symbol)} · ${entry ? 'read' : 'not recorded'}` : 'no data'}</span>}>
-      <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the OTT rule engine. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
+      <p className={`${s.small} ${s.muted}`}>ATM ± 2 strikes (ATM-2 … ATM+2) | total OI, ΔOI {entry ? changeWindowText(entry) : 'since the first snapshot of the session'}, strike PCR, net OI difference and the trend-line (OTT) rule check. {RULE_MATCH}; scores and cut-offs ({entry?.cutoffs ? `score ${entry.cutoffs.rule_score_min} / ${entry.cutoffs.short_buildup_score_min}, band ${entry.cutoffs.band_high_at_least} / ${entry.cutoffs.band_medium_at_least}` : 'score 65 / 55, band 85 / 70'}) are {UNCALIBRATED}. Patterns are readings, never orders.</p>
       <div className={s.headerGroup}>
         <BtnGroup label="ATM signals view" value={mode} onChange={setMode} options={MODES.map(([v, t]) => [v, v === 'TOP' && entries.length ? `${t} (${covered} indices)` : t])} />
       </div>

@@ -18,7 +18,7 @@ function calmBoard() {
   b.header.overall = 'OK';
   b.header.incidents_today = {status: 'OK', count: 0, needs_human: 0, latest: []};
   b.header.readiness = servedReadiness();
-  b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0}));
+  b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0, stack_restarts_24h: 0, degrading: false, degrading_reasons: []}));
   b.ai.runtime = {...b.ai.runtime, runtime_reachable: true, text_ready: true};
   return b;
 }

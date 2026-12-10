@@ -206,7 +206,7 @@ export function KiteConnection({state, status, redirect, onChanged, account = nu
 
 const LEVEL = {ok: 'info', info: 'info', act: 'watch', crit: 'act'};
 
-/** the session facts as glance rows (session, API key, when a login ends); each opens its sentence.
+/** the session facts as glance rows (session and until when, API key); each opens its sentence.
  *  UI refinement K2 (review of 16 Nov 2026: "API key: None saved" beside step 1 "API key and secret SAVED"): ONE source
  *  for "key saved", the account's status.hasApiKey; the masked hint only adds the first letters when it is known.
  *  K5: the user row is gone while the server does not report a user (an unknown row says nothing). */
@@ -215,12 +215,11 @@ export function kiteRows(state, status) {
   const saved = Boolean(status?.hasApiKey) || Boolean(hint);
   return [
     {key: 'session', label: 'Session', value: state.short || state.tag, level: LEVEL[state.tone] || 'watch', testId: 'kite-session',
-      sentence: [state.line, state.banner].filter(Boolean).join(' ')},
+      sentence: [state.line, state.banner].filter(Boolean).join(' '),
+      detail: <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>},
     {key: 'key', label: 'API key', value: saved ? 'Saved' : 'None saved',
       sentence: saved ? 'API key: saved on this machine (no characters of it are shown).' : `API key: ${keyHintText(status?.apiKeyHint)}.`},
     ...(status?.userId ? [{key: 'user', label: 'User', value: String(status.userId), sentence: `Kite user ${status.userId}.`}] : []),
-    {key: 'ends', label: 'A login ends', value: `${KITE_TOKEN.expiresAt} next day`, title: 'When a Kite session ends',
-      detail: <p className={styles.note}>Session expiry: {KITE_TOKEN.expiresAt} IST the next day (<a href={KITE_TOKEN.url} target="_blank" rel="noopener noreferrer">{KITE_TOKEN.source}</a>, read {KITE_TOKEN.read}).</p>},
   ];
 }
 

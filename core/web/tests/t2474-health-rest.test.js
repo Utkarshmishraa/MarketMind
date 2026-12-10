@@ -20,7 +20,7 @@ function board({rest = SESSION, collector = 'OK', resting = false, runtime = RUN
   const b = clone(BOARD_LIVE);
   b.header.incidents_today = {status: 'OK', count: 0, needs_human: 0, latest: []};
   b.header.night_rest = rest;
-  b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0}));
+  b.cards = b.cards.map(c => ({...c, health: 'OK', message: undefined, restarts_24h: 0, stack_restarts_24h: 0, degrading: false, degrading_reasons: []}));
   const signals = b.cards.find(c => c.id === 'collector');
   signals.health = collector;
   if (resting) Object.assign(signals, {resting: true, message: 'Resting until the morning start'});

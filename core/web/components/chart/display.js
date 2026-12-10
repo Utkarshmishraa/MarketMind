@@ -87,6 +87,9 @@ export function sessionDividers(closed, dateOf, show = SHOW_DEFAULT, timeframe =
 // and a long title on the canvas. Now only idea / my-trade lines and the AXIS_LABELS levels nearest the last price get an
 // axis label, and only idea / my-trade lines carry a title; the Levels list names the rest.
 export const AXIS_LABELS = 3;
+// T-4311 item 3 (live 10 Dec: SWING H three times over): two levels this close would draw their axis tags on top of each
+// other, so only the nearer one is tagged (a drawing distance, a share of the price; the Levels list names every one)
+export const TAG_GAP = 0.001;
 // T-2320: the option chain's OI lines (group 'oi') are few and named, so they keep their title and axis label too
 const PERSONAL = new Set(['mine', 'idea', 'oi']);
 // T-3991 (17 Nov: 3 'Idea stop 25,337.6 · 25350 CE' boxes, PUT OI and CALL OI drew wide boxes over the newest candles, at 390 px
@@ -103,14 +106,14 @@ export function labelledLineIds(lines, last) {
   const personal = lines.filter(l => PERSONAL.has(l.group));
   const keep = new Set(personal.map(l => l.id ?? l.title));
   if (!Number.isFinite(Number(last))) return keep;
-  const tagged = new Set(personal.map(l => Number(l.price).toFixed(2)));
+  const tagged = personal.map(l => Number(l.price));
   const nearest = lines.filter(l => !PERSONAL.has(l.group)).sort((a, b) => Math.abs(a.price - last) - Math.abs(b.price - last));
   let room = AXIS_LABELS;
   for (const l of nearest) {
-    const price = Number(l.price).toFixed(2);
+    const price = Number(l.price);
     if (room === 0) break;
-    if (tagged.has(price)) continue;
-    tagged.add(price);
+    if (tagged.some(t => Math.abs(t - price) <= Math.abs(price) * TAG_GAP)) continue;
+    tagged.push(price);
     keep.add(l.id ?? l.title);
     room -= 1;
   }

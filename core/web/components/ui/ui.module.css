@@ -145,8 +145,9 @@
 
 /* FactTiles (T-1943): a drawer's facts as KPI tiles, wrapping to the drawer's width; each tile as tall as its text */
 /* T-3969 (Research > Paper: 5 tiles in a 7-track row, two empty slots): auto-fit drops the empty tracks, so the tiles share the row */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 0 0 8px; }
-.tile { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
+/* a row that holds fewer tiles stretches to fill the width: no empty slot beside the last tile */
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.tile { flex: 1 1 150px; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; min-width: 0; }
 .tile[data-tone='stale'] { border-style: dashed; }
 
 /* Sparkline */
@@ -166,7 +167,7 @@
 /* DataTable */
 .tableWrap { min-width: 0; overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: var(--f14); font-variant-numeric: tabular-nums; }
-.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: start; padding: 6px 8px; font-size: var(--f12); font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+.table th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: start; padding: 6px 8px; font-size: var(--f12); font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border-strong); vertical-align: bottom; }
 .table td { padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--text); }
 .table [data-align='end'] { text-align: end; }
 .table [data-align='center'] { text-align: center; }
@@ -195,7 +196,7 @@
   .tableWrap[data-stack='phone'] td[data-label='']::before { content: none; }
   .tableWrap[data-stack='phone'] td[data-label=''] { display: block; }
 }
-.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ctl-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sortButton { display: inline-flex; align-items: center; gap: 4px; min-height: var(--ctl-h); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: inherit; }
 .sortButton:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .sortMark { font-size: var(--f12); opacity: 0.8; }
 :global(html[data-density='comfort']) .table { font-size: var(--f14); }

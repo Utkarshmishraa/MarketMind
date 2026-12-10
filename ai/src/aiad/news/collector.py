@@ -310,7 +310,7 @@ _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|gen
 # Sensex, the exchange's index, like "BSE Sensex".
 _EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? |30[- ]share )$")
 _EXCHANGE_AFTER = re.compile(r"('s)?(\s*(/|&|,|-)\s*nse|\s+(and|or)\s+nse|\s+sensex|\s*-?\s*listed|\s+(filings?|"
-                             r"500|100|200|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
+                             r"500|100|200|largemid|largemidcap|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
                              r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing|benchmark|"
                              r"barometer|gauge)"
                              r")(?![a-z0-9])")
@@ -493,6 +493,26 @@ def compute_rank(source_count: int, published_at_iso: str | None, now: float | N
     return round(min(24, source_count * 6) + max(0.0, 16 - min(16, age_hours * 1.2)), 2)
 
 
+# SEBI's sebirss.xml (read 10 Dec 2026, https://www.sebi.gov.in/sebirss.xml) dates an article "09 Dec, 2026 +0530" (no
+# time of day) and writes its link with the site's address twice: unread, every SEBI item was undated and its link dead.
+_DATE_ONLY_FORMAT = "%d %b, %Y %z"
+_DOUBLED_SITE = re.compile(r"^https?://[^/]+/(?=https?://)")
+
+
+def published_iso(pub: str) -> str:
+    """The article's publication time in UTC ISO form; "" when the feed's text is no date (it must not look fresh)."""
+    text = pub.strip()
+    try:
+        if "," not in text:
+            return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(UTC).isoformat()
+        try:
+            return parsedate_to_datetime(text).astimezone(UTC).isoformat()
+        except (TypeError, ValueError):
+            return datetime.strptime(text, _DATE_ONLY_FORMAT).astimezone(UTC).isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
 def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]], dropped: dict | None = None) -> list[dict]:
     """One feed's articles as raw stories (at most 40). T-3220: every article goes through the one sanitiser
     (aiad.knowledge.sanitize) first; one it drops (an instruction to an AI as its headline, nothing left) is counted in
@@ -513,6 +533,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
         link_node = entry.find("link")
         link = (entry.findtext("link", default="") or (link_node.get("href", "") if link_node is not None else "")
                 or entry.findtext("id", default="")).strip()
+        link = _DOUBLED_SITE.sub("", link)
         item = clean.sanitize("".join(entry.findtext("title", default="")),
                               entry.findtext("description", default="") or entry.findtext("summary", default=""),
                               link, max_title=260, max_body=500, keep_urls=False)
@@ -522,13 +543,7 @@ def parse_feed(source: dict, content: bytes, keyword_map: list[tuple[str, str]],
             continue
         title, description, link = item.title, item.body, item.url
         pub = entry.findtext("pubDate", default="") or entry.findtext("published", default="") or entry.findtext("updated", default="") or ""
-        try:
-            if pub and "," in pub:
-                pub_iso = parsedate_to_datetime(pub).astimezone(UTC).isoformat()
-            else:
-                pub_iso = datetime.fromisoformat(pub.replace("Z", "+00:00")).astimezone(UTC).isoformat()
-        except (TypeError, ValueError):
-            pub_iso = ""   # unknown publication time must not look fresh
+        pub_iso = published_iso(pub)
         headline, publisher = title, ""
         google = is_google_item(source["id"], source["url"])
         if google:

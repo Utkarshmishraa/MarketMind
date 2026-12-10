@@ -225,7 +225,7 @@ describe('the card', () => {
   it('T-4313: the best and worst tiles name the contract in words, not by its code', () => {
     const rows = [{net: 15358, rupees: '+₹15,358', name: 'BANKNIFTY DEC 62400 CE'}, {net: -900, rupees: '−₹900', name: 'NIFTY 24th w NOV 25000 PE'}];
     const tiles = resultTiles(body([], {closed: {count: 2, priced: 2, net_rupees: 14458}}), rows);
-    expect(tiles.find(t => t.key === 'best').foot).toBe('BANKNIFTY Dec 62400 Call');
+    expect(tiles.find(t => t.key === 'best').foot).toBe('Bank NIFTY Dec 62400 Call');
     expect(tiles.find(t => t.key === 'worst').foot).toBe('NIFTY 24 Nov 25000 Put');
   });
 
@@ -234,5 +234,22 @@ describe('the card', () => {
     expect(tiles.find(t => t.key === 'net').value).toBe('Nothing closed');
     expect(tiles.find(t => t.key === 'share').value).toBe('—');
     expect(tiles.find(t => t.key === 'open')).toBeUndefined();   // T-3636: open now is its own Watch card (openSummary)
+  });
+});
+
+describe('a fill away from its level (T-3893)', () => {
+  const closed = note => ({session: '2026-11-06', counts: {closed: 1}, rows: [{idea_id: 'x', state: 'closed', side: 'BUY', entry: 150,
+    exit: {price: 192.65, at: '2026-11-06T11:00:00+05:30', type: 'TARGET_1_HIT'},
+    result: {exit_price: note ? 181.95 : 192.65, exit_note: note, net_rupees: 100, net_r: 1}}]});
+
+  it('shows the price filled, the level and why', () => {
+    const [row] = paperTodayView(closed('no recorded bid reached the target in its bar: the first bid after it (11:00:07)')).closed;
+    expect(row.exitPrice).toBe('₹181.95');
+    expect(row.exitNote).toBe('Level ₹192.65: no recorded bid reached the target in its bar: the first bid after it (11:00:07)');
+  });
+
+  it('a fill at the level carries no note', () => {
+    const [row] = paperTodayView(closed(null)).closed;
+    expect([row.exitPrice, row.exitNote]).toEqual(['₹192.65', null]);
   });
 });

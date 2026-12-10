@@ -555,7 +555,7 @@ def warm(unload: bool = typer.Option(False, "--unload", help="free the GPU (afte
     if adm:   # T-221: the planner's verdict for the warmed model, readable in the timer's journal
         shown["admission"] = f"{adm['outcome']} {adm['strategy']} ({'; '.join(adm['reasons'])})"
     typer.echo(" · ".join(f"{k}: {v}" for k, v in shown.items()))
-    raise typer.Exit(0 if result["status"] in {"loaded", "unloaded"} else 1)
+    raise typer.Exit(0 if result["status"] in {"loaded", "unloaded", "off"} else 1)
 
 
 def serve_bind_host() -> str:

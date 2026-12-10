@@ -224,17 +224,20 @@ def _normalize_holdings(raw: list, broker: str) -> list[dict]:
         # T-154 (Codex finding, closed 5 Oct): a missing or invalid number stays unknown (None) instead of
         # becoming 0 or the average price, so totals can say PARTIAL rather than understate silently.
         # T-463 (T-401 MF1, Kite Connect v3 portfolio docs, read 9 Oct 2026, https://kite.trade/docs/connect/v3/portfolio/):
-        # `quantity` is "Realised Quantity(T+2)" and `t1_quantity` the shares bought but not yet delivered, so the
-        # holding is quantity + t1_quantity; `collateral_quantity` (pledged) is reported, never subtracted.
+        # `quantity` is "Realised Quantity(T+2)", `t1_quantity` the shares bought but not yet delivered and
+        # `collateral_quantity` "Quantity used as collateral" (page "Portfolio - Kite Connect 3 / API documentation",
+        # retrieved 10 Dec 2026). The page gives no total; live 10 Dec 2026 shows pledged shares are NOT inside
+        # `quantity`: 12 holdings read quantity 0 while Kite's own pnl was (last - average) x a whole share count. So
+        # the shares held are quantity + t1_quantity + collateral_quantity.
         settled = parse_number(item.get("quantity"))
         t1 = parse_number(item.get("t1_quantity"))
         pledged = parse_number(_first(item, "collateral_quantity", "pledged_quantity"))
         # T-2389 (live 30 Oct: JPL sold on 29 Oct still listed as 6 shares held): `used_quantity` is "Quantity sold from
         # the net holding quantity" (same docs, retrieved 2026-10-30). Sold shares stay in Kite's holding quantity
-        # until settlement, so the shares still held are quantity + t1_quantity - used_quantity; the sold part is
+        # until settlement, so used_quantity comes off the shares held above; the sold part is
         # reported apart (soldQuantity: "sold, settles <date>"), never as held.
         sold = parse_number(_first(item, "used_quantity", "soldQuantity"))
-        quantity = max(0.0, settled + (t1 or 0) - (sold or 0)) if settled is not None else None
+        quantity = max(0.0, settled + (t1 or 0) + (pledged or 0) - (sold or 0)) if settled is not None else None
         avg_price = parse_number(_first(item, "average_price", "avgPrice"))
         ltp = parse_number(_first(item, "last_price", "ltp"))
         pnl = parse_number(item.get("pnl"))

@@ -21,23 +21,23 @@ const PULLBACK = {versus_fails: {local: {n: 187, right: 82, fails_right: 159, un
     {version: 'v2', in_use: false, called: 0}]};
 
 describe('T-3800 the pullback read record card', () => {
-  it('the AI read beside always saying "fails": 44 % against 85 % is worse, said in a word, and the card is act now', () => {
+  it('the AI read beside always saying "fails": 44 % against 85 % is worse, said in a word, and the record is "not useful yet", grey, not act now (T-4295)', () => {
     const card = pullbackCard({pullback: PULLBACK} as never);
     const r = card.record!;
     expect(r.lines[0]).toMatchObject({label: 'AI read', pct: 44, right: 82, n: 187, failsPct: 85, fails: 159, versus: 'worse'});
     expect(r.lines[1]).toMatchObject({label: 'Verdict · base rate', pct: 100, failsPct: 100, versus: 'same'});
-    expect(r).toMatchObject({level: 'act', levelWords: 'Worse than always saying "fails"'});
+    expect(r).toMatchObject({level: 'info', notUseful: true, levelWords: 'Worse than always saying "fails"'});
     expect(r.levelWhy).toContain('right 44 % of the time');
     expect(r.levelWhy).toContain('right 85 %');
     expect(r.hallucinations).toEqual({count: 11, answers: 202, pct: 5.5});
     expect(r.prompts[0]).toMatchObject({version: 'v1', inUse: true, called: 150, right: 98, fails: 96, flagged: true});
-    expect(aiCardUrgency(card)).toBe('act');
+    expect(aiCardUrgency(card)).toBe('watch');   // the wrong-figure row, not the record, asks for a look
   });
 
   it('draws labelled figures: share and count apart, the comparison word, the prompts as a table; nothing runs together', () => {
     const html = renderToStaticMarkup(<PullbackRecord record={pullbackCard({pullback: PULLBACK} as never).record!} />);
     const words = text(html);
-    expect(words).toMatch(/Act now Worse than always saying "fails"/);
+    expect(words).toMatch(/Not useful yet Worse than always saying "fails"/);
     expect(words).toMatch(/Read Right Always "fails" Against it/);
     expect(words).toMatch(/AI read 44 % 82 of 187 85 % 159 of 187 Worse/);
     expect(words).toMatch(/Verdict · base rate 100 % 46 of 46 100 % 46 of 46 Same/);

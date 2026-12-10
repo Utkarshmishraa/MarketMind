@@ -16,7 +16,7 @@ import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
 import {sessionVerdict} from './readiness-stages';
 import {plainText} from '@/lib/plain-words';
-import {overallParts} from './system-screens';
+import {overallParts, serviceCards, serviceFine} from './system-screens';
 import {sessionDayEra, sessionDayLine} from '@/lib/session-phase';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -79,6 +79,9 @@ const dayWord = iso => {
 const FIXES = Object.freeze({
   kite: {todo: 'Log in now (live PC only).', action: {kind: 'login', label: 'Log in on Kite'}},
   ban: {todo: 'Retry the NSE fetch, or paste NSE’s list for today.', action: {kind: 'ban', label: 'Fix the ban list'}},
+  cal: {todo: 'Check holiday calendar coverage in Jobs.', action: {kind: 'link', href: '/system#jobs-chain', label: 'Open Jobs'}},
+  data: {todo: 'Check Data collection for missing ticks or bars.', action: null},
+  market: {todo: 'Check Data collection for stale or missing market data.', action: null},
   cash: {todo: 'Log in to Kite; the cash is read on the next request.', action: {kind: 'login', label: 'Log in on Kite'}},
   rec: {todo: 'Start the session recorder by hand (the operations guide says how).', action: null},
 });
@@ -92,12 +95,18 @@ export function readinessItem(x, figure = null) {
   const until = x.valid_until ? istClock(x.valid_until) : '';
   const tab = TAB_NAMES[x.fix_href] || 'the page that fixes it';
   const here = !x.fix_href || x.fix_href === '/system';
-  const fix = FIXES[x.id] || (here ? {todo: `The cards on this tab say what to fix: ${ON_HEALTH}.`, action: null}
-    : {todo: `Open ${tab}: it says what to fix.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}});
+  const fix = FIXES[x.id] || (here ? {todo: 'Check the service cards below for details.', action: null}
+    : {todo: `Open ${tab} for details.`, action: {kind: 'link', href: x.fix_href, label: `Open ${tab}`}});
   // the Kite tile follows the server's Kite state: a dev PC is never "OK", a login is OK with its end time
   const kite = x.id === 'kite' && x.level === 'info' && !figure ? {dev: {value: 'Dev PC', change: 'no login, by design'},
     connected: {value: until ? `OK until ${until}` : 'OK', change: ''}}[x.state] || null : null;
   return item(x.id, x.title, x.level, x.glance || LEVEL_WORDS[x.level], x.words, { figure: figure || kite, lines: x.lines || [], ...fix});
+}
+
+/** Picks the board cards that answer but are not fine, by the Services card's own rule (serviceFine). */
+function toCheck(board) {
+  const odd = new Set(serviceCards(board).filter(s => !serviceFine(s)).map(s => s.id.replace(/^svc-/, '')));
+  return c => c.resting !== true && c.starting !== true && !['FAULT', 'UNAVAILABLE'].includes(up(c.health)) && odd.has(String(c.id));
 }
 
 /** The Health KPI "Services n of m up" from the board's service cards (the AI is its own page; a resting or starting
@@ -109,9 +118,8 @@ export function servicesFigure(board) {
   // the board marks a service that does not answer yet inside its start window after a restart `starting`
   const starting = cards.filter(c => c.resting !== true && c.starting === true).length;
   const down = cards.filter(c => c.resting !== true && c.starting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
-  // T-3961 (System 17 Nov: tile '7 of 7 all up' beside the Services card 'Watch · 6 of 7 fine'): a service that answers
-  // with a warning is up but not fine, so the tile says how many to check instead of 'all up'
-  const warn = cards.filter(c => c.resting !== true && c.starting !== true && up(c.health) === 'WARN').length;
+  // T-3961 / T-4227: a service that answers but is not fine is up, so the tile says how many to check instead of 'all up'
+  const warn = cards.filter(toCheck(board)).length;
   const change = [down && `${down} down`, starting && `${starting} starting`, warn && `${warn} to check`].filter(Boolean).join(' · ');
   return {value: `${cards.length - resting - starting - down} of ${cards.length}`, change: change || (resting ? `${resting} resting` : 'all up')};
 }
@@ -126,7 +134,7 @@ export function servicesSentence(board) {
   const cards = list(board?.cards).filter(c => c?.id !== 'ai');
   const live = c => c.resting !== true && c.starting !== true;
   const groups = [['not answering', c => live(c) && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))], ['starting after a restart', c => c.resting !== true && c.starting === true],
-    ['resting, by design', c => c.resting === true], ['answering with a warning', c => live(c) && up(c.health) === 'WARN']];
+    ['resting, by design', c => c.resting === true], ['answering, but to check', toCheck(board)]];
   const parts = groups.map(([words, pick]) => [words, cards.filter(pick).map(c => String(c.label || c.id))]).filter(([, names]) => names.length)
     .map(([words, names]) => `${words}: ${names.join(', ')}`);
   const fig = servicesFigure(board);

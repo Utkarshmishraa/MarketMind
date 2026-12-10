@@ -22,6 +22,7 @@ from ideas.ideas.idea_rows import bar_minutes, idea_from_stored
 from ideas.ideas.index_targets import NIFTY as NIFTY_TARGET, index_spots
 from ideas.ideas.lifecycle import STAGED_FAMILIES, Idea, IdeaEvent
 from shared.contracts.ideas_params import QuoteAgeNotConfigured, quote_max_age_seconds
+from ideas import family_standing
 from ideas.ideas.policy import apply_notification_budget
 from shared.session import IST
 from ideas.ideas.store_schema import WITHDRAWN
@@ -145,7 +146,7 @@ class IdeaCommit:
             universe = ghosts + fresh
             # D-013 (owner 12 Nov 2026): a backtest verdict never holds an idea, so every idea takes its budget slot;
             # save_ideas reads the night's verdicts (T-3591) and stores them as labels.
-            apply_notification_budget(universe, params)
+            apply_notification_budget(universe, params, family_standing.edge_gate)
             detected = self.clock()
             # T-1249: a new entry seen after the timeliness target is labelled LATE (shown, never suppressed)
             known = {e.get("event_id") for item in stored for e in (item.get("events") or [])}

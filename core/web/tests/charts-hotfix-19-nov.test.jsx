@@ -104,6 +104,21 @@ describe('T-3997 one "From the open" number: the tile and the High-low card use 
   });
 });
 
+describe('T-4224 / T-4169 an index chart reads the header feed close and open', () => {
+  const closed = [bar(sec('2026-11-17', '15:15:00'), 100)];
+  const view = {chartSymbol: 'NIFTY 50'};
+  it('market closed: the price is the exchange close of the shown day, not the last candle', () => {
+    const indexFeed = {indices: [{symbol: 'NIFTY', last: 111, timestamp: '2026-11-18T09:20:00+05:30', last_session: {date: '2026-11-17', close: 101.5}}]};
+    const tile = chartKpis({d: {closed, lastPrice: 100, indexSeries: true, age: {tone: 'CLOSED'}, lines: []}, view, indexFeed}).find(k => k.id === 'price');
+    expect(tile.value).toBe('101.50');
+  });
+  it('before the first candle of today closes, the move is from the open in the feed', () => {
+    const indexFeed = {indices: [{symbol: 'NIFTY', open: 200, last: 202, timestamp: '2026-11-18T09:20:00+05:30'}]};
+    const tile = chartKpis({d: {closed, lastPrice: 202, indexSeries: true, intraday: true, phase: {date: '2026-11-18'}, age: {tone: 'LIVE'}, lines: []}, view, indexFeed}).find(k => k.id === 'change');
+    expect(tile.value).toBe('+1.00 %');
+  });
+});
+
 describe('T-3998 a chosen chart is in the address; an index links to its Option chain', () => {
   it('the address is the link parseChartLink reads back', () => {
     for (const sel of [{kind: 'index', symbol: 'BANKNIFTY'}, {kind: 'stock', symbol: 'NIFTY26N1725200CE', exchange: 'NFO'}, {kind: 'trade', id: 'leg-1'}]) {

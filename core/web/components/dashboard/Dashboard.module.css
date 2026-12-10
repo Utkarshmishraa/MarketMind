@@ -159,12 +159,6 @@ p.from { margin: 0 0 var(--sp2); flex-shrink: 0; }
 /* Phone (T-395.7): read-only; KPIs 2 x 2 (Needs you in the top four: a CRITICAL on a held trade outranks breadth),
    then tabs Indices / Movers / Desk. The heatmap, sectors and research stay on the PC. */
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  /* T-1926: KPI labels get a full line above their age. T-2173: the strip wraps (lib/ui-core/ui.css phone block), so
-     the sideways scroll, its scrollbar and the swipe hint are gone */
-  .scope :global(.ui-kpi) { height: auto; min-height: 76px; grid-template-rows: 32px auto; }
-  .scope :global(.ui-kpi-l1) { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; white-space: normal; }
-  .scope :global(.ui-kpi-label) { width: 100%; white-space: normal; overflow: visible; text-overflow: clip; }
-
   /* T-2971: each section tab is as wide as its word (no equal-share stretch), the row wraps if it must */
   .phoneTabs { display: flex; flex-wrap: wrap; gap: var(--sp2); }
   .phoneTabs button { flex: none; white-space: nowrap; padding: 0 var(--sp5); border-radius: var(--r-control); min-height: var(--ctl-h); background: var(--s2); border: 0; color: var(--mu); cursor: pointer; }

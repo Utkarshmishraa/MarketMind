@@ -101,8 +101,8 @@ def test_t4032_a_chain_nobody_traded_or_holds_has_no_positioning_reading():
     untraded = chain([(k, leg(1000, 0, 0, 20.0, 0), leg(274, 0, 0, 21.0, 0)) for k in (90, 95, 100, 105, 110)])
     part = P.positioning(untraded, 100, CFG, pcr_bias="BEARISH", buildup=None, source="recorded option chain")
     assert part["status"] == P.UNAVAILABLE and part["reading"] is None
-    assert part["reason"] == ("no call or put of the served option chain has traded today, so its open positions are not "
-                              "read as today's positioning")
+    assert part["reason"] == ("no call or put of the served option chain has traded in the session it shows, so its open positions are not "
+                              "read as positioning")
     assert part["facts"] == {"call_oi": 5000, "put_oi": 1370, "calls_traded": 0, "puts_traded": 0}
     assert comp.compose([part, p("breadth", -1), p("news", -1)], CFG)["against"] == []   # no vote of its own remains
     one_side = chain([(k, leg(1000, 0, 5, 20.0, 0), leg(274, 0, 0, 21.0, 0)) for k in (95, 100, 105)])

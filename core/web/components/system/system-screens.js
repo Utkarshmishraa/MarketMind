@@ -89,6 +89,17 @@ export function overallKpi({board, failed = false}) {
 
 /** One card per platform service (the AI is its own page, /ai): the answer first (Running / Check), then how slow its
  *  replies are and the data age. */
+/** T-4304 (live review 20 Nov 2026: Ideas 15, Market data 17, Broker 16 restarts in 24 h, every state 'OK'): a service that
+ *  restarts more than this many times in 24 h, on its own or with the whole app, is not simply OK. A reading threshold
+ *  for the page (no market or trading value), taken from the review's expected behaviour. */
+export const RESTARTS_OFTEN = 2;
+export const restartCount = value => { const n = Number(String(value ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
+export const restartsOften = svc => svc.health !== 'RESTING'
+  && ['restarts', 'stack_restarts'].some(key => restartCount(svc.stats.find(s => s.key === key)?.value) > RESTARTS_OFTEN);
+/** T-4227 (live 10 Dec 2026: tile '7 of 7 · 1 to check' beside the card's '1 of 7 fine'): ONE rule of "fine", read by the
+ *  Services card, its rows and the Services tile. */
+export const serviceFine = svc => (svc.health === 'OK' || svc.health === 'RESTING') && !svc.degrading && !restartsOften(svc);
+
 export function serviceCards(board) {
   return list(board?.cards).filter(c => c?.id !== 'ai').map(c => {
     const v = mapSystemCard(c, board?.computed_at || null);

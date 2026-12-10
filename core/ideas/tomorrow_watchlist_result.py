@@ -43,8 +43,11 @@ def day_words(iso: str) -> str:
 
 
 def signed(value: float, digits: int = 2) -> str:
-    """'+1.25%', '−0.40%'."""
-    return f"{value:+.{digits}f}%".replace("-", MINUS)
+    """'+1.25%', '−0.40%'; a value that rounds to zero has no sign ('0.0%', never '−0.0%')."""
+    rounded = round(value, digits)
+    if rounded == 0:
+        return f"{0:.{digits}f}%"
+    return f"{rounded:+.{digits}f}%".replace("-", MINUS)
 
 
 def direction(pick_type: Mapping) -> str:

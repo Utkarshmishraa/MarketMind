@@ -107,8 +107,8 @@ def cache_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
 def backup_exclusions(catalogue: Path = CATALOGUE) -> dict[str, str]:
     """Storage audit 16 Nov 2026 (P2): {<volume>/<glob>: why} of the stores whose ``snapshot`` entry names ``paths``:
     files the after-close backup and the nightly snapshot leave out because they reach the external drive by another
-    path (the raw capture originals, through the Kite archive) or are read by nothing. fo_eod is NOT left out (17 Nov
-    2026 review: its source zips live on D: only, so the backups are its recovery path). ``**`` matches any depth. Same
+    path (the raw capture originals, through the Kite archive) or are read by nothing, or (owner 9 Dec 2026) can be
+    fetched again (Kite candle caches; fo_eod, rebuilt from the bhavcopy zips Mirror-Archive.ps1 keeps on E:). ``**`` matches any depth. Same
     reading rule as ``cache_exclusions``."""
     try:
         stores = json.loads(catalogue.read_text(encoding="utf-8"))["stores"]

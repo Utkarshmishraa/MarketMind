@@ -30,7 +30,7 @@ from pathlib import Path
 import httpx
 
 from aiad.core.local_run import pick_model
-from aiad.core.preferred import configured_model_id, not_available_reason
+from aiad.core.preferred import DEFAULT_LOCAL_MODEL, OFF, OFF_REASON, configured_model_id, not_available_reason
 from aiad.hardware.detector import snapshot
 from aiad.hardware.planner import SESSION_CTX, max_model_weight_for_gguf_probe, plan, should_probe_gguf
 from aiad.models.registry import build_registry
@@ -120,6 +120,10 @@ def warm(endpoint: str = DEFAULT_ENDPOINT, unload: bool = False, model: str | No
     beyond it (T-2459: each keeps the model until that end)."""
     if until is not None and not unload:
         set_session_until((now or datetime.now(timezone.utc)).astimezone(IST).date().isoformat(), until)
+    if model is None and configured_model_id() == OFF:
+        if not unload:
+            return {"status": "off", "detail": OFF_REASON}
+        model = DEFAULT_LOCAL_MODEL   # a copy loaded before it was switched off is still freed
     snap = snapshot()
     disc = discover(endpoint, transport=transport,
                     include_gguf=not unload and should_probe_gguf(snap),

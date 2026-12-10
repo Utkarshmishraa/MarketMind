@@ -44,8 +44,8 @@ describe('T-2642 performance model', () => {
   it('T-4293: a check no closed idea passed says what that means, not "too few to judge"', () => {
     const [row] = confirmationRows({blocks: {PAPER_LIVE: {incremental: [
       {family: 'ALL', confirmation: 'backtest_gate', base: {n: 1092}, passed: {n: 0, sample: 'too few to judge'}, failed: {n: 1092, mean_net_r: -0.1}, delta_mean_net_r: null}]}}});
-    expect(row.face).toBe('none passed');
-    expect(row.change).toBe('No closed idea passed this check, so it cannot tell good ideas from bad ones yet.');
+    expect(row.face).toBe('none passed · alerts still sent');
+    expect(row.change).toBe('No closed idea passed the nightly backtest. A warning label only: alerts are still sent.');
     expect(row.faceCounts).toBe('0 passed · 1092 failed');
   });
 
@@ -64,7 +64,8 @@ describe('T-2642 performance model', () => {
     expect(view.title).toBe('Week 2026-W45');
     expect(view.lines.find(l => l.key === 'stages').text).toBe('stop hit 3');
     expect(view.lines.find(l => l.key === 'failures').text).toBe('false breakout (2)');
-    expect(view.face.map(l => l.text)).toEqual(['0 ideas · 0 closed', 'top reason: false breakout']);
+    expect(view.face.map(l => l.text)).toEqual(['0 outcome records · 0 paper closes', 'top reason: false breakout']);
+    expect(view.lines.find(l => l.key === 'types')?.head).toBe('Best paper idea types across all sessions');
     const drift = summaryLines({status: 'OK', drift: [{family: 'F', side: 'BUY', drift_rupees: -1250}, {family: 'G', side: 'SELL', drift_rupees: 40}]});
     expect(drift.lines.find(l => l.key === 'drift').text).toBe('f buy −₹1,250 · g sell +₹40');   // the rupee sign, never "Rs"
     expect(summaryLines({status: 'UNAVAILABLE', reason: 'none yet'})).toMatchObject({empty: 'No summary yet', why: 'none yet'});

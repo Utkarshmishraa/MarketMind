@@ -170,6 +170,19 @@ def test_a_day_is_reduced_and_its_originals_go_only_after_the_archive_holds_both
     assert set(rows_by_token([root / "raw" / f"date={DAY}" / "reduced" / rr.KEPT_FILE])) == KEPT
 
 
+def test_a_dry_run_reports_what_would_be_reduced_and_changes_nothing(tmp_path):
+    _cache, root = raw_day(tmp_path)
+    ledger(root)
+    originals = raw_day_files(root, DAY)
+    report = rr.apply(root, TODAY, 10, 2.0, named, outbox=tmp_path / "outbox", dry_run=True)
+    row = report["would_reduce"][DAY.isoformat()]
+    assert report["dry_run"] and report["would_remove"] == []
+    assert row["kept_tokens"] == len(KEPT) and row["reduced_tokens"] == len(REDUCED) and row["reduced_rows"] == 2 * 12
+    assert raw_day_files(root, DAY) == originals
+    assert not (root / "raw" / "retention.json").exists()
+    assert not (root / "raw" / f"date={DAY}" / "reduced").exists()
+
+
 def test_keep_forever_rows_are_never_deleted_whatever_the_policy_values(tmp_path):
     """Even with no near-the-money band at all and the shortest window, every listed keep-forever source survives."""
     _cache, root = raw_day(tmp_path)

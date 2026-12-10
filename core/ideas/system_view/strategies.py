@@ -48,6 +48,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from ideas import family_standing
+
 SCHEMA = "mm.strategy_status.v1"
 POST_TUNING_WORDS = "post-initial-tuning comparison — not independent validation"
 TOP_REASONS = 3
@@ -128,6 +130,17 @@ def _trim(kept: dict) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ collector + freshness
+def market_state(engine: dict) -> str:
+    """The collector's ``market_data_state`` is the stocks' own session: SESSION_CLOSED once stocks stop, while futures
+    and options still trade (T-4046, live 10 Dec 2026 15:31: "market data is market closed in session"). Then its
+    per-segment ``readiness`` (``in_session``: any stream segment trading) says how the feed is."""
+    state = str(engine.get("market_data_state") or "")
+    ready = engine.get("readiness") if isinstance(engine.get("readiness"), dict) else {}
+    if state != "SESSION_CLOSED" or not ready.get("in_session"):
+        return state
+    return {"READY": "MARKET_DATA_LIVE", "NOT_READY": "DATA_STALE"}.get(str(ready.get("state")), state)
+
+
 def late_ticks(block: Any) -> dict | None:
     """T-3596: the collector's /health ``late_ticks`` (T-3375: ticks dropped because their minute's bar had already
     closed, this run): the total and up to 10 symbols with most. None when the collector does not report it."""
@@ -241,7 +254,7 @@ def collector_block(engine: dict | None, engine_error: str | None, phase: str, r
     ws = engine.get("ws") or {}
     raw = engine.get("raw_capture")
     out = {"status": "ok", "ws": ws.get("state"), "reconnects_today": ws.get("reconnects_today"),
-           "market_data": MARKET_WORDS.get(str(engine.get("market_data_state")), engine.get("market_data_state")),
+           "market_data": MARKET_WORDS.get(market_state(engine), engine.get("market_data_state")),
            "late_ticks": late_ticks(engine.get("late_ticks")), "indexes": indexes_block(engine, indices),
            "symbols": {k: int(v or 0) for k, v in (engine.get("symbols") or {}).items()
                        if k in ("subscribed", "ticking", "seen", "gap_open")}}
@@ -280,7 +293,7 @@ def freshness_block(engine: dict | None, engine_error: str | None, phase: str, r
     age = updates.get("last_update_age_s", engine.get("last_tick_age_s"))
     missing = raw.get("missing_minutes") or {}
     syms = engine.get("symbols") or {}
-    state = str(engine.get("market_data_state") or "")
+    state = market_state(engine)
     word = MARKET_WORDS.get(state, state or "Unknown")
     gap_open = int(syms.get("gap_open") or 0)
     count = int(missing.get("count") or 0)
@@ -548,10 +561,11 @@ def maturity_block(book: Any) -> dict:
         return _unread("The scenario settings", book.reason)
     groups = {"approved": [], "shadow-validated": [], "experimental": []}
     for s in (book.scenarios.values() if book is not None else []):
-        groups.setdefault(s.maturity, []).append({"id": s.scenario_id, "enabled": bool(s.enabled)})
+        groups.setdefault(s.maturity, []).append({"id": s.scenario_id, "enabled": bool(s.enabled),
+                                                  "paper_only": family_standing.edge_gate(f"SCENARIO_{s.scenario_id}", "")})
     return {"status": "ok", "groups": [{"maturity": MATURITY_WORDS.get(k, k), "scenarios": v,
                                         "on": sum(1 for x in v if x["enabled"])} for k, v in groups.items()],
-            "text": "a switched-on scenario that is not approved alerts titled with its maturity"}
+            "text": "a switched-on scenario raises a live alert only with a proven edge; without one it is recorded on paper"}
 
 
 # ---------------------------------------------------------------------------------------------------------- capacity

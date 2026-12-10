@@ -330,7 +330,7 @@
    (--pad) on both sides, as the grid and the full rows */
 /* T-3793 (live 17 Nov at 375 px: the section was a start-aligned flex item, so it took its content's 690 px and 392
    elements ran past the screen edge): it stretches to the page's width and never grows past it; the pickers wrap */
-.tablesSection { width: auto; min-width: 0; max-width: calc(100% - 2 * var(--pad)); align-self: stretch; margin: var(--gap) var(--pad) 0; }
+.tablesSection { width: auto; min-width: 0; max-width: 100%; align-self: stretch; margin: var(--gap) 0 0; }
 .tablesHead { position: sticky; top: 0; z-index: 3; flex-wrap: wrap; white-space: normal; background: inherit; }
 .tablesPicks { display: flex; flex-wrap: wrap; gap: var(--space); min-width: 0; max-width: 100%; }
 .tablesPart { min-width: 0; }
@@ -350,3 +350,12 @@
      page; the pickers stay at the top of the section */
   .tablesHead { position: static; }
 }
+
+/* the verdict band: the page's first answer, one full-width card under the key figures (InsightScreen VerdictBand) */
+.verdict { width: 100%; min-width: 0; margin: 0 0 var(--sp3); border-left: 3px solid var(--act); }
+.verdictWhy { margin-top: var(--sp2); font-size: var(--f12); color: var(--mu); }
+.verdictWhy > summary { cursor: pointer; }
+.verdictWhy p { overflow-wrap: break-word; }
+.readings { min-width: 0; }
+.readings > summary { cursor: pointer; padding: var(--sp2) 0; font-weight: 600; }
+.readings > summary [data-tone="act"] { color: var(--act); }

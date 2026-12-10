@@ -29,7 +29,7 @@ function leanLine(name, meter, near) {
   if (meter && meter.score !== null && meter.lean) {
     const head = meter.lean === 'neutral' ? `${name} has no clear lean` : `${name} leans ${meter.lean}`;
     // T-3813: the score's cut-offs beside it, and that the near-price signals are one of its inputs
-    const cuts = meter.cuts ? `it leans up at ${meter.cuts.up} or more, down at ${meter.cuts.down} or less; ` : '';
+    const cuts = meter.cuts ? `up needs ${meter.cuts.up} or more, down ${meter.cuts.down} or less; ` : '';
     return { lean: meter.lean, text: `${head}: direction ${scoreWords(meter.score)}; ${cuts}its inputs, the near-price signals among them, vote ${meter.agreement}.` };
   }
   if (near?.lean) {
@@ -40,16 +40,17 @@ function leanLine(name, meter, near) {
   return { lean: null, text: `${name}: no direction reading yet (the direction score and the near-price positions are not read).` };
 }
 
-/** The strength sentence: do the near-price position changes agree with the lean, and puts vs calls (all recorded strikes). */
+/** The strength sentence: do the near-price position changes agree with the lean, and puts vs calls (all recorded strikes).
+ *  One verdict on the page (owner 9 Dec 2026): this line never names a second direction. */
 function strengthLine(lean, meter, near, pcr) {
   const parts = [];
   const scored = meter && meter.score !== null && meter.lean;
   if (near?.lean && scored) {
     const nearLean = near.lean === 'mixed' ? 'neutral' : near.lean;
-    if (nearLean === 'neutral') parts.push('New positions near the price show no clear lean');
-    else if (nearLean === lean) parts.push(`New positions near the price agree (they lean ${nearLean})`);
-    else if (lean === 'neutral') parts.push(`New positions near the price lean ${nearLean}`);
-    else parts.push(`New positions near the price lean ${nearLean}, against the score`);
+    if (nearLean === lean) parts.push('New positions near the price agree');
+    else if (lean === 'neutral') parts.push('New positions near the price are not enough to change this');
+    else if (nearLean === 'neutral') parts.push('New positions near the price do not confirm it');
+    else parts.push('Weak: new positions near the price do not agree');
   } else if (!near?.lean) parts.push('Near-price positions not read yet');
   if (isNum(pcr)) parts.push(`puts vs calls ${fixed(pcr, 2)} over ${PCR_ALL_WORDS} (${pcrWords(pcr) === 'even' ? 'even' : `${pcrWords(pcr)} open`})`);
   if (!parts.length) return null;

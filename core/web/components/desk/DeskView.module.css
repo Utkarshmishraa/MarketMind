@@ -70,3 +70,8 @@
 .riskPair { display: flex; flex-wrap: wrap; gap: var(--sp2) var(--sp5); align-items: baseline; }
 .riskPair > * { flex: 1 1 200px; min-width: 0; }
 .warn[data-tone='act'] { color: var(--act); }
+
+/* T-4299 (phone, 20 Nov: the floating Ask button covered the end of the last line): the page ends one button height lower */
+@media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
+  .root { padding-bottom: calc(var(--touch-target) + var(--sp4)); }
+}

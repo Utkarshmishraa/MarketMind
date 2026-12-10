@@ -5,8 +5,8 @@ its own, once per state of the night's result files; a request never computes). 
 * ``join_grades``  puts the families tab's own evidence grade on each live idea type's row (one grader, never a second one) and
                    leaves every rule line's stored library grade as it is.
 * ``slim``         keeps the full risk block (R, R-squared, Kelly, Monte Carlo, doubling) on the rows the page draws as cards (the
-                   tiers that pass or confirm something, and every live idea type) and only the record figures on the rest, so the
-                   body stays small.
+                   tiers that pass or confirm something, and every live idea type) and only the figures the page reads on the rest,
+                   without the basis sentences no screen shows, so the body stays small.
 
 RESEARCH / PAPER / SIMULATED labels and the exact counts come through unchanged. Pure; no clock, no file, no order, no alert.
 """
@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 CARD_TIERS = ("PASSES", "CORRECTED", "PROMISING", "DEV_ONLY")
-RECORD_KEYS = ("state", "unit", "n", "mean_r", "win_rate", "avg_win_r", "avg_loss_r", "gain_loss_ratio", "max_drawdown_r",
-               "longest_losing_run", "total_r", "r2_cumulative_r", "r2_equity", "label", "detail", "unit_words")
+RECORD_KEYS = ("state", "unit", "mean_r", "r2_cumulative_r", "r2_equity")   # what works-model.js riskFacts reads of a non-card row
+UNREAD = (("development", ("basis", "unit", "selection_window")), ("confirmation", ("basis",)))
 ANSWER_WORDS = {
     "good": "Made money after costs on its development record",
     "bad": "Lost money after costs on its development record",
@@ -44,11 +44,18 @@ def _record_only(risk: dict | None) -> dict | None:
     return {k: risk[k] for k in RECORD_KEYS if k in risk}
 
 
+def _without(block: Any, keys: tuple[str, ...]) -> Any:
+    return {k: v for k, v in block.items() if k not in keys} if isinstance(block, dict) else block
+
+
 def slim(works: dict) -> dict:
     rows = []
     for r in works.get("rows") or []:
         card = r.get("kind") == "LIVE_FAMILY" or r.get("tier") in CARD_TIERS
-        rows.append(r if card else {**r, "risk": _record_only(r.get("risk"))})
+        out = r if card else {**r, "risk": _record_only(r.get("risk"))}
+        # T-4353: the basis sentences and the selection window repeat on 5,000+ rows and no screen reads them
+        out = {**out, **{k: _without(out[k], drop) for k, drop in UNREAD if k in out}}
+        rows.append(out)
     return {**works, "rows": rows}
 
 

@@ -4,6 +4,7 @@ import os
 import asyncio
 import sqlite3
 import httpx
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -258,6 +259,13 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
         description="Paper trade log and P&L for MarketMind.",
         lifespan=lifespan,
     )
+    # T-4204 (live 9 Dec 2026: /api/trades/status 2.5-57 s): the probes ran on the loop's shared worker threads, behind
+    # every queued page read. They are cheap and must answer, so they have their own two threads.
+    probe_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tracker-probe")
+
+    async def probe() -> dict[str, Any]:
+        return await asyncio.get_running_loop().run_in_executor(probe_pool, readiness)
+
     app.state.supervisor = supervisor   # T-261: readiness/tests read the loop states
     app.state.startup_warm = warm       # T-3020: readiness/tests read the warm pass
     from shared.observability.service_token import install_service_token_guard
@@ -367,7 +375,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     @app.get("/health/ready")
     async def health_ready():
         """T-261 readiness: 200 when ready, 503 naming the failing loops / database error otherwise."""
-        body = await asyncio.to_thread(readiness)
+        body = await probe()
         return JSONResponse(status_code=200 if body["ready"] else 503, content=body)
 
     @app.get("/api/trades/settings-effective")
@@ -380,7 +388,7 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     async def status() -> dict[str, Any]:
         """T-261: real state (was a constant "ok"). HTTP 200 for compatibility with existing callers; `status` is
         "ok" only when ready, else "degraded", and `ready` is false (the watchdog's probe reads that flag)."""
-        body = await asyncio.to_thread(readiness)
+        body = await probe()
         return {**body, "status": "ok" if body["ready"] else "degraded"}
 
     @app.post("/api/trades/paper-log")

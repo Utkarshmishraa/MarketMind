@@ -43,6 +43,8 @@ describe('the read (hooks/useDayLog)', () => {
     expect(hourWord('22')).toBe('22:00-23:00');
     expect(hourWord('23')).toBe('23:00-00:00');
     expect(sizeWord(2048)).toBe('2 KB');
+    expect(sizeWord(300)).toBe('under 1 KB');   // a quiet hour was shown as '1 KB'
+    expect(sizeWord(0)).toBe('empty');
     expect(sizeWord(3 * 1024 * 1024)).toBe('3.0 MB');
   });
 });

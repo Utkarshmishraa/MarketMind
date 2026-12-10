@@ -19,7 +19,7 @@ const sentenceOf = s => { const t = String(s ?? '').trim(); return t ? cap(t) + 
 export const inWords = text => String(text ?? '').replace(/\b(\d{4}-\d{2}-\d{2})\b/g, (m, day) => dayLabel(day) || m);
 
 /** Plain words of a stored class name ('ORDER_WIN' -> 'order win'). */
-export const classWords = name => String(name || 'unknown').toLowerCase().replace(/_/g, ' ');
+export const classWords = name => (/^(|none|unknown)$/i.test(String(name || '')) ? 'not classified' : String(name).toLowerCase().replace(/_/g, ' '));
 
 /** The underlying a mood is read for: an index name or root, an option or future's root, or a stock symbol. */
 export function moodSymbol(name) {
@@ -73,7 +73,7 @@ export function partRows(mood) {
     // service could not read (a status other than OK, or no reading) draws no lean word, only the service's reason
     const none = p.reading == null || (p.status != null && p.status !== 'OK');
     const lean = none ? 'no reading' : p.reading > 0 ? 'bullish' : p.reading < 0 ? 'bearish' : 'neutral';
-    return {key: p.key, label: p.name, value: none ? 'No data' : `${SIGN(p.reading)} ${lean}`,
+    return {key: p.key, label: p.name, value: none ? 'No data' : p.reading === 0 ? 'Neutral' : `${SIGN(p.reading)} ${lean}`,
       tone: none ? 'info' : p.reading > 0 ? 'ok' : p.reading < 0 ? 'dec' : 'info',
       sentence: inWords([sentenceOf(p.reason), p.read_label ? `${cap(p.read_label)}${p.stale ? ', stale' : ''}.` : '', record[p.key]?.text]
         .filter(Boolean).join(' '))};

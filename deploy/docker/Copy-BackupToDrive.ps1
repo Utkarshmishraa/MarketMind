@@ -200,6 +200,12 @@ if ($free -lt [long]($sourceBytes * 1.1)) {
     Write-Status 'NO_SPACE' ("{0:N1} GB free, {1:N1} GB needed" -f ($free / 1GB), ($sourceBytes * 1.1 / 1GB))
     Write-Host "Not enough space on ${drive}: $([math]::Round($free / 1GB, 1)) GB free." -ForegroundColor Red; exit 1
 }
+# T-4341 (the 1 Dec external copy stopped mid-transfer, yet robocopy had already copied the source's root COMPLETE and
+# report.json, so a human saw a finished-looking folder): the unfinished copy says so in its own root and in the status
+# until every file is verified; NOT_FINISHED is removed only just before the rename to the final name.
+New-Item -ItemType Directory -Force -Path $partial | Out-Null
+Set-Content -LiteralPath (Join-Path $partial 'NOT_FINISHED') -Value 'copy in progress or interrupted: not restorable until renamed without .partial' -Encoding utf8
+Write-Status 'COPYING' "started; an interrupted copy stays at $partial marked NOT_FINISHED"
 & robocopy $source $partial /E /COPY:DAT /DCOPY:DAT /R:2 /W:5 /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { Write-Status 'COPY_FAILED' "robocopy exit $LASTEXITCODE; unfinished copy kept at $partial"; Write-Host "Copy failed (robocopy $LASTEXITCODE)." -ForegroundColor Red; exit 1 }
 $problems = @(Test-Copy $partial)
@@ -209,6 +215,7 @@ if ($problems.Count) {
     $problems | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
     exit 1
 }
+Remove-Item -LiteralPath (Join-Path $partial 'NOT_FINISHED') -Force
 Set-Content -LiteralPath (Join-Path $partial 'COPIED_FROM') -Value $source -Encoding utf8
 $named = Complete-CopyName -Partial $partial -Final $dest -Source $source
 if ($named -match 'moved aside as (\S+)$') {   # this run's own moved-aside folder is shown too (never removed the same day)

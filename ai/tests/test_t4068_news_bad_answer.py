@@ -49,3 +49,16 @@ def test_a_site_that_did_not_answer_keeps_nothing(caplog):
         got = _collect(NSE, collector.FeedError("REFUSED", "the site refused the read (HTTP 403)"))
     assert got["stats"][0]["kind"] == "REFUSED"
     assert not [r for r in caplog.records if r.getMessage().startswith("news_feed_answer_not_a_feed")]
+
+
+def test_sebi_dates_an_article_with_no_time_and_doubles_its_link():
+    # the shapes of https://www.sebi.gov.in/sebirss.xml as read on 10 Dec 2026 (synthetic title and file name)
+    body = (b"<rss version='2.0'><channel><title>SEBI</title><item><title>Extension of a compliance timeline</title>"
+            b"<link>https://www.sebi.gov.in/https://www.sebi.gov.in/sebi_data/commondocs/a_p.pdf</link>"
+            b"<pubDate>09 Dec, 2026 +0530</pubDate></item></channel></rss>")
+    story = collector.parse_feed(WIRE, body, [])[0]
+    assert story["publishedAt"] == "2026-12-08T18:30:00+00:00"          # old: "" (undated)
+    assert story["link"] == "https://www.sebi.gov.in/sebi_data/commondocs/a_p.pdf"
+    assert collector.published_iso("Wed, 09 Dec 2026 10:00:00 +0530") == "2026-12-09T04:30:00+00:00"
+    assert collector.published_iso("2026-12-09T04:30:00Z") == "2026-12-09T04:30:00+00:00"
+    assert collector.published_iso("yesterday, late") == "" and collector.published_iso("") == ""

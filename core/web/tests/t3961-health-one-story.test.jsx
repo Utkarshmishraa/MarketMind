@@ -7,6 +7,7 @@
 // SIMULATED bodies; behaviour only. Fails on the old code: with a failed backup the tile said 'Ready'.
 import {describe, expect, it} from 'vitest';
 import {healthKpis, healthVerdict, servicesFigure} from '../components/system/health-summary';
+import {serviceCards, serviceFine} from '../components/system/system-screens';
 import {safeVerdict} from '../components/system/safe-verdict';
 import {stagesCard} from '../components/system/ReadinessCards';
 
@@ -71,5 +72,12 @@ describe('System Health tells one story', () => {
     const cards = ['ideas', 'broker', 'trades', 'market-data', 'collector', 'web'].map((id) => ({id, health: 'OK'}));
     expect(servicesFigure({cards: [...cards, {id: 'jobs', health: 'WARN'}]})).toEqual({value: '7 of 7', change: '1 to check'});
     expect(servicesFigure({cards: [...cards, {id: 'jobs', health: 'OK'}]}).change).toBe('all up');
+  });
+  it('T-4227: the tile counts every service the Services card flags (slowing, restarting often), by the same rule', () => {
+    const board = {cards: [{id: 'ideas', health: 'OK', degrading: true}, {id: 'broker', health: 'OK', stack_restarts_24h: 9},
+      {id: 'jobs', health: 'OK'}]};
+    const fine = serviceCards(board).filter(serviceFine).length;
+    expect(fine).toBe(1);
+    expect(servicesFigure(board)).toEqual({value: '3 of 3', change: `${3 - fine} to check`});
   });
 });

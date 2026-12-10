@@ -118,3 +118,23 @@ def test_the_logs_count_which_incidents_need_a_human(tmp_path, monkeypatch):
     out = operations_logs.read(lambda: Conn(), tmp_path, now=now)
     assert out["pinned"]["incidents_total"] == 2 and out["pinned"]["incidents_need_you"] == 1
     assert json.dumps(out)    # serialisable
+
+
+def test_after_the_stock_close_data_freshness_follows_the_segment_still_trading():
+    engine = {**ENGINE, "market_data_state": "SESSION_CLOSED", "readiness": {"state": "READY", "in_session": True}}
+    live = st.freshness_block(engine, None, "session", None)
+    assert (live["word"], live["tone"], live["text"]) == ("Live", "info", "data is live")   # old: act, closed in session
+    engine["readiness"]["state"] = "NOT_READY"
+    assert st.freshness_block(engine, None, "session", None)["tone"] == "act"
+
+
+def test_the_data_collection_card_says_the_feed_breaks_and_their_refill():
+    from ideas.data_collection import feed_breaks_line
+    gaps = {"day": "2026-11-19", "breaks_today": 1, "breaks": [{"from": "13:09:26", "to": "13:10:20"}],
+            "minute_refills": {"refilled": 4, "failed": 1}, "symbols_with_a_hole": 2}
+    line = feed_breaks_line({"gap_refills": gaps}, "2026-11-19")
+    assert line["word"] == "1 today" and line["tone"] == "check"
+    assert "from 13:09:26 to 13:10:20" in line["text"] and "4 done, 1 failed" in line["text"]
+    quiet = feed_breaks_line({"gap_refills": {"day": "2026-11-19", "breaks_today": 0}}, "2026-11-19")
+    assert (quiet["word"], quiet["tone"]) == ("None today", "ok")
+    assert feed_breaks_line({"gap_refills": gaps}, "2026-11-20") is None and feed_breaks_line(None, "2026-11-19") is None

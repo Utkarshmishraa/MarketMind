@@ -5,7 +5,27 @@ import {fixed, sentenceMoney, signedNumber} from '@/lib/ui-core/money.js';
 
 const GRADE_RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
 export const GRADE_BADGE = Object.freeze({PROVEN: {word: 'Proven', tone: 'ok'}, 'SMALL EDGE': {word: 'Small edge', tone: 'dec'}, 'NO EDGE': {word: 'No edge', tone: 'act'}});
+/** The verdict beside every setup: the grade's word, or 'Not enough data' while it is ungraded. */
+export const verdictOf = s => GRADE_BADGE[s?.grade] || {word: 'Not enough data', tone: 'mute'};
 const num = v => typeof v === 'number' && Number.isFinite(v);
+/** Results a figure needs before it is shown (the forward record's own 30: "30 are needed before that record can move the grade"). */
+export const FIGURE_MIN = 30;
+const NOT_ENOUGH = 'not enough sessions';
+
+/** The three figures of the verdict table, after costs, each with where it comes from. Win rate and success ratio (wins for each
+ *  loss) come from the live paper record once it has FIGURE_MIN results, otherwise from the nightly research run on its own
+ *  record (named 'research', modelled prices); the profit factor (gross win R over gross loss R) is the live record's alone.
+ *  A figure with too few results says 'not enough sessions' (never a guess). */
+export function recordFigures(s) {
+  const f = s?.forward, n = s?.nightly;
+  const live = f && num(f.trades) && f.trades >= FIGURE_MIN ? f : null;
+  const research = !live && n && num(n.n) && n.n >= FIGURE_MIN && num(n.win_pct) ? n : null;
+  const win = live && num(live.win_pct) ? live.win_pct : research ? research.win_pct : null;
+  const source = live ? `live, ${live.trades} trades` : research ? `research, ${research.n} trades` : '';
+  const pf = live ? (num(live.profit_factor) ? live.profit_factor.toFixed(2) : 'not read') : NOT_ENOUGH;
+  return {win: win == null ? NOT_ENOUGH : `${Math.round(win)} %`,
+    ratio: win == null || win >= 100 || win <= 0 ? NOT_ENOUGH : `${(win / (100 - win)).toFixed(2)} to 1`, pf, source};
+}
 
 /** Live trades still needed before the forward record can move the grade (the server's sentence names it), or null. */
 export function neededTrades(s) {
@@ -13,12 +33,17 @@ export function neededTrades(s) {
   return m ? Number(m[1]) : null;
 }
 
-/** The cards' order: live alerts on first; then the grade (Proven, Small edge, No edge yet, ungraded); inside a group the
+/** What a setup may do now: 'off' (switched off), 'paper' (switched on, but the server says the live lane holds it to
+ *  paper and why, `paper_only`) or 'live'. The one reader of that pair: a held setup is never worded as alerting. */
+export const alertMode = s => (!s?.enabled ? 'off' : s.paper_only ? 'paper' : 'live');
+const MODE_RANK = Object.freeze({live: 0, paper: 1, off: 2});
+
+/** The cards' order: live alerts first, then paper only; then the grade (Proven, Small edge, No edge yet, ungraded); inside a group the
  *  stronger evidence first (more live trades, then the higher backtest result a trade, then more backtest trades); the
  *  server's order breaks any tie. Returns a new array. */
 export function myStrategyOrder(list) {
   const key = (s, i) => ({
-    on: s.enabled ? 0 : 1,
+    on: MODE_RANK[alertMode(s)],
     grade: GRADE_RANK[s.grade] ?? 3,
     live: num(s.forward?.trades) ? s.forward.trades : 0,
     r: num(s.backtest?.net_r) ? s.backtest.net_r : -Infinity,
@@ -66,7 +91,7 @@ export function strategyFace(s) {
     {key: 'today', label: 'Ideas today', value: String(num(s.today) ? s.today : 0)},
     ...(marketTiltFace(s) ? [{key: 'market', label: 'By market type (uncalibrated)', value: marketTiltFace(s)}] : []),
   ];
-  return {headline, alertsOn: Boolean(s.enabled), grade: GRADE_BADGE[s.grade] || null, warnings: strategyWarnings(s), facts};
+  return {headline, mode: alertMode(s), grade: GRADE_BADGE[s.grade] || null, verdict: verdictOf(s), record: recordFigures(s), warnings: strategyWarnings(s), facts};
 }
 
 /** A rupee figure with its sign, or 'not yet' (shared by the face and the Details lines). */
