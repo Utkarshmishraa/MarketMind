@@ -6,6 +6,7 @@ import { candleColors, chartPalette } from '@/lib/chart-palette';
 import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/lib/chart-time-sync';
 import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts MIA draws with)
 import { setLogicalRange, wireChartInteraction } from '@/lib/chart-interaction';   // T-3265: click / Ctrl + wheel zoom, as the main chart
+import { oneTagPerPrice } from '@/components/chart/display';
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -130,8 +131,8 @@ export default function CandlesChart({ candles, contractKey, height = 380, volum
       series.current[key]?.setData(o.points || []);
     }
     priceLines.current.forEach(h => { try { series.current.candle.removePriceLine(h); } catch { /* already gone */ } });
-    priceLines.current = (lines || []).map(l => series.current.candle.createPriceLine({ price: l.price, color: l.color, lineWidth: l.lineWidth || 1,
-      lineStyle: l.lineStyle ?? 2, axisLabelVisible: true, title: l.title || '' }));
+    priceLines.current = oneTagPerPrice(lines || []).map(l => series.current.candle.createPriceLine({ price: l.price, color: l.color, lineWidth: l.lineWidth || 1,
+      lineStyle: l.lineStyle ?? 2, axisLabelVisible: l.tagged, title: l.title }));
     if (!fitted.current && list.length) {
       const w = timeSync?.current?.();
       // outside this chart's candles (or no window yet): it fits its own
