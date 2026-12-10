@@ -131,7 +131,9 @@ export function repeatsTitle(summary: string, title: string): boolean {
   const a = squash(summary), b = squash(title);
   if (!a) return true;
   if (!b) return false;
-  if (b.includes(a)) return true;
+  // "Filing: Allotment of Securities" under "Indegene Limited: Allotment of Securities": the text after its label is the headline's
+  const unlabelled = squash(summary.replace(/^[^:]{1,30}:\s*/, ''));
+  if (b.includes(a) || (unlabelled && b.endsWith(unlabelled))) return true;
   return a.includes(b) && a.replace(b, '').length <= REPEAT_REST;
 }
 
