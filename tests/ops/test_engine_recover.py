@@ -23,7 +23,7 @@ def test_restarts_only_after_the_silent_limit_and_tells_the_owner(tmp_path):
     assert note["action"] == "none" and launched == []
     state, note, launched = _run(tmp_path, state, REST.ENGINE_SILENT_RESTART_S)
     assert note["action"] == "restart"
-    assert launched[0] == REST.ENGINE_RESTART_ARGV and "11:00" in launched[1][-1]
+    assert launched[0] == REST.engine_restart_argv() and "11:00" in launched[1][-1]
     _, note, launched = _run(tmp_path, state, REST.ENGINE_SILENT_RESTART_S + 60)
     assert note["action"] == "none" and launched == []        # its own restart is not interrupted
 

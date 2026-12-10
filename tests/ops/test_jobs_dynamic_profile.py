@@ -100,7 +100,7 @@ def test_t3804_the_heavy_profile_needs_the_night_size_of_the_wsl_vm(tmp_path):
     # owner 17 Nov 2026: where the size switches (MM_WSL_VM_SWITCH=1) the VM is 12 GB until the night rest; 12 GB of jobs
     # in it would starve the live services. Below the night size (or unknown) a heavy job stays at OFF_IDLE, said plainly.
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
-    session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
+    session_vm = 16384 * 0.975   # a daytime VM below the night size, whatever ops.conf holds today
     for vm in ((session_vm, 12), None):
         note, calls, _ = step(tmp_path, NIGHT, rows, heavy="due in the after-close chain: backtest_run", vm=vm, switch=True)
         assert note["profile"] == "OFF_IDLE" and "not the night size" in note["held"] and calls == []
@@ -114,7 +114,7 @@ def test_t3804_with_the_switch_off_the_heavy_profile_is_never_held_for_the_vm_si
     # night-size hold, only the clamp to what the VM has with room for the live services (T-3863); an unknown size is
     # held at the idle profile (T-3863: read the VM, never assume it)
     rows = container(N["JOBS_CPUS_OFF_MARKET"], N["JOBS_MEMORY_MB"])
-    session_vm = float(CONF["WSL_VM_SESSION_MEMORY_MB"]) * 0.975
+    session_vm = 16384 * 0.975   # a daytime VM below the night size, whatever ops.conf holds today
     note, calls, _ = step(tmp_path, NIGHT, rows, heavy="running: backtest_run", vm=(session_vm, 12))
     room = min(int(CONF["JOBS_MEMORY_HEAVY_MB"]), int(session_vm - float(CONF["VM_DOCKER_RESERVE_MB"]) - LIVE_MB))   # 16 GB session VM: the heavy ask is the bound
     assert note["profile"] == "OFF_HEAVY" and "held" not in note and calls == update(10, room)

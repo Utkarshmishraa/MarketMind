@@ -1879,7 +1879,10 @@ ENGINE_RESTART_MAX = 2               # restarts within the window below, then it
 ENGINE_RESTART_WINDOW_S = 3 * 3600
 ENGINE_NOTE_S = 3600                 # how long the app shows "Docker was restarted"
 ENGINE_PROCESSES = ("Docker Desktop.exe", "com.docker.backend.exe", "com.docker.build.exe", "docker.exe")
-ENGINE_RESTART_ARGV = [sys.executable, str(Path(__file__).resolve()), "engine-restart"]
+
+
+def engine_restart_argv() -> list[str]:
+    return [console_python(), str(Path(__file__).resolve()), "engine-restart"]
 
 
 def popup_argv(text: str) -> list[str]:
@@ -1944,7 +1947,7 @@ def engine_recover_step(state: dict, new_state: dict, now: float, *, silent: boo
         line = (f"Docker stopped answering at {clock(down)}. Restarting it now; the app is back in a few minutes. "
                 "Until then there are no alerts: check open positions in Kite.")
         action = "restart"
-        launch(ENGINE_RESTART_ARGV)
+        launch(engine_restart_argv())
     launch(popup_argv(line))
     log_row(state_dir, {"at": when.isoformat(), "event": f"engine_{action}", "reason": line})
     return {"action": action, "reason": line,
