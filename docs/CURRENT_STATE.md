@@ -15,15 +15,15 @@
 | jobs | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | market-data | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | trades | `bb3b1649` | 10 Dec 08:51 IST | deploy-in-session/gate of bb3b1649, check passed |
-| web | `8d56dbf9` | 10 Dec 10:12 IST | deploy-in-session/gate of 8d56dbf9, check passed |
+| web | `9a54cac1` | 10 Dec 10:33 IST | deploy-in-session/gate of 9a54cac1, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Dec 10:33 IST · `9a54cac1` · deployed in session (web), check passed · T-3963, T-4030, T-4169, T-4227, T-4235, T-4307, T-4311
 - 10 Dec 10:12 IST · `8d56dbf9` · deployed in session (web,broker,ai), check passed · T-4224, T-4312
 - 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · T-4271
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (broker would keep running the old code of core/config/settings_registry.yaml while web, trades run t · every service at d1df61ed; no ticket names this commit
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (market-data would keep running the old code of core/config/risk.yaml while web, broker, ideas, trade · every service at d1df61ed; no ticket names this commit
-- 10 Dec 05:44 IST · `6aef011e` · collector deployed, check passed · collector at 6aef011e; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (68):
@@ -89,7 +89,7 @@
 - T-3920 (in progress): AI note says 'the entry level was reached, the idea has entered' while the card says not triggered
 - T-3923 (in review): Stock (cash) ideas show 'per lot' money and an option-style 'Money needed per lot' card
 - T-3962 (in progress): Stores kept longer than their own limit with no warning (Live ticks 31 days vs 5 trading days, history cache…
-- T-3963 (in progress): Internal codes and routes on screen across System, Logs, Settings and Research
+- T-3963 (in review): Internal codes and routes on screen across System, Logs, Settings and Research
 - T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-3970 (todo): The page's own activity post fails often (503)
 - T-3999 (in review): Freshness labels disagree with the served read
