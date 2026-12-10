@@ -101,21 +101,6 @@ export function priceLineOptions(l, show = SHOW_DEFAULT, labelled = true, crowde
   return { price: l.price, color: l.color, lineWidth: l.lineWidth, lineStyle: l.lineStyle, axisLabelVisible: labelled,
     title: show.labels && PERSONAL.has(l.group) ? (crowded ? shortTitle(l.title) : l.title) : '' };
 }
-/** T-4311 (live 10 Dec: 'DAY L 25,832.65' and 'ORL 25,832.65' side by side on the underlying pane): one axis tag per
- *  price. Lines at the same price (to the paisa) keep one tag that names them all; the others are drawn untagged. */
-export function oneTagPerPrice(lines) {
-  const key = l => Number(l.price).toFixed(2);
-  const names = new Map();
-  lines.forEach(l => names.set(key(l), [...(names.get(key(l)) || []), l.title || '']));
-  const seen = new Set();
-  return lines.map(l => {
-    if (seen.has(key(l))) return {...l, title: '', tagged: false};
-    seen.add(key(l));
-    const others = [...new Set(names.get(key(l)).slice(1).map(shortTitle))].filter(n => n && n !== shortTitle(l.title));
-    return {...l, title: [...others, l.title || ''].filter(Boolean).join(' · '), tagged: true};
-  });
-}
-
 /** Ids of the lines that keep an axis label: personal lines always, plus the nearest AXIS_LABELS others to `last`. */
 export function labelledLineIds(lines, last) {
   const personal = lines.filter(l => PERSONAL.has(l.group));

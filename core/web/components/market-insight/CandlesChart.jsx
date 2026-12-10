@@ -6,7 +6,7 @@ import { candleColors, chartPalette } from '@/lib/chart-palette';
 import { PRICE_AXIS_PX, RIGHT_OFFSET } from '@/lib/chart-time-sync';
 import { loadChartLibrary } from '@/lib/chart-library';   // T-2103: the one loader (only the parts MIA draws with)
 import { setLogicalRange, wireChartInteraction } from '@/lib/chart-interaction';   // T-3265: click / Ctrl + wheel zoom, as the main chart
-import { oneTagPerPrice } from '@/components/chart/display';
+import { shortTitle } from '@/components/chart/display';
 
 // Candlestick chart for the index and option chart tabs (the original used TradingView Lightweight Charts too). The
 // library is loaded in the browser only. One chart per contract key; the data is replaced on each poll and the first
@@ -37,6 +37,21 @@ export function liveOnlyChange(prev, next) {
   const gaps = list => list.reduce((n, c) => n + (c.whitespace ? 1 : 0), 0);
   if (gaps(prev) !== gaps(next)) return false;
   return a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low && Boolean(a.whitespace) === Boolean(b.whitespace);
+}
+
+/** T-4311 (live 10 Dec: 'DAY L 25,832.65' and 'ORL 25,832.65' side by side on the underlying pane): one axis tag per
+ *  price. Lines at the same price (to the paisa) keep one tag that names them all; the others are drawn untagged. */
+export function oneTagPerPrice(lines) {
+  const key = l => Number(l.price).toFixed(2);
+  const names = new Map();
+  lines.forEach(l => names.set(key(l), [...(names.get(key(l)) || []), l.title || '']));
+  const seen = new Set();
+  return lines.map(l => {
+    if (seen.has(key(l))) return {...l, title: '', tagged: false};
+    seen.add(key(l));
+    const others = [...new Set(names.get(key(l)).slice(1).map(shortTitle))].filter(n => n && n !== shortTitle(l.title));
+    return {...l, title: [...others, l.title || ''].filter(Boolean).join(' · '), tagged: true};
+  });
 }
 
 export default function CandlesChart({ candles, contractKey, height = 380, volume = false, label, overlays = null, lines = null, timeSync = null, markers = null }) {

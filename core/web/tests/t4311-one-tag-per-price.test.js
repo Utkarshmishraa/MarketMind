@@ -1,6 +1,6 @@
 // T-4311 (live 10 Dec 2026): the option view's underlying pane tagged 'DAY L 25,832.65' and 'ORL 25,832.65' apart.
 import {describe, expect, it} from 'vitest';
-import {oneTagPerPrice} from '../components/chart/display';
+import {oneTagPerPrice} from '../components/market-insight/CandlesChart';
 
 describe('one axis tag per price', () => {
   it('lines at one price share a tag that names them all; other prices keep their own', () => {
