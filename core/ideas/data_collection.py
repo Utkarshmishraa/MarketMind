@@ -409,6 +409,29 @@ def raw_capture_line(engine: dict | None, phase: str = "session") -> dict | None
             "coverage_rows": coverage_rows(cov, phase), "connection_rows": connection_rows(raw)}
 
 
+def feed_breaks_line(engine: dict | None, today: str) -> dict | None:
+    """T-4075 (3): today's breaks of the live feed and what was refilled, from the collector's /health ``gap_refills``.
+    None when the collector did not answer, is older, or reports another day."""
+    gaps = (engine or {}).get("gap_refills")
+    if not isinstance(gaps, dict) or gaps.get("day") != today:
+        return None
+    count = int(gaps.get("breaks_today") or 0)
+    holes = int(gaps.get("symbols_with_a_hole") or 0)
+    minute = gaps.get("minute_refills") or {}
+    refilled, failed, waiting, capped = (int(minute.get(k) or 0) for k in ("refilled", "failed", "waiting", "capped"))
+    parts = [f"{count} break(s) of the live feed today" if count else "No break of the live feed today"]
+    last = (gaps.get("breaks") or [None])[-1]
+    if last:
+        parts.append(f"The last one was from {last.get('from')} to {last.get('to')}")
+    if refilled or failed or waiting or capped:
+        parts.append(f"One-minute candles refilled from Kite: {refilled} done, {failed} failed, {waiting} waiting"
+                     + (f", {capped} left out by the daily limit" if capped else ""))
+    if holes:
+        parts.append(f"Symbols still missing candles: {holes}")
+    return {"label": "Feed breaks", "word": f"{count} today" if count else "None today",
+            "tone": "check" if failed or capped or holes else "ok", "text": ". ".join(parts) + "."}
+
+
 # collector/capture_pool.py KEY_WORDS: the word a capture connection carries when it runs on the same Kite key as the
 # collector's live stream (its engine connection). Read as data from the collector's status, never imported.
 ENGINE_KEY_WORD = "the engine's key"
@@ -623,7 +646,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
             "datasets": datasets, "ticks": ticks, "backfill": backfill, "quality": quality, "raw_capture": raw,
-            "index_rows": idx_rows,
+            "index_rows": idx_rows, "feed_breaks": feed_breaks_line(engine, today),
             "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
             "read_only": True}
