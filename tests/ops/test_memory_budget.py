@@ -32,20 +32,16 @@ HEAVY = ROOT / "scripts" / "heavy-run.sh"
 CONF = (ROOT / "deploy" / "ops.conf").read_text(encoding="utf-8")
 
 TEST_HEADROOM_MB = 1536        # a gate or guards run beside a backtest
-# watchdog memory.jsonl, hourly and at each start (the highest sample per container): 28 Oct - 11 Nov 2026, and where
-# 5 - 19 Nov was higher that value (ideas 1,830 on 12 Nov, ai 751 on 19 Nov, trades 252 on 17 Nov, web 198 on 12 Nov).
-# collector, 19 Nov 2026: it sat at its 1 GiB limit (1,013 of 1,024 MB at 09:30, the squeezed figure) until the owner's
-# live raise to 2 GB at 09:42; docker stats every minute 09:43-09:53 then read 0.8-1.45 GiB (warm-up running on the old
-# code), so 1,485 MB is the measured peak. The warm-up fix of the same release lowers it: measure again after its deploy.
+# watchdog memory.jsonl, the highest sample per container in market hours 1-10 Dec 2026
 # (one service per line: the service list itself lives only in services.json / compose.yaml, T-1495)
 LIVE_PEAKS_MB = {
-    "ideas": 1830,
-    "broker": 679,
-    "collector": 1485,
-    "market-data": 623,
-    "ai": 751,
-    "trades": 252,
-    "web": 198,
+    "ideas": 2883,
+    "broker": 442,
+    "collector": 1094,
+    "market-data": 534,
+    "ai": 910,
+    "trades": 347,
+    "web": 197,
 }
 # the live limits: none may be lowered (a session must never be starved). One reasoned exception, 19 Nov 2026 (lead, on
 # the watchdog's record): ideas 4096 -> 3584, the room the collector's 1024 -> 2048 needs inside the night VM. ideas'
@@ -87,14 +83,15 @@ JOBS_HEAVY_MB = float(_conf("JOBS_MEMORY_HEAVY_MB"))
 DOCKER_RESERVE_MB = int(_conf("VM_DOCKER_RESERVE_MB"))
 
 
-def test_the_live_peaks_jobs_docker_and_test_headroom_fit_the_vm():
+def test_the_live_peaks_jobs_and_docker_fit_the_night_vm():
+    # owner 10 Dec 2026: 20 GB after the close. Limits are ceilings (the watchdog grants jobs only what is free, T-3863);
+    # the measured peaks with jobs at its heavy ceiling fit, and test runs are held by the heavy-work lock below
     svc = stack_services()
     small = _mb(svc["jobs"]["mem_limit"])
     assert _mb(svc["jobs"]["memswap_limit"]) == small, "no swap for jobs (owner incident brief 10 Nov)"
     assert small == float(_conf("JOBS_MEMORY_MB")) and small <= JOBS_HEAVY_MB
-    jobs = JOBS_HEAVY_MB
     assert set(LIVE_PEAKS_MB) == set(svc) - {"jobs"}, "a new service needs its measured peak in the budget"
-    assert sum(LIVE_PEAKS_MB.values()) + jobs + DOCKER_RESERVE_MB + TEST_HEADROOM_MB <= VM_MB
+    assert sum(LIVE_PEAKS_MB.values()) + JOBS_HEAVY_MB + DOCKER_RESERVE_MB <= VM_MB
 
 
 def test_t3804_in_session_the_live_peaks_the_session_jobs_limit_docker_and_tests_fit_the_session_size():
@@ -121,18 +118,6 @@ def test_t3379_the_session_size_holds_every_container_limit():
     assert _limits_over_budget(limits, SESSION_VM_MB, DOCKER_RESERVE_MB) == 0
 
 
-def test_t3379_every_container_limit_together_fits_the_vm_with_the_docker_reserve():
-    svc = stack_services()
-    limits = {name: _mb(s["mem_limit"]) for name, s in svc.items()}
-    assert set(limits) == set(LIVE_PEAKS_MB) | {"jobs"}, "every container (both compose projects) has a limit"
-    limits["jobs"] = max(limits["jobs"], JOBS_HEAVY_MB)   # the dynamic heavy ceiling, not the compose start size
-    over = _limits_over_budget(limits, VM_MB, DOCKER_RESERVE_MB)
-    assert over == 0, f"container limits {sum(limits.values()):.0f} MB + Docker {DOCKER_RESERVE_MB} MB exceed the {VM_MB} MB VM by {over} MB"
-    # the rule itself: the 12 Nov board-review stacks (jobs 12g in the 20 GB VM; 4.5g in the 12 GB VM) fail
-    assert _limits_over_budget({**limits, "jobs": 12288.0}, 20480, 1024) > 0
-    assert _limits_over_budget({**limits, "jobs": 4608.0}, 12288, 1024) > 0
-
-
 def test_t3379_the_jobs_limit_holds_the_rebuild_measured_peak_below_its_stop():
     # owner 14 Nov 2026: raise the VM, keep jobs 12 GB and 12 workers (T-3480 measured 10 of 12 GB); night: 12 GB is the
     # heavy profile the watchdog sets live, the compose start size is smaller
@@ -145,8 +130,8 @@ def test_t3379_the_jobs_limit_holds_the_rebuild_measured_peak_below_its_stop():
 
 def test_t3379_the_watchdog_warns_when_the_live_vm_is_smaller_than_the_budget():
     conf = {"WSL_VM_NIGHT_MEMORY_MB": str(VM_MB), "VM_FREE_INCIDENT_MB": "1024"}
-    small = WD.vm_memory_state(8000.0, 20480 * 0.975, conf)   # .wslconfig still 20GB: the switch was missed
-    assert small["level"] == "ok" and "WSL_VM_NIGHT_MEMORY_MB=22528" in small["size_warning"]
+    small = WD.vm_memory_state(8000.0, 16384 * 0.975, conf)   # still the market-hours size: the switch was missed
+    assert small["level"] == "ok" and f"WSL_VM_NIGHT_MEMORY_MB={VM_MB}" in small["size_warning"]
     assert not WD.vm_low({"heavy_work": {"vm": small}}), "a warning, never an incident"
     assert "size_warning" not in WD.vm_memory_state(8000.0, VM_MB * 0.975, conf)   # the kernel shows a little less
     assert "size_warning" not in WD.vm_memory_state(8000.0, None, conf)

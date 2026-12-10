@@ -5210,7 +5210,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_SESSION_MEMORY_MB
-  default: 12288
+  default: 16384
   label: WSL VM memory in market hours
   meaning: The WSL VM size from the morning start to the end of the session window of a session day (.wslconfig memory=, switched automatically); the live services' measured peaks, the jobs session limit, the Docker reserve and test headroom fit it (tests/ops/test_memory_budget.py).
   unit: MB
@@ -5228,7 +5228,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_SESSION_CPUS
-  default: 12
+  default: 16
   label: WSL VM CPUs in market hours
   meaning: The WSL VM's processors= from the morning start to the end of the session window of a session day.
   unit: CPUs
@@ -5246,7 +5246,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_NIGHT_MEMORY_MB
-  default: 22528
+  default: 20480
   label: WSL VM memory for the night jobs
   meaning: The WSL VM size outside market hours (weekends and holidays too); every container's memory limit with the jobs heavy ceiling plus the Docker reserve must fit it (tests/ops/test_memory_budget.py), and the jobs heavy profile is granted only at this size.
   unit: MB
@@ -5264,7 +5264,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_NIGHT_CPUS
-  default: 16
+  default: 22
   label: WSL VM CPUs for the night jobs
   meaning: The WSL VM's processors= outside market hours.
   unit: CPUs
@@ -6514,7 +6514,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_OFF_MARKET
-  default: '4'
+  default: '22'
   label: Jobs service CPUs off-market when no heavy job runs
   meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart (the OFF_IDLE profile; a heavy job gets JOBS_CPUS_HEAVY).
   unit: CPUs
@@ -6548,7 +6548,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_HEAVY
-  default: '18'
+  default: '22'
   label: Jobs service CPUs while a heavy job runs off-market
   meaning: 'Owner 14 Nov 2026 night (the config of the 14 Nov rebuild). The OFF_HEAVY profile''s CPU limit, set by the host watchdog while a JOBS_HEAVY_JOBS job runs or is due off-market.'
   unit: CPUs
@@ -6612,6 +6612,23 @@ settings:
   decided_by: ARCHITECT
   how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
   note: 'UNCALIBRATED (14 Nov 2026): first value from the owner brief (e.g. 85 %); the watchdog rest-log jobs_heavy_held rows calibrate it.'
+- id: ops.jobs_heavy_windows_ram_hold
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: JOBS_HEAVY_WINDOWS_RAM_HOLD
+  default: '0'
+  label: Windows memory ceiling keeps night jobs small
+  meaning: 'Owner 10 Dec 2026. 1 = above JOBS_HEAVY_WINDOWS_RAM_MAX_PCT a heavy job does not get the large size; 0 = it always does, and the ceiling only raises the System memory row.'
+  unit: flag
+  range: 0-1
+  risk_class: OPERATIONS
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  enforcement_evidence: deploy/docker/watchdog.py heavy_target; tests/ops/test_jobs_dynamic_profile.py
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf; the watchdog applies it on its next pass.
 - id: ops.perf_probe_keep
   group: ops
   source:

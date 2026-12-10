@@ -2470,7 +2470,8 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
     if cpus is None or memory is None or ceiling is None:
         return {**target, "held": "deploy/ops.conf JOBS_CPUS_HEAVY / JOBS_MEMORY_HEAVY_MB / "
                                   "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT is missing or not a number", "heavy_why": why}
-    if windows_used_pct is None or windows_used_pct > ceiling:
+    holds = str(conf.get("JOBS_HEAVY_WINDOWS_RAM_HOLD", "1")).strip() != "0"   # owner 10 Dec 2026: 0 = warn, never shrink
+    if holds and (windows_used_pct is None or windows_used_pct > ceiling):
         used = "unknown" if windows_used_pct is None else f"{windows_used_pct:g}%"
         return {**target, "held": f"Windows RAM use {used} is above the {ceiling:g}% ceiling (or unknown): "
                                   f"jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why,

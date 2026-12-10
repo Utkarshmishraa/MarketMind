@@ -1078,13 +1078,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-Des
 
 ### WSL VM size by the part of the day (T-3804)
 
-Automatic on a machine that opts in: session size (`deploy/ops.conf` WSL_VM_SESSION_*, 12 GB / 12 CPUs) from the
-morning start to the end of the session window of a session day, night size (WSL_VM_NIGHT_*, 22 GB / 16 CPUs)
-otherwise. Only with the whole stack at rest: `mm start` switches before it starts the stack, `mm rest` after it stopped
-it (before the nightly suite); nothing else ever stops a container for it. Refused (a plain `vm_size` row in
-`local-data\docker\watchdog\rest-log.jsonl`, tried again at the next start or rest) inside the session window or within
-WSL_VM_SWITCH_MINUTES of it, under a deploy, the nightly snapshot, an external copy or a compact, with a container or a
-WSL test / study running. A failed switch or the wrong size inside the session window is one incident row.
+Automatic on a machine that opts in: 16 CPUs / 16 GB from the morning start to the end of the session window of a session
+day, 22 CPUs / 20 GB otherwise (`deploy/ops.conf` WSL_VM_*). The watchdog restarts a running stack to get there (jobs
+and backtests never hold it; a deploy, backup, disk copy or test run delays it) and retries until it is right; rows
+`vm_align` / `vm_size` in `local-data\docker\watchdog\rest-log.jsonl`. By hand, outside the session window:
+`scripts\mm.ps1 vm-align`. Rules: `docs/OPERATIONS.md` "WSL VM size".
 
 Turn it on (the owner's PC, once, by the lead), then restart the watchdog task so it sees the variable:
 `[Environment]::SetEnvironmentVariable('MM_WSL_VM_SWITCH', '1', 'User'); Stop-ScheduledTask 'MarketMind Docker watchdog';

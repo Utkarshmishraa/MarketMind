@@ -56,8 +56,8 @@ def _switch_on(monkeypatch):
 
 
 def test_the_two_sizes_are_the_owners_values_and_the_switch_is_opt_in():
-    assert rc.vm_sizes(LIVE) == {"session": {"memory_mb": 22528, "cpus": 16},   # owner 9 Dec: 22 GB; 10 Dec: 16 CPUs
-                                 "night": {"memory_mb": 22528, "cpus": 22}}
+    assert rc.vm_sizes(LIVE) == {"session": {"memory_mb": 16384, "cpus": 16},   # owner 10 Dec 2026
+                                 "night": {"memory_mb": 20480, "cpus": 22}}
     assert rc.vm_sizes(CONF) == {"session": SESSION, "night": NIGHT} and "WSL_VM_SWITCH_ENABLED" not in CONF
     assert rc.vm_sizes({**CONF, "WSL_VM_NIGHT_CPUS": "x"}) is None   # a broken value switches nothing
     assert rc.vm_switch_on(ON) and not rc.vm_switch_on({}) and not rc.vm_switch_on({"MM_WSL_VM_SWITCH": "0"})
@@ -388,11 +388,26 @@ def test_the_night_rest_switches_after_the_stack_stopped_and_before_the_nightly_
     assert m.size == (22528, 20) and not m.has(DESIRED), "the stack stays at rest"
 
 
-def test_after_the_close_nothing_switches_before_the_rest_and_the_warning_waits_for_it(box):
-    assert rc.vm_expected(at(FRI, 16, 30), CONF, SCHEDULE, {})["part"] == "session"
-    assert rc.vm_expected(at(FRI, 19, 30), CONF, SCHEDULE, {"rested_session": "2026-10-16"})["part"] == "night"
-    note, _ = step({}, at(FRI, 16, 30), box)
-    assert note["action"] == "none" and note["incidents"] == []   # the watchdog never switches
+def test_after_the_close_the_night_size_is_expected_and_the_watchdog_switches_to_it(box):
+    # owner 10 Dec 2026: the after-close jobs run on the night size, not on the market-hours one until the night rest
+    assert rc.vm_expected(at(FRI, 16, 30), CONF, SCHEDULE, {})["part"] == "night"
+    on_session = (16084.0, 16)
+    note, state, launched = align_run({}, at(FRI, 16, 0), box, have=on_session)
+    assert launched == [rc.ALIGN_ARGV] and state["vm_align"]["part"] == "night" and "start" not in state
+    assert align_run(state, at(FRI, 16, 5), box, have=on_session)[2] == [], "the switch is given its time"
+    assert align_run(state, at(FRI, 16, 11), box, have=on_session)[2] == [rc.ALIGN_ARGV], "retried until it is right"
+    note, state, launched = align_run(state, at(FRI, 16, 12), box)
+    assert launched == [] and "at the night size" in note["reason"] and state["vm_align"] == {}
+
+
+def test_a_running_job_or_rebuild_never_holds_the_switch(box):
+    m = Machine(at(FRI, 16, 0), box["cfg"], size=(16384, 16), app=True, feed=True)
+    m.jobs_top = "PID COMMAND\n1 python -m jobs.loop\n77 python -m backtest.core.cli run"
+    m.rebuild = {"version_state": "STALE", "rebuild": {"state": "RUNNING", "started_at": "15:50"}}
+    assert align(m, box) == 0 and m.size == (22528, 20)
+    assert m.app == set(rc.APP_SERVICES) and m.feed == set(rc.FEED), "everything is up again"
+    row = vm_rows(box["state"])[-1]
+    assert (row["result"], row["part"], row["by"]) == ("switched", "night", "mm vm-align")
 
 
 def test_a_non_trading_day_keeps_the_night_size(box):
@@ -513,9 +528,9 @@ def test_before_a_session_morning_the_watchdog_starts_the_align_once(box):
     assert align_run({}, at(MON, 7, 44), box)[2] == [], "before the window"
     note, state, launched = align_run({"start": {"day": "2026-10-19", "attempts": []}}, at(MON, 7, 45), box)
     assert launched == [rc.ALIGN_ARGV] and note["result"] == "vm-align launched"
-    assert state["vm_align"]["day"] == "2026-10-19" and state["start"]["attempts"] == [at(MON, 7, 45).timestamp()]
+    assert state["vm_align"]["part"] == "session" and state["start"]["attempts"] == [at(MON, 7, 45).timestamp()]
     assert [r["result"] for r in rows_of(box["state"], rc.VM_ALIGN_EVENT)] == ["launched"]
-    assert align_run(state, at(MON, 7, 46), box)[2] == [], "once per morning"
+    assert align_run(state, at(MON, 7, 46), box)[2] == [], "the switch is given its time"
     # the 08:00 start waits for it (the align is the morning's start attempt), and takes over after its grace
     waits = rc.start_decision(at(MON, 8, 0), window={"day": "2026-10-19", "session": True, "start": "08:00", "clock": "08:00"},
                               rested=None, stack_up=False, maintenance=False, attempts=state["start"]["attempts"])
@@ -523,11 +538,11 @@ def test_before_a_session_morning_the_watchdog_starts_the_align_once(box):
 
 
 @pytest.mark.parametrize("now,kw,why", [
-    (at(MON, 7, 50), {}, "outside the minutes"),                    # the switch's worst case would pass the morning start
-    (at(SAT, 7, 46), {}, "outside the minutes"),                    # not a session morning
-    (at(MON, 7, 46), {"resting_now": True}, "the morning start sets the size"),
+    (at(MON, 7, 50), {}, "session window is on or close"),           # the switch's worst case would pass the morning start
+    (at(SAT, 7, 46), {}, "at the night size"),                      # not a session morning
+    (at(MON, 7, 46), {"resting_now": True}, "its next start sets the size"),
     (at(MON, 7, 46), {"have": (16084.0, 16)}, "at the session size"),
-    (at(MON, 12, 0), {}, "outside the minutes"),                    # never inside the session
+    (at(MON, 12, 0), {}, "session window is on or close"),           # never inside the session
 ])
 def test_the_align_starts_nothing_at_any_other_time_or_when_it_is_not_needed(box, now, kw, why):
     note, _, launched = align_run({}, now, box, **kw)
@@ -556,20 +571,16 @@ def test_the_align_stops_the_stack_sets_the_session_size_and_starts_it_again(box
 
 
 @pytest.mark.parametrize("now,setup,why", [
-    (at(MON, 5, 0), {}, "only between 06:00 and 07:50 IST"),        # by hand: from the night's last rest time on
-    (at(MON, 7, 51), {}, "only between 06:00 and 07:50 IST"),
-    (at(MON, 11, 0), {}, "only between"),                           # the session: tomorrow's window, never now
+    (at(MON, 6, 30), {}, "not now"),                                # either size is right until the morning's minutes
+    (at(MON, 7, 51), {}, "not now"),
+    (at(MON, 11, 0), {}, "not now"),                                # the session: never
     (at(MON, 7, 45), {"wsl_busy": 3}, "3 test, gate, study or AI-training process(es) run in WSL"),
-    (at(MON, 7, 45), {"jobs_top": "PID COMMAND\n1 python -m jobs.loop\n77 python -m backtest.core.cli run"},
-     "a job is running in the jobs container (backtest.core.cli)"),
-    (at(MON, 7, 45), {"rebuild": {"version_state": "STALE", "rebuild": {"state": "RUNNING", "started_at": "07:10"}}},
-     "a backtest rebuild is running"),
     (at(MON, 7, 45), {"others": {"mm-local-web"}}, "outside the production stack run (mm-local-web)"),
     (at(MON, 7, 45), {"mutex": lambda n: n == rc.RUN_DOCKER_MUTEX}, "Run-Docker lock"),
 ])
 def test_the_align_refuses_and_stops_nothing(box, now, setup, why):
     m = Machine(now, box["cfg"], app=True, feed=True, wsl_busy=setup.get("wsl_busy", 0))
-    m.jobs_top, m.rebuild, m.others = setup.get("jobs_top", m.jobs_top), setup.get("rebuild", m.rebuild), setup.get("others", set())
+    m.others = setup.get("others", set())
     assert align(m, box, **({"mutex": setup["mutex"]} if "mutex" in setup else {})) == 2
     assert not any("Run-Docker.ps1" in " ".join(e) for _, e in m.events) and not m.has(WSL_DOWN)
     assert m.app == set(rc.APP_SERVICES) and m.feed == set(rc.FEED) and not (box["state"] / rc.RESTING_FILE).exists()
@@ -602,9 +613,9 @@ def test_a_wrong_size_in_the_session_says_what_was_tried_and_that_the_owner_has_
     assert "Last attempt 15 Oct 07:45 IST (mm vm-align): refused, a backtest rebuild is running" in line
     assert "Nothing restarts in the session" in line and "no step for the owner" in line
     assert "on the morning of 2026-10-16 the watchdog stops the stack at 07:45 IST" in line
-    assert "between 06:00 and 07:50 IST: scripts\\mm.ps1 vm-align" in line
+    assert "after the session window the watchdog sets the night size by itself" in line
     off = rc.vm_advice(at(THU, 19, 0), CONF, SCHEDULE, box["state"])
-    assert "The night rest sets the night size" in off and off.endswith("scripts\\mm.ps1 vm-size.")
+    assert "The watchdog keeps the size by itself" in off and off.endswith("scripts\\mm.ps1 vm-align.")
     assert rc.vm_advice(at(THU, 9, 0), CONF, SCHEDULE, box["state"] / "none").startswith("No switch was tried yet.")
     # the watchdog's warning (heavy-work.json) carries the same words instead of "did not happen or failed"
     warned = wd.vm_size_warning(22016, CONF, {"part": "session", **SESSION, "advice": lambda: "what follows"})
@@ -626,4 +637,4 @@ def test_the_deploy_and_the_watchdog_are_wired_to_the_two_new_moments():
     assert "'vm-size' '--wake'" in mm and "'vm-align'" in mm
     src = (ROOT / "deploy" / "docker" / "watchdog.py").read_text(encoding="utf-8")
     assert "REST.align_step(" in src and "REST.vm_advice(" in src
-    assert rc.ALIGN_ARGV[-1] == "vm-align" and rc.jobs_running("PID COMMAND\n1 python -m jobs.loop") == []
+    assert rc.ALIGN_ARGV[-1] == "vm-align"

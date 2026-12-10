@@ -108,8 +108,8 @@
                               (T-4154, as rest). The app stack still rests after the chain.
     vm-size                   T-3804: with the stack at rest, bring the WSL VM to the size of the part of the day
                               (deploy/ops.conf WSL_VM_*); never inside the session window.
-    vm-align                  T-3804: shortly before a session morning, stop a stack that runs on another size, set the
-                              session size and start it again (the watchdog runs it by itself); refused at any other time.
+    vm-align                  T-3804: outside the session window, stop a stack that runs on another size than the part of
+                              the day's, switch and start it again (the watchdog runs it by itself and retries).
 #>
 param([Parameter(Position = 0)][string]$Command = 'help', [Parameter(Position = 1, ValueFromRemainingArguments = $true)][string[]]$Rest)
 $ErrorActionPreference = 'Continue'
@@ -1079,9 +1079,9 @@ switch ($Command) {
     { $_ -in @('vm-size', 'vm-align') } {
         # T-3804: vm-size brings the WSL VM to the size of the part of the day with the stack at rest (deploy/docker/
         # rest_cycle.py do_vm_size, the same function the morning start and the rest call); refused inside the session
-        # window, no override. vm-align (19 Nov 2026; the watchdog runs it by itself): shortly before a session morning
-        # it stops a stack that runs on another size, sets the session size and starts the stack again (do_align);
-        # refused at any other time and while a deploy, a rebuild, a job or a test run is going.
+        # window, no override. vm-align (the watchdog runs it by itself): it stops a stack that runs on another size,
+        # switches and starts the stack again (do_align); refused in the session window and while a deploy, a backup, a
+        # disk copy or a test run is going. Jobs and rebuilds never hold it.
         $py = Join-Path $repo '.venv-win\Scripts\python.exe'
         if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
         & $py (Join-Path $repo 'deploy\docker\rest_cycle.py') $Command | Out-Host
