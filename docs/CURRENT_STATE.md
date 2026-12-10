@@ -89,7 +89,7 @@
 - T-3920 (in progress): AI note says 'the entry level was reached, the idea has entered' while the card says not triggered
 - T-3923 (in review): Stock (cash) ideas show 'per lot' money and an option-style 'Money needed per lot' card
 - T-3962 (in progress): Stores kept longer than their own limit with no warning (Live ticks 31 days vs 5 trading days, history cache…
-- T-3963 (in progress): Internal codes and routes on screen across System, Logs, Settings and Research
+- T-3963 (in review): Internal codes and routes on screen across System, Logs, Settings and Research
 - T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
 - T-3970 (todo): The page's own activity post fails often (503)
 - T-3999 (in review): Freshness labels disagree with the served read
