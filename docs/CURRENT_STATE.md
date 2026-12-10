@@ -14,16 +14,16 @@
 | ideas | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | jobs | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
 | market-data | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
-| trades | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
-| web | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
+| trades | `bb3b1649` | 10 Dec 08:51 IST | deploy-in-session/gate of bb3b1649, check passed |
+| web | `bb3b1649` | 10 Dec 08:51 IST | deploy-in-session/gate of bb3b1649, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · web,trades at bb3b1649; no ticket names this commit
+- 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (broker would keep running the old code of core/config/settings_registry.yaml while web, trades run t · every service at d1df61ed; no ticket names this commit
+- 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (market-data would keep running the old code of core/config/risk.yaml while web, broker, ideas, trade · every service at d1df61ed; no ticket names this commit
 - 10 Dec 05:44 IST · `6aef011e` · collector deployed, check passed · collector at 6aef011e; no ticket names this commit
-- 10 Dec 05:42 IST · `6aef011e` · deployed, check passed · T-2602, T-3031, T-3632, T-3788, T-3794, T-3804, T-3807, T-3810, T-3827, T-3835, T-3841, T-3842, T-3857, T-3858, T-3866, T-3870, T-3879, T-3892, T-3897, T-3899, T-3913, T-3946, T-3961, T-3967, T-4006, T-4011, T-4023, T-4028, T-4032, T-4043, T-4048, T-4049, T-4060, T-4067, T-4072, T-4076, T-4080, T-4081, T-4085, T-4103, T-4124, T-4125, T-4126, T-4128, T-4129, T-4134, T-4141, T-4146, T-4147, T-4150, T-4151, T-4152, T-4156, T-4157, T-4158, T-4165, T-4166, T-4167, T-4172, T-4173, T-4175, T-4179, T-4182, T-4183, T-4184, T-4187, T-4189, T-4200, T-4201, T-4211, T-4213, T-4214, T-4215, T-4216, T-4217, T-4219, T-4221, T-4233, T-4236, T-4244, T-4245, T-4246, T-4255, T-4257, T-4258, T-4259, T-4260, T-4261, T-4262, T-4264, T-4266, T-4267, T-4268, T-4269, T-4272, T-4273, T-4287, T-4289, T-4290, T-4294, T-4295, T-4305, T-4316, T-4324, T-4331, T-4353, T-4360, T-4362
-- 9 Dec 22:23 IST · `09301af0` · deployed, check passed · every service at 09301af0; no ticket names this commit
-- 9 Dec 22:03 IST · `2f6591cd` · deployed, check passed · every service at 2f6591cd; no ticket names this commit
-- 9 Dec 18:15 IST · `1fcac210` · deployed, check passed · T-4355, T-4357, T-4359
+- 10 Dec 05:42 IST · `6aef011e` · deployed, check passed · T-2602, T-3031, T-3632, T-3788, T-3794, T-3804, T-3807, T-3810, T-3827, T-3835, T-3841, T-3842, T-3857, T-3858, T-3866, T-3870, T-3879, T-3892, T-3897, T-3899, T-3913, T-3946, T-3961, T-3967, T-4006, T-4011, T-4023, T-4028, T-4032, T-4043, T-4048, T-4049, T-4060, T-4067, T-4072, T-4076, T-4080, T-4081, T-4085, T-4103, T-4124, T-4125, T-4126, T-4128, T-4129, T-4134, T-4141, T-4146, T-4147, T-4150, T-4151, T-4152, T-4156, T-4157, T-4158, T-4165, T-4166, T-4167, T-4172, T-4173, T-4175, T-4179, T-4182, T-4183, T-4184, T-4187, T-4189, T-4200, T-4201, T-4204, T-4211, T-4213, T-4214, T-4215, T-4216, T-4217, T-4219, T-4221, T-4233, T-4236, T-4244, T-4245, T-4246, T-4255, T-4257, T-4258, T-4259, T-4260, T-4261, T-4262, T-4264, T-4266, T-4267, T-4268, T-4269, T-4272, T-4273, T-4287, T-4289, T-4290, T-4294, T-4295, T-4305, T-4316, T-4324, T-4331, T-4353, T-4360, T-4362
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (83):
