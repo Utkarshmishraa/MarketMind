@@ -119,6 +119,8 @@ def test_follow_ups_are_stored_once_and_reach_the_alert_service_once(tmp_path):
     first = store.save_ideas([idea])
     again = store.save_ideas([idea])                                      # the next pass sees the same events
     assert [i["payload"]["event_type"] for i in first] == ["TARGET_1_HIT", "TRAILING_STOP_HIT"] and again == []
+    # T-3972: each title leads with what to do, from the engine's own move
+    assert "Stop now at cost: TARGET 1 HIT" in first[0]["title"] and "Exit: TRAILING STOP HIT" in first[1]["title"]
     closed = next(i for i in first if i["payload"]["event_type"] == "TRAILING_STOP_HIT")
     assert "📊 Result:" in closed["message"] and " R after charges and estimated spread" in closed["message"]   # the store passes costs.yaml
     with store.connect() as conn:
