@@ -38,6 +38,8 @@ record:
 grading:
   horizon_minutes: 30
   range_percentile: 70
+  base_samples: 20          # ordinary minutes of the same session each item is compared with
+  base_window_minutes: 60   # how near the item's time those minutes are
 
 detectors:
   level_break:

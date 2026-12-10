@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from ideas import clock as clk
 from ideas.changes import config as cc
-from ideas.changes import feed
+from ideas.changes import feed, grading
 from ideas.changes.store import ChangeStore
 
 _log = logging.getLogger(__name__)
@@ -66,6 +66,23 @@ class ChangesFeed:
             self.store.add(items, session, now)
         return fresh
 
+    def grade(self, bars_by_root: dict[str, list[dict]], threshold_of, now: datetime) -> int:
+        """Grade today's items whose horizon has passed on the session's bars (``threshold_of(root, at)`` = the move that
+        counts as following, or None). An item that cannot be told yet stays ungraded. Returns how many were graded."""
+        graded = 0
+        for item in self.store.ungraded(_session_of(now)):
+            root = item["subject"].get("root")
+            bars = bars_by_root.get(root)
+            if not bars:
+                continue
+            at = datetime.fromisoformat(item["at"])
+            got = grading.grade_item(at, int(item["direction"]), bars, threshold_of(root, at),
+                                     grading.base_indexes(item["id"], at, bars, self.cfg), self.cfg)
+            if got is not None:
+                self.store.add_grade(item["id"], item["class"], got, now)
+                graded += 1
+        return graded
+
     # -- read side (GET /api/ideas/changes) -----------------------------------------------------------------------------
     def view(self, now: datetime, *, since: str | None = None, limit: int | None = None, tier: str | None = None) -> dict:
         """{status, label, session, last_session, as_of, note, pinned, folded, count}. With no ``since`` the session is
@@ -78,6 +95,8 @@ class ChangesFeed:
             session = today if self.store.items(session=today, limit=1) else self.store.latest_session()
         since = datetime.fromisoformat(since).astimezone(clk.IST).isoformat() if since else None
         items = self.store.items(session=session, since=since, tier=tier, limit=int(self.cfg["feed"]["default_limit"]) * 4)
+        records = {c: self.store.record(c, self.cfg) for c in {i["class"] for i in items}}
+        items = [{**i, "record": records[i["class"]]} for i in items]   # the record as graded by now, not as first said
         ranked = feed.rank(items, self.cfg, limit)
         return {"status": "OK" if items else "EMPTY", "label": LABEL, "information_only": True,
                 "session": session, "last_session": bool(session and session != today), "as_of": now.isoformat(),

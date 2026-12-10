@@ -407,3 +407,38 @@ def test_the_ideas_app_serves_both_reads_and_makes_their_tables_at_startup(tmp_p
     assert feed_body["status"] == "EMPTY" and feed_body["information_only"] is True and feed_body["pinned"] == []
     assert brief_body.status_code == 200 and brief_body.json()["kind"] == "aftermarket"
     assert app.state.changes_worker is not None and app.state.brief_service is not None
+
+
+# --- the pass grades what it said ---------------------------------------------------------------------------------------
+
+def test_a_pass_grades_an_item_once_its_30_minutes_are_over_and_the_line_shows_the_record(feed):
+    series = bars([98.0, 99.0, 100.5] + [100.5 + i * 0.1 for i in range(1, 35)])
+    item_at = series[2]["t"]
+    feed.ingest(D.level_break(NIFTY, "market", series[:3], HIGH, CFG), item_at)
+
+    class Graded(FakeSources):
+        def move_threshold(self, instrument_id, at, cfg):
+            return 0.3
+
+    early = run(make_worker(feed, Graded({"NIFTY": series[:20]}, []), series[19]["t"]).run_pass())
+    assert early["graded"] == 0                                              # the 30 minutes are not over yet
+    now = series[-1]["t"]
+    assert run(make_worker(feed, Graded({"NIFTY": series}, []), now).run_pass())["graded"] == 1
+    assert run(make_worker(feed, Graded({"NIFTY": series}, []), now).run_pass())["graded"] == 0   # once only
+    [line] = [i for i in feed.view(now)["pinned"] if i["at"] == item_at.isoformat()]
+    assert line["record"]["n"] == 1 and line["record"]["followed"] == 1 and line["record"]["label"].startswith("Followed 1 of 1")
+
+
+def test_without_a_stored_profile_nothing_is_graded(feed):
+    series = bars([98.0, 99.0, 100.5] + [101.0] * 34)
+    feed.ingest(D.level_break(NIFTY, "market", series[:3], HIGH, CFG), series[2]["t"])
+    assert run(make_worker(feed, FakeSources({"NIFTY": series}, []), series[-1]["t"]).run_pass())["graded"] == 0
+
+
+def test_the_threshold_comes_from_the_nightly_profile_of_the_bucket_and_only_when_held():
+    from ideas.changes import grading as G
+    table = {"instruments": {"NIFTY 50": {"windows": {"20": {"9": {"move_pct": {"p50": 0.2, "p70": 0.31}}}}}}}
+    at = datetime(2026, 11, 19, 10, 0, tzinfo=IST)          # 45 minutes after the open: bucket 9
+    assert G.threshold(table, "NIFTY 50", at, CFG) == 0.31
+    assert G.threshold(table, "NIFTY BANK", at, CFG) is None and G.threshold(None, "NIFTY 50", at, CFG) is None
+    assert G.threshold(table, "NIFTY 50", at + timedelta(minutes=5), CFG) is None

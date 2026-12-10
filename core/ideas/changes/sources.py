@@ -8,9 +8,11 @@ from typing import Awaitable, Callable
 
 import shared.session
 from ideas import bar_source
+from ideas.changes import grading
 from ideas.changes.worker import Sources
 from ideas.clock import IST
 from ideas.loopback_url import service_client
+from shared.contracts import night_results
 
 PART_TIMEOUT_S = 3.0   # technical: one local-service read's wait
 
@@ -29,9 +31,18 @@ def bars_of(candles, now: datetime) -> list[dict]:
 class LiveSources(Sources):
     def __init__(self, plan_fn: Callable[[], Awaitable[dict]], tracker_url: str | None,
                  token_of: Callable[[str], int | None], engine=None,
-                 mood_fn: Callable[[str], Awaitable[dict]] | None = None):
+                 mood_fn: Callable[[str], Awaitable[dict]] | None = None,
+                 profile_name: Callable[[str], str | None] | None = None):
         self._plan, self._tracker, self._token_of = plan_fn, tracker_url, token_of
         self._engine, self._mood = engine, mood_fn
+        self._profile_name = profile_name
+
+    def move_threshold(self, instrument_id: str, at: datetime, cfg: dict) -> float | None:
+        """From the nightly time-of-day profile of the index (stored under its spot name), None before the first run."""
+        name = self._profile_name(instrument_id) if self._profile_name else None
+        if not name:
+            return None
+        return grading.threshold(night_results.read(night_results.TIME_PROFILE), name, at, cfg)
 
     async def plan(self) -> dict | None:
         return await self._plan()

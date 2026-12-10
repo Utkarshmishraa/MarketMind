@@ -23,6 +23,8 @@ WINDOWS = (20, 60)
 MIN_SESSIONS = 20
 LEVELS = {"position": 95, "watch": 95, "market": 98}   # the ticket's percentile per audience
 NOT_ENOUGH = "NOT ENOUGH DATA"
+MOVE_MINUTES = 30            # the span of ``move_pct``: the range of the 30 minutes that start at the bucket (T-3755 grading)
+MOVE_LEVELS = (50, 70)
 
 
 def quantile(values: list[float], pct: float) -> float | None:
@@ -53,8 +55,18 @@ def day_buckets(bars: list, schedule=None) -> dict[int, dict]:
         if k is None or not b.low or b.low <= 0:
             continue
         vol = getattr(b, "volume", None)
-        out[k] = {"volume": float(vol) if vol else None, "range_pct": (b.high - b.low) / b.low * 100.0}
+        out[k] = {"volume": float(vol) if vol else None, "range_pct": (b.high - b.low) / b.low * 100.0,
+                  "high": float(b.high), "low": float(b.low)}
     return out
+
+
+def move_pct(day: dict[int, dict], bucket: int) -> float | None:
+    """The range, in percent of its low, of the ``MOVE_MINUTES`` that start at ``bucket``; None when one of its bars is missing."""
+    rows = [day.get(k) for k in range(bucket, bucket + MOVE_MINUTES // BUCKET_MINUTES)]
+    if any(r is None or r.get("low") is None for r in rows):
+        return None
+    low = min(r["low"] for r in rows)
+    return (max(r["high"] for r in rows) - low) / low * 100.0
 
 
 def profile(sessions: dict[str, dict[int, dict]], as_of: date, windows: tuple = WINDOWS) -> dict:
@@ -64,9 +76,11 @@ def profile(sessions: dict[str, dict[int, dict]], as_of: date, windows: tuple = 
     out: dict = {}
     for w in windows:
         recent = days[-w:]
-        per: dict[int, dict[str, list]] = defaultdict(lambda: {"volume": [], "range_pct": []})
+        per: dict[int, dict[str, list]] = defaultdict(lambda: {"volume": [], "range_pct": [], "move_pct": []})
         for d in recent:
             for k, v in sessions[d].items():
+                if (move := move_pct(sessions[d], k)) is not None:
+                    per[k]["move_pct"].append(move)
                 if v.get("volume") is not None:
                     per[k]["volume"].append(v["volume"])
                 if v.get("range_pct") is not None:
@@ -78,6 +92,8 @@ def profile(sessions: dict[str, dict[int, dict]], as_of: date, windows: tuple = 
             for col in ("volume", "range_pct"):
                 entry[col] = ({f"p{p}": round(quantile(cols[col], p), 4) for p in (50, 95, 98)}
                               if cols[col] and n >= MIN_SESSIONS and len(cols[col]) >= MIN_SESSIONS else None)
+            entry["move_pct"] = ({f"p{p}": round(quantile(cols["move_pct"], p), 4) for p in MOVE_LEVELS}
+                                 if len(cols["move_pct"]) >= MIN_SESSIONS else None)
             table[k] = entry
         out[w] = table
     return {"label": LABEL, "as_of": as_of.isoformat(), "windows": out}
