@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `8d56dbf9` | 10 Dec 10:12 IST | deploy-in-session/gate of 8d56dbf9, check passed |
-| broker | `8d56dbf9` | 10 Dec 10:12 IST | deploy-in-session/gate of 8d56dbf9, check passed |
-| collector | `6aef011e` | 10 Dec 05:44 IST | deploy collector 6aef011e, check passed |
-| ideas | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
-| jobs | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
-| market-data | `6aef011e` | 10 Dec 05:42 IST | deploy/gate of 6aef011e, check passed |
-| trades | `bb3b1649` | 10 Dec 08:51 IST | deploy-in-session/gate of bb3b1649, check passed |
-| web | `9a54cac1` | 10 Dec 10:33 IST | deploy-in-session/gate of 9a54cac1, check passed |
+| ai | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| broker | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| collector | `03534bb2` | 10 Dec 19:55 IST | deploy collector 03534bb2, check passed |
+| ideas | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| jobs | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| market-data | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| trades | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
+| web | `03534bb2` | 10 Dec 19:54 IST | deploy/gate of 03534bb2, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 10 Dec 10:33 IST · `9a54cac1` · deployed in session (web), check passed · web at 9a54cac1; no ticket names this commit
-- 10 Dec 10:12 IST · `8d56dbf9` · deployed in session (web,broker,ai), check passed · T-4224, T-4312
-- 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · T-4271
-- 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (broker would keep running the old code of core/config/settings_registry.yaml while web, trades run t · every service at d1df61ed; no ticket names this commit
-- 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (market-data would keep running the old code of core/config/risk.yaml while web, broker, ideas, trade · every service at d1df61ed; no ticket names this commit
+- 10 Dec 19:55 IST · `03534bb2` · collector deployed, check passed · collector at 03534bb2; no ticket names this commit
+- 10 Dec 19:54 IST · `03534bb2` · deployed, check passed · T-3963, T-4046, T-4170, T-4256, T-4375
+- 10 Dec 19:52 IST · `bb3b1649` · rolled back to bb3b1649 after 03534bb2 · trades at bb3b1649; no ticket names this commit
+- 10 Dec 19:52 IST · `9a54cac1` · rolled back to 9a54cac1 after 03534bb2 · web at 9a54cac1; no ticket names this commit
+- 10 Dec 19:52 IST · `8d56dbf9` · rolled back to 8d56dbf9 after 03534bb2 · broker,ai at 8d56dbf9; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):
