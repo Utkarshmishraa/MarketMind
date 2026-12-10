@@ -19,21 +19,20 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · web,trades at bb3b1649; no ticket names this commit
+- 10 Dec 08:51 IST · `bb3b1649` · deployed in session (web,trades), check passed · T-4271
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (broker would keep running the old code of core/config/settings_registry.yaml while web, trades run t · every service at d1df61ed; no ticket names this commit
 - 10 Dec 08:47 IST · `d1df61ed` · never started: refused in session (market-data would keep running the old code of core/config/risk.yaml while web, broker, ideas, trade · every service at d1df61ed; no ticket names this commit
 - 10 Dec 05:44 IST · `6aef011e` · collector deployed, check passed · collector at 6aef011e; no ticket names this commit
-- 10 Dec 05:42 IST · `6aef011e` · deployed, check passed · T-2602, T-3031, T-3632, T-3788, T-3794, T-3804, T-3807, T-3810, T-3827, T-3835, T-3841, T-3842, T-3857, T-3858, T-3866, T-3870, T-3879, T-3892, T-3897, T-3899, T-3913, T-3946, T-3961, T-3967, T-4006, T-4011, T-4023, T-4028, T-4032, T-4043, T-4048, T-4049, T-4060, T-4067, T-4072, T-4076, T-4080, T-4081, T-4085, T-4103, T-4124, T-4125, T-4126, T-4128, T-4129, T-4134, T-4141, T-4146, T-4147, T-4150, T-4151, T-4152, T-4156, T-4157, T-4158, T-4165, T-4166, T-4167, T-4172, T-4173, T-4175, T-4179, T-4182, T-4183, T-4184, T-4187, T-4189, T-4200, T-4201, T-4204, T-4211, T-4213, T-4214, T-4215, T-4216, T-4217, T-4219, T-4221, T-4233, T-4236, T-4244, T-4245, T-4246, T-4255, T-4257, T-4258, T-4259, T-4260, T-4261, T-4262, T-4264, T-4266, T-4267, T-4268, T-4269, T-4272, T-4273, T-4287, T-4289, T-4290, T-4294, T-4295, T-4305, T-4316, T-4324, T-4331, T-4353, T-4360, T-4362
+- 10 Dec 05:42 IST · `6aef011e` · deployed, check passed · T-2549, T-2602, T-3031, T-3632, T-3747, T-3765, T-3773, T-3788, T-3794, T-3800, T-3804, T-3807, T-3810, T-3827, T-3835, T-3841, T-3842, T-3856, T-3857, T-3858, T-3866, T-3870, T-3879, T-3881, T-3892, T-3897, T-3899, T-3913, T-3915, T-3946, T-3955, T-3961, T-3967, T-3973, T-3986, T-3993, T-3994, T-4004, T-4006, T-4011, T-4023, T-4026, T-4028, T-4032, T-4043, T-4048, T-4049, T-4052, T-4054, T-4055, T-4060, T-4067, T-4070, T-4072, T-4076, T-4080, T-4081, T-4085, T-4103, T-4124, T-4125, T-4126, T-4128, T-4129, T-4134, T-4141, T-4146, T-4147, T-4149, T-4150, T-4151, T-4152, T-4156, T-4157, T-4158, T-4160, T-4163, T-4164, T-4165, T-4166, T-4167, T-4168, T-4172, T-4173, T-4175, T-4179, T-4182, T-4183, T-4184, T-4186, T-4187, T-4189, T-4190, T-4192, T-4193, T-4200, T-4201, T-4204, T-4211, T-4213, T-4214, T-4215, T-4216, T-4217, T-4218, T-4219, T-4221, T-4225, T-4228, T-4229, T-4232, T-4233, T-4236, T-4237, T-4244, T-4245, T-4246, T-4255, T-4257, T-4258, T-4259, T-4260, T-4261, T-4262, T-4264, T-4265, T-4266, T-4267, T-4268, T-4269, T-4272, T-4273, T-4274, T-4278, T-4279, T-4280, T-4281, T-4283, T-4284, T-4285, T-4286, T-4287, T-4289, T-4290, T-4292, T-4294, T-4295, T-4298, T-4300, T-4302, T-4305, T-4316, T-4317, T-4324, T-4331, T-4332, T-4353, T-4358, T-4360, T-4362
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (83):
+**Open P0/P1 tickets** (71):
 
 - T-3373 P0 (in progress): 2027 NSE holiday list needed before mid-Dec, else every day reads unknown from 1 Jan and alerts stop (T-766)
 - T-3421 P0 (in progress): OWNER DECISION record + design: live GTT placement on Account A only (automatic within hard size/loss limits,…
 - T-3736 P0 (todo): Phase 0 live-check sweep 17-20 Nov: every fixed and deployed ticket checked live once, evidence recorded
 - T-4116 P0 (in review): Fold v2 into this app (owner 19 Nov night): v2 work moves here by planned slices; v2 repo frozen as reference
 - T-4130 P0 (in progress): Dry-run order path for algo readiness: build the exact Kite order request for each approved paper trade, log…
-- T-4168 P0 (in review): Collector at its 1 GB memory limit in session on 19 Nov: 20 s stall, false 'silent feed' reconnect, a 24.5 s…
 - T-4209 P0 (in progress): Backtest rebuild once a day or every 2 days when data changes, never on a deploy: fingerprint by what changes…
 - T-4333 P0 (in progress): Edge search program: rank every strategy we have, broad pre-registered search (indicators x timeframes x inde…
 - T-4336 P0 (in progress): Calibrate or source every setting (174 due, 65 decide something): classify, study by backtest, record, nothin…
@@ -42,18 +41,19 @@
 - T-3714 P1 (in review): WORKSTREAM A · backtest correctness before any optimisation (owner 16 Nov)
 - T-3715 P1 (in progress): WORKSTREAM B · research for option buying: target-before-stop, implied vs forecast volatility, time-of-day, j…
 - T-3721 P1 (in review): WORKSTREAM B · ideas in every market condition: coverage matrix, then calibrated rules (owner 16 Nov)
-- T-3728 P1 (in review): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
+- T-3728 P1 (in progress): UI refinement of every page: one design, Ideas by kind, one alert surface, Home index switcher
 - T-3733 P1 (in progress): every file has one role: remove unused files, dead routes, duplicates and old names (MIA, AIAD); split the si…
 - T-3735 P1 (in progress): Performance program: every slow read and page back under its budget for 5 sessions in a row
 - T-3737 P1 (in progress): Data and capture correctness program: repairs, BSE as a first-class market, capture capacity on two keys, col…
 - T-3740 P1 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3741 P1 (in progress): Execution cost measured per alert: bid, ask and depth at fire and +10/+30/+60 s, the owner's real fill, and a…
 - T-3743 P1 (in review): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3747 P1 (in review): Market mood per index and per stock: a labelled read built from measurable parts, shown with each part and it…
 - T-3748 P1 (in progress): Mood parts from data we hold: option positioning on all 9 indices and F&O stocks, breadth for every index, se…
 - T-3749 P1 (in progress): News impact: event classes with their measured past effect, news on the idea and position cards, and an event…
-- T-3750 P1 (in review): Pre-market and after-close briefs on Home and News, scored at the close
-- … and 58 more (Development page)
+- T-3750 P1 (in progress): Pre-market and after-close briefs on Home and News, scored at the close
+- T-3753 P1 (in review): Owner hand-over: one current runbook page, local development from VS Code on replay data, an architecture wal…
+- T-3755 P1 (in progress): What changed: a live feed of what moved for your positions, then your watch names, then the market, each line…
+- … and 46 more (Development page)
 
 **Waits on the owner** (8; the Development page's Needs you rule):
 
@@ -66,34 +66,34 @@
 - T-3790 (in review): the alert note is written from the code template, not by a language model; the unused explainer model referen…
 - T-4104 (blocked): Build the CM bhavcopy liquidity universe for 2018-2025 so equity days have a point-in-time list
 
-**In-session checks pending** (58; open tickets whose notes say Monday or in session):
+**In-session checks pending** (40; open tickets whose notes say Monday or in session):
 
 - T-3589 (in progress): RECURRING: Desk refresh 3.5-7.1 s off-market, slowest part 'building the list' (owner log 14 Nov; T-1501 clos…
 - T-3734 (in review): P0S1 · /P1: production-readiness actions from the two committees (alerts reach the owner off-screen, restore…
 - T-3740 (in progress): Alert flow fixes from review A: Ready path for non-lane cards, quote re-read age, lane health alert, failed-s…
 - T-3743 (in review): Automate the lead's manual steps: in-session live checks, DONE proposals, perf auto-close, night cleanup, bac…
-- T-3773 (in review): Silence card: when nothing qualifies, say so plainly and name what would change it (the nearest trigger in pr…
 - T-3823 (in progress): [perf] api trades /api/trades/personal/portfolio-risk over budget
 - T-3825 (in review): The alert banner and Act now show the same thing: one list, one count, no card in Act now that cannot be acte…
 - T-3828 (in progress): An idea card tells one story at a time: one status, a late entry said as a fact, mood words that carry their…
 - T-3845 (in progress): Order book and order history read only Account A, so the main account's orders are never seen
 - T-3848 (in progress): 'Check against Kite · match' is one combined check shown identically under A, B and Both
 - T-3851 (in progress): A stale stored token of the main account blocks account reads instead of using the logged-in Account A
-- T-3856 (in review): The owner cannot see which key runs the live stream and each capture connection
 - T-3864 (in review): The collector stops answering for a moment at bar closes: quote and chart reads fall back to Kite REST (108 t…
 - T-3865 (in progress): Ideas refresh is slow all session (82 times over its 1 s target, worst 9.3 s in session)
 - T-3875 (in progress): Trades calls MIDCPNIFTY stale and cannot value futures while market-data serves the price live
-- T-3879 (in review): Mood says no GIFT NIFTY was read while every page header shows GIFT Nifty live
-- T-3881 (in review): News 'Other stocks' show 'move n/a' in session for liquid stocks
 - T-3893 (in progress): A paper target hit is filled far below the target
 - T-3896 (in review): The 'blocked by Chrome' notice is not counted in today's delivery totals
 - T-3900 (in review): News feeds partly fail, and alert news context drops without a word
 - T-3912 (in progress): Trades 'Day P&L after charges' on Account A is the open P&L since entry, not today's
-- T-3915 (in review): Ideas Info band names contracts by raw Kite code (134 rows) while Act now uses display names
 - T-3919 (in review): Same idea shows three different stops across Ideas and Trades
-- T-3920 (in review): AI note says 'the entry level was reached, the idea has entered' while the card says not triggered
+- T-3920 (in progress): AI note says 'the entry level was reached, the idea has entered' while the card says not triggered
 - T-3923 (in review): Stock (cash) ideas show 'per lot' money and an option-style 'Money needed per lot' card
-- … and 33 more (Development page)
+- T-3950 (in progress): Phone: key-figure tiles are twice their content height and the floating '?' button covers rows
+- T-3962 (in progress): Stores kept longer than their own limit with no warning (Live ticks 31 days vs 5 trading days, history cache…
+- T-3963 (in progress): Internal codes and routes on screen across System, Logs, Settings and Research
+- T-3967 (in review): Kite API list puts 'Orders and trades' and 'Publisher (offsite orders)' under 'Future'
+- T-3970 (todo): The page's own activity post fails often (503)
+- … and 15 more (Development page)
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
