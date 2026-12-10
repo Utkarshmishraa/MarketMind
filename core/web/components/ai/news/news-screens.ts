@@ -152,6 +152,8 @@ export interface CardPlanInput {
   unread?: string[];
   /** a search, a story filter or one symbol narrows the page: an empty card says nothing matches, not that nothing exists */
   narrowed?: boolean;
+  /** the window holds more stories than are loaded: the kind cards count the loaded ones only and say so */
+  partial?: {loaded: number; total: number};
 }
 
 const titled = (t: string, n: number) => `${t} · ${n}`;
@@ -164,7 +166,8 @@ function feedStateCard({status, error = '', loaded, refreshing = false, noSource
   // card arrives at once; a card that grew from a loading line would push the cards under it
   if (status === 'loading') return [{id: 'loading', title: 'Market news', urgency: 'info', line: 'Reading the news feed…'}];
   if (status === 'error') return [{id: 'none', title: 'Market news', urgency: 'info', state: 'na', line: error || 'Could not load market news'}];
-  if (!loaded) {
+  // a choice (an index, a symbol, a filter) with no story keeps every card, each saying so
+  if (!loaded && !(input.narrowed && !refreshing)) {
     return [{id: 'none', title: refreshing ? 'Checking the news feed' : 'No stories', urgency: 'info',
       line: refreshing ? 'News sources are being refreshed; this page updates when the read completes.' : noSources}];
   }
@@ -241,7 +244,10 @@ export function marketCards(stories: ReadonlyArray<StoryView>, input: CardPlanIn
     const n = elsewhere.get(g) || 0;
     // the kind is empty here only because every story of it names a stock: say so, with the count (the Insights tab counts them)
     const none = n ? `${n} ${n === 1 ? 'story' : 'stories'} of this kind in this window name${n === 1 ? 's' : ''} a stock and ${n === 1 ? 'is' : 'are'} listed under it.` : 'No story of this kind in this window.';
-    return section(g === 'market' ? 'market' : `market-${g}`, title, 'info', list.length, {stories: list}, input, none);
+    // what the count in the title leaves out, so it can be read beside the Insights tab's count of the same kind
+    const left = list.length ? [n ? `${n} more name${n === 1 ? 's' : ''} a stock and ${n === 1 ? 'is' : 'are'} listed under it.` : '',
+      input.partial ? `Counted in the newest ${input.partial.loaded} of ${input.partial.total} stories; Load more reads on.` : ''].filter(Boolean).join(' ') : '';
+    return section(g === 'market' ? 'market' : `market-${g}`, title, 'info', list.length, {stories: list, ...(left ? {footer: left} : {})}, input, none);
   });
 }
 
