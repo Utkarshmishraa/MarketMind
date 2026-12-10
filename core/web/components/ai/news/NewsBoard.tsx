@@ -43,7 +43,7 @@ import {groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, leadStories, movePct,
 import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
-import {storiesOn} from '@/lib/story-match';
+import {aboutNames, storiesOn} from '@/lib/story-match';
 import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
@@ -332,8 +332,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
 
   // T-3099: the server filters by tab, link and symbol, so each page is a page of what this screen shows
   const region = tab === 'india' ? 'IN' as const : 'WORLD' as const;
-  const aliases = (INDICES as ReadonlyArray<{symbol: string; label: string}>).filter((i) => i.symbol === focus).map((i) => i.label);
-  const about = focus ? [focus, ...aliases].join(',') : '';
+  const about = focus ? aboutNames(focus).join(',') : '';
   const marked = {category: filters.category, severity: filters.severity, officialOnly: filters.officialOnly,
     source: filters.source.trim(), sector: filters.sector.trim()};
   // T-4056: a new window, filter or search keeps the last answer on screen (marked Updating) until the new one is in
@@ -347,7 +346,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const fed = mapFeed(bodies, {region: tab === 'india' ? 'IN' : 'WORLD', linkedOnly, search}, now);
   const mapped = aiHidden ? withoutAiSummaries(fed) as typeof fed : fed;
   // T-2507: /news?symbol=X (the one story matcher, lib/story-match), an index also by its name ("NIFTY 50")
-  const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus, aliases) as StoryView[]} : mapped;
+  const feed = focus ? {...mapped, stories: storiesOn(mapped.stories, focus) as StoryView[]} : mapped;
   if (focus) feed.matching = feed.stories.length;
   // T-1296: a slow AI status read is 'AI busy' with the age of the last good read, never 'AI is off'
   // T-3953: the AI page's own model check (one React Query key) decides when the activity report is not OK
@@ -388,7 +387,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const heldBodies = [heldBody, ...heldMore.map((q) => q.data as NewsPageBody | undefined)];
   const heldFed = mapFeed(heldBodies, {search}, now);
   const heldOwn = (aiHidden ? withoutAiSummaries(heldFed) as typeof heldFed : heldFed).stories;
-  const heldStories = [...(focus ? storiesOn(heldOwn, focus, aliases) as StoryView[] : heldOwn), ...feed.stories];
+  const heldStories = [...(focus ? storiesOn(heldOwn, focus) as StoryView[] : heldOwn), ...feed.stories];
   const held: HoldingsRead = namesReadState(heldBody, heldRead.isError, heldMore);
   // the move: Kite's holdings, the batched price read and the shell's index read (no read of its own), labelled off-market
   const indexRead = useMarketIndices(0, true);

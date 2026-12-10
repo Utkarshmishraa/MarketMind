@@ -8,7 +8,18 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Served = Record<string, any>;
 const SYMBOL = /^[A-Z0-9&_.-]{1,30}$/;
-const word = (t: unknown): string => String(typeof t === 'string' ? t : (t as Served)?.symbol || (t as Served)?.ticker || '').trim().toUpperCase();
+// T-4084: the AI service tags two indices by its market names; every page knows them by their F&O root. This is the one
+// map (the other indices are tagged by their root already: aiad.news.sources).
+const MARKET_TAGS: Readonly<Record<string, string>> = {NIFTY50: 'NIFTY', NIFTYBANK: 'BANKNIFTY'};
+const word = (t: unknown): string => {
+  const raw = String(typeof t === 'string' ? t : (t as Served)?.symbol || (t as Served)?.ticker || '').trim().toUpperCase();
+  return MARKET_TAGS[raw] || raw;
+};
+
+/** The names a news read asks about for one symbol: the symbol and, for an index, the AI service's tag for it. */
+export function aboutNames(symbol: string): string[] {
+  return [symbol, ...Object.keys(MARKET_TAGS).filter(tag => MARKET_TAGS[tag] === symbol)];
+}
 
 /** The NSE symbols a story names: the mapped story's `symbols`, else the feed item's `tickers` (strings or
  *  {symbol | ticker}); upper case, valid symbols only, each once, in the story's order. */
@@ -53,18 +64,14 @@ export function storiesAbout<S extends Served>(stories: readonly S[] | null | un
   return out;
 }
 
-/** The stories about one symbol (the News page's `?symbol=` filter): those that name it, and, because an index is rarely
- *  tagged, for an index (one given its `aliases`, e.g. "NIFTY 50") those whose headline names it as a word. A stock is
- *  matched by its tags only: they come from the AI service's one name matcher (aiad.news.collector), which tells a
- *  company from a word that only looks like it. T-3571 (live 14 Nov): the bare word BSE in "Live NSE/BSE Updates" put
- *  an ICICI Bank story under BSE Ltd. Story order kept; [] for no symbol. */
-export function storiesOn<S extends Served>(stories: readonly S[] | null | undefined, symbol: unknown, aliases: readonly unknown[] = []): S[] {
+/** The stories about one symbol (the News page's `?symbol=` filter): those tagged with it. Tags come from the AI service's
+ *  one name matcher (aiad.news.collector), which tells a company from a word that only looks like it (T-3571) and one
+ *  index from another; no page matches a headline. Story order kept; [] for no symbol. */
+export function storiesOn<S extends Served>(stories: readonly S[] | null | undefined, symbol: unknown): S[] {
   const sym = String(symbol || '').trim().toUpperCase();
   if (!SYMBOL.test(sym)) return [];
   const named = new Set(storiesAbout(stories, [sym]).get(sym) || []);
-  if (!aliases.length) return (stories || []).filter(s => named.has(s));
-  const words = [sym, ...aliases.map(a => String(a).toUpperCase())].map(w => new RegExp(`(^|[^A-Z0-9&])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^A-Z0-9&]|$)`));
-  return (stories || []).filter(s => named.has(s) || words.some(re => re.test(String(s?.title || '').toUpperCase())));
+  return (stories || []).filter(s => named.has(s));
 }
 
 /** The trader's symbols in Ideas monitor: the underlyings of the open trades and of the ideas waiting. */

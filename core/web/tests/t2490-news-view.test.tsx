@@ -245,13 +245,13 @@ describe('T-2490 rows, drawer content and toolbar (server render)', () => {
 });
 
 // T-2507 (design 8.2: "research News -> link"): other pages link to /news?symbol=X; the page then shows that symbol's
-// stories from the one matcher (lib/story-match storiesOn), an index also by its name in the headline. Fails on the old
+// stories from the one matcher (lib/story-match storiesOn), an index by the news tag. Fails on the old
 // code: the page read no ?symbol= and story-match had no storiesOn.
 describe('T-2507 /news?symbol= shows one symbol\'s stories', () => {
-  it('a stock by its tag; an index (rarely tagged) also by its name as a word; nothing for no symbol', () => {
+  it('a stock or an index by its tag only; nothing for no symbol', () => {
     expect(storiesOn(stories, 'reliance').map((s) => s.title)).toEqual(['Reliance new unit', 'Reliance and Infosys, older']);
     const nifty = [...stories, story('n', 'NIFTY 50 slips at the close', [], '2026-10-30T05:40:00Z'), story('m', 'NIFTYBEES inflows', [], '2026-10-30T05:41:00Z')];
-    expect(storiesOn(nifty, 'NIFTY', ['NIFTY 50']).map((s) => s.title)).toEqual(['Index rally', 'NIFTY 50 slips at the close']);
+    expect(storiesOn(nifty, 'NIFTY').map((s) => s.title)).toEqual(['Index rally']);
     expect(storiesOn(stories, '')).toEqual([]);
     expect(storiesOn(stories, '<x>')).toEqual([]);
   });

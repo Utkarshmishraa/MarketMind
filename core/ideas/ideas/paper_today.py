@@ -131,14 +131,19 @@ def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | 
     entry = _num(entry_info.get("price")) if _num(entry_info.get("price")) is not None else card
     fill_basis = entry_info.get("basis") if _num(entry_info.get("price")) is not None else (
         LANE_ASK if lane_ask_entry(item) else "CARD")
+    exit_note = None
     if _num(exit_info.get("price")) is not None:
+        # T-3893: a fill away from the recorded exit level says why (the fill's own words, else its source)
+        if abs(_num(exit_info["price"]) - price) > 1e-9:
+            exit_note = exit_info.get("label") or "filled at the recorded quote when the level was hit"
         price, exit_quoted = _num(exit_info["price"]), exit_info.get("basis") in QUOTED_EXIT
     stop = _num(item.get("initial_stop"))
     stop = stop if stop is not None else _num(item.get("stop"))
     lot = _num((item.get("contract") or {}).get("lot_size"))
     risk = abs(card - stop) if card is not None and stop is not None and card != stop else None
     out = {"gross_rupees": None, "gross_r": None, "costs_rupees": None, "net_rupees": None, "net_r": None,
-           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "exit_price": price, "reason": NO_ENTRY}
+           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "exit_price": price, "exit_note": exit_note,
+           "reason": NO_ENTRY}
     if entry is None:
         return out
     if risk:

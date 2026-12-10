@@ -28,7 +28,7 @@ describe('the names read covers the whole chosen window', () => {
     const asked = holdingsAbout({positions: ['RELIANCE', 'NIFTY'], holdings: ['SBIN', 'ZYDUSLIFE'], ideas}).split(',');
     expect(asked.join(',').length).toBeLessThanOrEqual(ABOUT_MAX);
     expect(ABOUT_MAX).toBeLessThan(2000);                                     // the broker's limit on `about`
-    expect(asked).toEqual(expect.arrayContaining(['RELIANCE', 'SBIN', 'ZYDUSLIFE', 'NIFTY', 'NIFTY 50']));
+    expect(asked).toEqual(expect.arrayContaining(['RELIANCE', 'SBIN', 'ZYDUSLIFE', 'NIFTY', 'NIFTY50']));
     const taken = asked.filter((s) => s.startsWith('IDEASTOCK'));
     expect(taken.length).toBeGreaterThan(100);
     expect(taken).toEqual(ideas.slice(0, taken.length));                       // in name order, none skipped

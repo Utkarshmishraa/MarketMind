@@ -49,6 +49,10 @@ class Sources:
         """The share (0..1) of the index's companies above their day average price, or None."""
         raise NotImplementedError
 
+    def move_threshold(self, instrument_id: str, at: datetime, cfg: dict) -> float | None:
+        """The move (percent of price) that counts as following for the minutes from ``at``, or None."""
+        return None
+
 
 def in_session(now: datetime) -> bool:
     """True while a candle can open (the session's one rule, shared.session.no_bar_since); an unverified day is False."""
@@ -67,6 +71,7 @@ class ChangesWorker:
         self._shares: dict[str, list[dict]] = {}   # index id -> the share above the day average price, one sample a minute
         self._states: dict[str, str] = {}   # position id -> the verdict word the last pass saw (first sight says nothing)
         self._bar_seen: dict[str, datetime] = {}   # index id -> the close time of the newest bar a pass has judged
+        self._bars: dict[str, list[dict]] = {}     # index id -> the bars this pass read (grading reads them too)
         self._pruned = None                  # the IST day of the last prune
         self._lock = asyncio.Lock()         # one pass at a time (single flight)
         self.last: dict[str, Any] = {}
@@ -80,22 +85,27 @@ class ChangesWorker:
             readings, missing = await self._readings(now)
             candidates = C.collect(readings, self.feed.cfg, now)
             stored = await asyncio.to_thread(self.feed.ingest, candidates, now) if candidates else []
+            graded = await asyncio.to_thread(self.feed.grade, self._bars,
+                                             lambda i, at: self.sources.move_threshold(i, at, self.feed.cfg), now)
             day = now.astimezone(clk.IST).date()
             if self._pruned != day:   # once a day: items older than feed.keep_days go (the class records keep their grades)
                 await asyncio.to_thread(self.feed.store.prune, now, int(self.feed.cfg["feed"]["keep_days"]))
                 self._pruned = day
-            self.last = {"at": now.isoformat(), "candidates": len(candidates), "stored": len(stored), "missing": missing}
+            self.last = {"at": now.isoformat(), "candidates": len(candidates), "stored": len(stored), "graded": graded,
+                         "missing": missing}
             return self.last
 
     async def _readings(self, now: datetime) -> tuple[dict, list[str]]:
         missing: list[str] = []
         readings: dict = {"indices": [], "positions": []}
+        self._bars = {}
         plan = await self._safe("plan", self.sources.plan(), missing)
         backdrop = ((plan or {}).get("backdrop") or {}).get("indices") or {}
         for instrument_id in self.index_ids:
             bars = await self._safe(f"bars {instrument_id}", self.sources.index_bars(instrument_id, now), missing)
             if not bars:
                 continue
+            self._bars[instrument_id] = bars
             levels = C.index_levels(backdrop.get(instrument_id))
             if levels:
                 for upto in self._new_bars(instrument_id, bars):

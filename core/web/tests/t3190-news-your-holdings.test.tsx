@@ -1,11 +1,12 @@
 // Owner, 7 Nov 2026: News "Your trades and holdings" showed only M&M and "move n/a" with the market closed. Every symbol
 // you hold or trade gets a line from ONE server read (its stories, or plainly none found); indices match by their names; a
 // closed-market move carries the session it belongs to, and n/a carries its reason. SIMULATED stories and reads.
+import {aboutNames, storiesOn} from '../lib/story-match';
 import {describe, expect, it} from 'vitest';
 import React from 'react';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {Move} from '../components/ai/news/NewsBoard';
-import {holdingLines, holdingsAbout, indexNames, moveFacts, NO_STORY_LINE, positionSymbols, storiesOnSymbol, symbolsNeedingPrice} from '../components/ai/news/priority';
+import {holdingLines, holdingsAbout, moveFacts, NO_STORY_LINE, positionSymbols, symbolsNeedingPrice} from '../components/ai/news/priority';
 import {newsKpis} from '../components/ai/news/news-screens';
 import {newsQuery} from '../hooks/useNews';
 import {DAYS_IN_CARD, recordedDaysCard} from '../components/backtesting/BacktestTestDayRuns.jsx';
@@ -20,9 +21,9 @@ const POSITIONS = positionSymbols(KITE);
 const STORIES = [
   story('hero', 'F&O: Analyst recommends Bull spread strategy on Hero MotoCorp, PNB', ['HEROMOTOCO', 'PNB']),
   story('mm', 'M&M shares surge 5% after Q2 results', ['M&M']),
-  story('bank', 'Nifty Bank jumps 3%, Financials 4%'),
-  story('both', 'Pre-Market Commentary on Nifty & Bank Nifty for 5th November'),
-  story('nifty', 'Opening Bell: Sensex Surges, Nifty 50 Jumps 395 Points'),
+  story('bank', 'Nifty Bank jumps 3%, Financials 4%', ['NIFTYBANK']),
+  story('both', 'Pre-Market Commentary on Nifty & Bank Nifty for 5th November', ['NIFTY50', 'NIFTYBANK']),
+  story('nifty', 'Opening Bell: Sensex Surges, Nifty 50 Jumps 395 Points', ['SENSEX', 'NIFTY50']),
   story('oil', 'Crude oil slips below 60 dollars'),
 ];
 
@@ -43,11 +44,11 @@ describe('your trades and holdings: a line per symbol, from one read', () => {
     expect(rows.findIndex((r) => r.symbol === 'FORCEMOT')).toBeGreaterThan(rows.findIndex((r) => r.symbol === 'HEROMOTOCO'));
   });
 
-  it('matches an index by its names, and the word NIFTY in another index is not NIFTY', () => {
-    expect(indexNames('BANKNIFTY')).toEqual(expect.arrayContaining(['BANKNIFTY', 'BANK NIFTY', 'NIFTY BANK']));
-    expect(indexNames('RELIANCE')).toEqual([]);
-    expect(storiesOnSymbol(STORIES, 'BANKNIFTY').map((s) => s.key).sort()).toEqual(['bank', 'both']);
-    expect(storiesOnSymbol(STORIES, 'NIFTY').map((s) => s.key).sort()).toEqual(['both', 'nifty']);
+  it('matches an index by the news tag, never by a word of the headline', () => {
+    expect(storiesOn(STORIES, 'BANKNIFTY').map((s) => s.key).sort()).toEqual(['bank', 'both']);
+    expect(storiesOn(STORIES, 'NIFTY').map((s) => s.key).sort()).toEqual(['both', 'nifty']);
+    expect(storiesOn([story('untagged', 'NIFTY 50 slips at the close')], 'NIFTY')).toEqual([]);
+    expect(aboutNames('BANKNIFTY')).toEqual(['BANKNIFTY', 'NIFTYBANK']);
   });
 
   it('never claims "no story" when the read failed, is pending or was cut', () => {
@@ -65,7 +66,7 @@ describe('your trades and holdings: a line per symbol, from one read', () => {
     const one = holdingsAbout({positions: ['NIFTY', 'M&M'], holdings: ['SBIN']});
     const two = holdingsAbout({positions: ['M&M', 'NIFTY'], holdings: ['SBIN', 'M&M']});
     expect(one).toBe(two);
-    expect(one.split(',')).toEqual(expect.arrayContaining(['M&M', 'SBIN', 'NIFTY', 'NIFTY 50']));
+    expect(one.split(',')).toEqual(expect.arrayContaining(['M&M', 'SBIN', 'NIFTY', 'NIFTY50']));
     const key = (about: string) => newsQuery({windowHours: 72, offset: 0, limit: 200, region: 'ALL', about}).queryKey;
     expect(key(one)).toEqual(key(two));
   });

@@ -87,3 +87,11 @@ def test_an_index_has_no_volume_only_its_range_is_judged():
     assert prof["windows"][20][12]["volume"] is None
     flags = tp.unusual(prof, 12, {"volume": None, "range_pct": 5.0}, "watch")
     assert [f["flag"] for f in flags] == ["RANGE_UNUSUAL"]
+
+
+def test_the_move_is_the_range_of_the_30_minutes_from_the_bucket_and_needs_all_its_bars():
+    d = weekdays(40)
+    s = {x.isoformat(): tp.day_buckets([bar(x, 60 + 5 * i, 1, 100.0 + i, 100.0) for i in range(6)]) for x in d}
+    prof = tp.profile(s, date(2026, 12, 1))["windows"][20]
+    assert prof[12]["move_pct"] == {"p50": 5.0, "p70": 5.0}
+    assert prof[13]["move_pct"] is None          # five bars follow: the 30 minutes are not whole

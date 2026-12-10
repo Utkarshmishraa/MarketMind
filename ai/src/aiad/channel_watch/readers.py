@@ -1,7 +1,7 @@
 """What the watcher reads from the rest of the stack: GET only, a fixed allowlist of read routes, private addresses only,
 no credentials sent, bounded answers, every failure turned into a short plain reason (never a guess, never an invented price).
 
-market-data (AIAD_MARKET_DATA_URL): Kite's instrument lists (NFO, BFO), one option quote, the held 1-minute candles of a
+market-data (AI_MARKET_DATA_URL): Kite's instrument lists (NFO, BFO), one option quote, the held 1-minute candles of a
 contract and the recorded bars of an underlying. ideas (AIAD_MIA_URL): the day's ideas (which of OUR rule families fired)
 and the families' measured record (the backtest families view). No route here writes, subscribes or places anything.
 """
@@ -46,7 +46,7 @@ class Readers:
 
     def __init__(self, market_data_url: str | None = None, ideas_url: str | None = None, *, timeout: float = 8.0,
                  transport: httpx.BaseTransport | None = None) -> None:
-        self._md = market_data_url if market_data_url is not None else os.environ.get("AIAD_MARKET_DATA_URL", "")
+        self._md = market_data_url if market_data_url is not None else os.environ.get(universe.URL_ENV, "")
         self._ideas = ideas_url if ideas_url is not None else os.environ.get("AIAD_MIA_URL", "")
         self._timeout, self._transport = timeout, transport
 

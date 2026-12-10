@@ -93,6 +93,13 @@ class ChangeStore:
                       " VALUES (?,?,?,?,?,?)", (item_id, class_key, int(bool(grade["followed"])),
                                                 int(grade["base_followed"]), int(grade["base_n"]), graded_at.isoformat()))
 
+    def ungraded(self, session: str) -> list[dict]:
+        """The session's items that point a way (up or down) and have no grade yet, oldest first."""
+        with self.repo.connect() as c:
+            rows = c.execute("SELECT payload FROM market_changes WHERE session = ? AND direction != 0 AND id NOT IN"
+                             " (SELECT item_id FROM change_grades) ORDER BY at, id", (session,)).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
     def record(self, class_key: str, cfg: dict) -> dict:
         """The class's record from its graded items (grading.record): n, followed, base, lift, label."""
         with self.repo.connect() as c:

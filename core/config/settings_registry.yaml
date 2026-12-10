@@ -13997,6 +13997,8 @@ settings:
   default:
     horizon_minutes: 30
     range_percentile: 70
+    base_samples: 20
+    base_window_minutes: 60
   label: 'What changed: grading'
   meaning: 'A change followed when the price closed beyond its entry in its direction by more than the time-of-day move threshold (range_percentile) within horizon_minutes; compared with time-matched ordinary minutes.'
   unit: block

@@ -10,7 +10,7 @@ const STORIES = [
   story('icici', 'ICICI Bank Share Price Today Live Updates: ICICI Bank Stock Price Live NSE/BSE Updates', ['ICICIBANK']),
   story('bse', 'BSE shares jump 8% after record Q2 profit', ['BSE']),
   story('sbi', 'SBI raises lending rates by 10 basis points', ['SBIN']),
-  story('nifty', 'NIFTY 50 slips at the close', []),
+  story('nifty', 'NIFTY 50 slips at the close', ['NIFTY50']),
 ];
 
 describe('T-3571 a stock is matched by its tags, never by a word of the headline', () => {
@@ -19,8 +19,8 @@ describe('T-3571 a stock is matched by its tags, never by a word of the headline
     expect(storiesOn(STORIES, 'ICICIBANK').map((s) => s.key)).toEqual(['icici']);
     expect(storiesOn(STORIES, 'SBIN').map((s) => s.key)).toEqual(['sbi']);
   });
-  it('an index is still found by its name in the headline', () => {
-    expect(storiesOn(STORIES, 'NIFTY', ['NIFTY 50']).map((s) => s.key)).toEqual(['nifty']);
+  it('an index is found by the news tag for it', () => {
+    expect(storiesOn(STORIES, 'NIFTY').map((s) => s.key)).toEqual(['nifty']);
   });
 });
 describe('T-3583 the News page card uses the same story-symbol rule', () => {

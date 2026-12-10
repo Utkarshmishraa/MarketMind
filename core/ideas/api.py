@@ -452,7 +452,8 @@ def create_app(
     app.state.changes_worker = _changes_worker.ChangesWorker(
         changes_feed, LiveSources(premarket_router.plan, getattr(config, "trade_tracker_url", None),
                                   lambda i: getattr(_index_of(i), "zerodha_token", None),
-                                  mood_fn=lambda root: app.state.mood_service().index_mood(root)),
+                                  mood_fn=lambda root: app.state.mood_service().index_mood(root),
+                                  profile_name=lambda i: getattr(_index_of(i), "insight_symbol", None)),
         display_name=lambda i: getattr(_index_of(i), "display_name", None) or i)
     from ideas.quote_tape_router import build_router as build_quote_tape_router; app.include_router(build_quote_tape_router())   # T-977 recorded book at a moment (Tracker execution facts), read-only
     from ideas.paper_ledger_router import build_router as build_paper_ledger_router; app.include_router(build_paper_ledger_router(config.database_path))   # T-829/T-830 paper ledger (PAPER / SIMULATED), read-only
