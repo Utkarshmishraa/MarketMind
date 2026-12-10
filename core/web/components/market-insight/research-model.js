@@ -110,7 +110,7 @@ export function ideasLead(rows = []) {
   // was not recorded; one with exits that netted 0 broke even
   const none = closed.length - n('win') - n('loss') - n('flat');
   if (closed.length && none === closed.length) {
-    return [open ? `${open} open now` : 'None open now', `${closed.length} closed, no paper result recorded`].join(' · ');
+    return [open ? `${open} open now` : 'None open now', `${closed.length} closed, no paper result recorded (no paper exit price was saved)`].join(' · ');
   }
   const ended = [n('win') ? `${n('win')} booked a gain` : '', n('loss') ? `${n('loss')} a loss` : '', n('flat') ? `${n('flat')} broke even` : '',
     none ? `${none} with no paper result recorded` : ''].filter(Boolean).join(', ');

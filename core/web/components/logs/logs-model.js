@@ -104,6 +104,15 @@ function slowSubject(symbol) {
 const secondsWords = (n) => (n >= 120 ? `${Math.round(n / 60)} min` : `${n} s`);
 const stateWords = (s) => s.replace(/\b[A-Z]{2,}\b/g, (w) => STATE_WORDS[w] ?? w);
 
+// T-3963 (live 10 Dec: '/api/ideas/market/quotes was answered 502', 'cache aiad-news', 'api:SERVER /news', 'Database
+// orchestrator.sqlite3 was slow', 'Swr refresh failed'): what is left of a route or an internal name anywhere in a line
+const withoutInternals = (s) => s
+  .replace(/\bapi:([A-Za-z_]+)\s+(\/[^\s,;:)]*)/g, (m) => slowSubject(m) ?? m)
+  .replace(/(^|[\s(])\/api\/[a-z-]+\/([^\s,;:)]*)/g, (_m, lead, path) => `${lead}the ${pathWords(path.split('?')[0])} read`)
+  .replace(/\bDatabase [\w-]+\.(?:sqlite3?|db)\b/gi, 'A database')
+  .replace(/\bswr refresh\b/gi, 'Background refresh')
+  .replace(/\bcache aiad-([a-z]+)/gi, 'saved $1 answers');
+
 /** One logged line as one plain sentence. `service` = the service that logged it (names a health check). */
 export function plainLogText(text, service = '') {
   let s = plainMessage(String(text || '').trim());
@@ -135,7 +144,7 @@ export function plainLogText(text, service = '') {
     .replace(/\b(\d+)\/(\d+) (\w+)/g, '$1 of $2 $3')
     .replace(/\bnext run in (\d+) s\b/g, (_m, n) => `next run in ${secondsWords(Number(n))}`)
     .replace(/\brun (partly working|failed|OK)\b/, 'run $1');
-  return withoutCodes(sentence);
+  return withoutCodes(withoutInternals(sentence));
 }
 
 /** T-3640: identical consecutive lines (same service, level and words) as ONE row with a count and its time span; the

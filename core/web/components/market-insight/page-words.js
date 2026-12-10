@@ -40,7 +40,7 @@ export const CARD_MEANINGS = Object.freeze({
   },
   find: {
     meaning: 'Look up a stock or an option contract and open it on Charts.',
-    help: 'Type a contract, e.g. NIFTY NOV 23000 CE. The buttons open the chain and option charts.',
+    help: 'Type a contract, e.g. NIFTY Nov 23000 Call. The buttons open the chain and option charts.',
   },
   nolive: {
     meaning: 'Nothing on this page is current right now.',

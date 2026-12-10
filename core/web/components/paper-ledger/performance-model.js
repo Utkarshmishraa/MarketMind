@@ -101,6 +101,8 @@ export const checkName = code => CHECK_NAMES[code] || plainLabel(String(code || 
 
 const noPass = r => r.passed?.n === 0 && r.failed?.n > 0;
 export const NO_PASS_WORDS = 'No closed idea passed this check, so it cannot tell good ideas from bad ones yet.';
+/** The backtest check is a label, never a block (decision D-013), so its row says what that means for alerts. */
+export const NO_BACKTEST_PASS_WORDS = 'No closed idea came from a type the nightly backtest passed. It is a warning label only: alerts are still sent.';
 
 /** What each confirmation adds over the base trigger (all idea types together), from the server's comparison. */
 export function confirmationRows(view) {
@@ -111,8 +113,8 @@ export function confirmationRows(view) {
     passed: `passed ${r.passed.n}${finite(r.passed.mean_net_r) ? `, ${rFormat.rText(r.passed.mean_net_r)} each` : ''}`,
     failed: `failed ${r.failed.n}${finite(r.failed.mean_net_r) ? `, ${rFormat.rText(r.failed.mean_net_r)} each` : ''}`,
     // T-4293 (live review 20 Nov 2026: '0 passed · 1092 failed' with no meaning): a check no idea passed cannot tell good from bad ideas
-    change: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} from keeping only the passed ones` : noPass(r) ? NO_PASS_WORDS : (r.passed.sample || 'too few to judge'),
-    face: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} each` : noPass(r) ? 'none passed' : 'too few to judge',
+    change: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} from keeping only the passed ones` : noPass(r) ? (r.confirmation === 'backtest_gate' ? NO_BACKTEST_PASS_WORDS : NO_PASS_WORDS) : (r.passed.sample || 'too few to judge'),
+    face: finite(r.delta_mean_net_r) ? `${rFormat.rText(r.delta_mean_net_r)} each` : noPass(r) ? (r.confirmation === 'backtest_gate' ? 'none passed · alerts still sent' : 'none passed') : 'too few to judge',
     faceCounts: `${r.passed.n} passed · ${r.failed.n} failed`,
     tone: toneOf(r.delta_mean_net_r)}));
 }
