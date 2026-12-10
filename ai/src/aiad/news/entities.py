@@ -63,7 +63,8 @@ def resolve(headline: str, lede: str, keyword_map: list[tuple[str, str]], *, amb
     """{status, symbol, candidates, where, confidence, markets, mentions, list_article} for one article version.
     Deterministic."""
     if filing:
-        headline, lede = (headline.split(":", 1)[0] if ":" in headline else headline), ""
+        # the filer is what stands before the subject's colon; a ratio's colon ("(60:40) ... ETF") is part of the name
+        headline, lede = re.split(r":(?!\d)", headline, maxsplit=1)[0], ""
         if _FUND_SCHEME.search(headline):
             return {**_answer("UNRESOLVED", None, [], None, None), "markets": [], "mentions": [], "list_article": False}
     if google:   # a Google item's description is other outlets' headlines (T-1882), never its lede
