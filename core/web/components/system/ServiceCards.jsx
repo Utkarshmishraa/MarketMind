@@ -5,7 +5,7 @@
 // Writes nothing itself: Restart… opens the owner-only restart drawer (ServiceRestart.jsx).
 import {Chip, DataTable, Sparkline, StatTile, useDrawer} from '@/components/ui';
 import {istClock, istDateKey, istDateWeekday} from '@/lib/ist-format';
-import {mapBoard} from '@/components/ai/model';
+import {mapBoard} from '@/components/system/board-model';
 import {plainCode} from '@/lib/plain-words';
 import {urgencyOf} from '@/lib/urgency';
 import {GlanceDot} from '@/components/ui/GlanceRows';

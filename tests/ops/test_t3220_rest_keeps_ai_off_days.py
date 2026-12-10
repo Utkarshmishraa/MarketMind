@@ -1,12 +1,12 @@
 """T-3220 (owner 7 Nov 2026: "Keep AI up for news: on weekend and holiday nights the rest stops everything except the AI
-service, so news keeps collecting and cleaning. Ollama embeds as usual").
+service, so news keeps collecting and cleaning.").
 
 The night rest after a session whose next session is not the next calendar day stops every app service except ai
-(Run-Docker.ps1 -Action down -Service ...) and keeps Ollama; before a trading next day the rest is full. The morning
+(Run-Docker.ps1 -Action down -Service ...); before a trading next day the rest is full. The morning
 start brings the rest up with ai already running; the watchdog stays quiet about the services the rest stopped and a
 kept ai that restarts in the night never ends the rest. Fixed dates through the one session schedule
 (core/shared/session.py), a fake host (no Docker, no process, no secret). Fails on the old code: no keep_ai_tonight,
-the rest always ran the full down and taskkill of Ollama, and a restarted ai cleared the resting marker."""
+the rest always ran the full down and a restarted ai cleared the resting marker."""
 from __future__ import annotations
 
 import importlib.util
@@ -76,14 +76,13 @@ def _actions(host):
 
 
 @pytest.mark.parametrize("day", [FRI, PRE_HOLIDAY])
-def test_the_rest_before_a_day_without_a_session_keeps_ai_and_ollama(tmp_path, day):
+def test_the_rest_before_a_day_without_a_session_keeps_the_news_service(tmp_path, day):
     host, row, marker = _rest(tmp_path, day)
     (down,) = _actions(host)
     assert down[down.index("-Action") + 1] == "down"
     stopped = down[down.index("-Service") + 1].split(",")
     assert "ai" not in stopped and set(stopped) == set(rc.APP_SERVICES) - {"ai"}
-    assert not any(c[0] == "taskkill" for c in host.commands)                 # Ollama keeps embedding news
-    assert marker["kept"] == ["ai"] and row["kept"] == ["ai"] and "keep running for news" in row["keep_ai"]
+    assert marker["kept"] == ["ai"] and row["kept"] == ["ai"] and "keeps running for news" in row["keep_ai"]
     assert "except ai" in "\n".join(host.lines)
 
 
@@ -91,7 +90,6 @@ def test_the_rest_before_a_trading_next_day_stops_everything(tmp_path):
     host, row, marker = _rest(tmp_path, MON)
     (down,) = _actions(host)
     assert down[-2:] == ["-Action", "down"]                                   # the full down, no -Service
-    assert [c[:3] for c in host.commands if c[0] == "taskkill"] == [["taskkill", "/IM", n] for n in rc.OLLAMA_PROCESSES]
     assert "kept" not in marker and "kept" not in row and TUE.isoformat() in row["keep_ai"]
 
 

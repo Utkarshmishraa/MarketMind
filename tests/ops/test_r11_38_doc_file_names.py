@@ -20,6 +20,5 @@ def test_retired_file_names_are_gone_from_the_docs():
 
 def test_the_named_files_exist():
     assert "`core/market_data/order_margin.py`" in _doc("DECISIONS.md")
-    assert "`ai/src/aiad/api/knowledge_routes.py`" in _doc("ARCHITECTURE.md")
-    for path in ("core/market_data/order_margin.py", "ai/src/aiad/api/knowledge_routes.py"):
+    for path in ("core/market_data/order_margin.py",):
         assert (ROOT / path).is_file(), path

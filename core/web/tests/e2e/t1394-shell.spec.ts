@@ -9,7 +9,7 @@ import {SHELL_NOW, indicesBody, mockShell, openAlerts} from './support/shell-fix
 // every old footer item has a home. UX: one header line that never overflows, the clock always in the header, the
 // Market strip under it and (T-2116, owner 29 Oct) the alerts rail closed on load, opened by the header's alert icon at
 // the breakpoint width; nothing shifts. Fails on the old shell: footer, status pills in the header, no panel.
-const PAGES = ['/home', '/ideas', '/trades', '/option-chain', '/charts', '/news', '/research', '/system', '/trades?tab=holdings', '/ai', '/ui-fixture'];
+const PAGES = ['/home', '/ideas', '/trades', '/option-chain', '/charts', '/news', '/research', '/system', '/trades?tab=holdings', '/ui-fixture'];
 const SIZES = [[LAYOUT.viewports.laptop.w, LAYOUT.viewports.laptop.h, '1366'], [LAYOUT.viewports.desktop.w, LAYOUT.viewports.desktop.h, '1920']] as const;
 const shell = (page: Page) => page.locator('[data-shell="app"]');
 const panel = (page: Page) => page.getByTestId('market-panel');
@@ -206,24 +206,22 @@ test('T-1399 every old footer item has its new place (owner 22 Oct 19:05: lose n
   await menu.locator('[data-control="help"]').click();
   await expect(page.getByRole('dialog', {name: 'Keyboard shortcuts'})).toBeVisible();
   await page.keyboard.press('Escape');
-  // Other pages links -> page tabs (Portfolio = Trades › Holdings, Paper ledger = Research › Paper, AI / Dev board = System)
+  // Other pages links -> page tabs (Portfolio = Trades › Holdings, Paper ledger = Research › Paper, Dev board = System)
   await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'Holdings'})).toHaveAttribute('href', '/trades?tab=holdings');
   await page.goto('/research?tab=paper');
   // the page menu's own link (owner 4 Nov: the header also holds the Ready chip, "Ready: open System › Health")
   const nav = hdr.getByRole('navigation', {name: 'Pages'});
   await expect(nav.getByRole('link', {name: 'Backtest', exact: true})).toHaveAttribute('aria-current', 'page');
   await expect(hdr.getByTestId('page-tabs').getByRole('link', {name: 'Paper'})).toHaveAttribute('aria-current', 'page');
-  await page.goto('/ai');   // T-3409: the AI is its own page
-  await expect(nav.getByRole('link', {name: 'AI', exact: true})).toHaveAttribute('aria-current', 'page');
-  // the 9 pages, in order
-  await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'AI', 'System']);
+  // the 8 pages, in order
+  await expect(hdr.getByRole('navigation', {name: 'Pages'}).getByRole('link')).toHaveText(['Home', 'Ideas', 'Trades', 'Option chain', 'Charts', 'News', 'Research', 'System']);
 });
 
 test('T-1399 / owner 4 Nov: the status chips only in the header group, no prices in the header (shell level)', async ({page}) => {
   await page.clock.setFixedTime(SHELL_NOW);
   await mockShell(page);
   await page.setViewportSize({width: 1366, height: 768});
-  for (const path of ['/research', '/system', '/ai/news']) {
+  for (const path of ['/research', '/system', '/news']) {
     await page.goto(path);
     await expect(panel(page).locator('tr[data-index="NIFTY 50"] td').first()).toHaveText('22,687.65', {timeout: 30_000});
     const outside = await page.evaluate(() => {
@@ -317,7 +315,7 @@ test('T-1399 page titles use the navigation names (T-678 / T-1011), sub-pages na
   await page.setViewportSize({width: 1366, height: 768});
   for (const [route, title] of [['/home', 'Home'], ['/trades', 'Trades'], ['/option-chain', 'Option chain'], ['/charts', 'Charts'],
     ['/ideas', 'Ideas'], ['/research', 'Research'], ['/system', 'System'], ['/trades?tab=holdings', 'Trades · Holdings'],
-    ['/research?tab=paper', 'Research · Paper'], ['/ai', 'AI'], ['/ai/news', 'News']] as const) {
+    ['/research?tab=paper', 'Research · Paper'], ['/news', 'News']] as const) {
     const response = await page.goto(route, {waitUntil: 'domcontentloaded'});
     expect(response?.status(), `${route} document response`).toBeLessThan(400);
     await expect(page, route).toHaveTitle(`${title} · MarketMind`);

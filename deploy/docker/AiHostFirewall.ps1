@@ -1,7 +1,7 @@
-# T-3533 (owner 15 Nov 2026: a firewall rule): the ai container may reach the Windows host only on Ollama's port.
+# T-3533 (owner 15 Nov 2026: a firewall rule): the news container (ai) may not reach the Windows host at all.
 # Before: host.docker.internal (Docker Desktop's host-gateway, forwarded to the Windows host's loopback) let the ai
 # container reach every host port, the web port on loopback included, where the web app reads its loopback Host as the owner
-# (measured 15 Nov with a throwaway network: 4000, 11434 and 445 all open).
+# (measured 15 Nov with a throwaway network: the web port and SMB were open).
 #
 # Run-Docker.ps1 calls Set-MmAiHostFirewall after every production up and ai-on (so a deploy, a rollback, a hotfix,
 # start-desired and the morning start all apply it): deploy/docker/ai_host_firewall.sh rebuilds one iptables chain in the
@@ -15,8 +15,7 @@
 # Contract test: tests/ops/test_t3533_ai_host_firewall.py
 
 $MmAiFirewallChain = 'MM-AI-HOST'
-$MmAiFirewallPort = 11434   # Ollama on the Windows host (compose.yaml AI_OLLAMA_URL)
-$MmAiFirewallNetworks = @('ollama-egress', 'ai-egress')   # the ai container's routed networks (backend is internal)
+$MmAiFirewallNetworks = @('ai-egress')   # the ai container's routed networks (backend is internal)
 # alpine 3 (busybox nsenter, getent), pinned by digest; the iptables used is the VM's own (v1.8 nf_tables)
 $MmAiFirewallImage = 'alpine@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a'
 
@@ -70,7 +69,7 @@ function Set-MmAiHostFirewall {
     else {
         $script = Join-Path $RepoRoot 'deploy\docker\ai_host_firewall.sh'
         $out = @(& docker run --rm --net=host --pid=host --privileged -v "${script}:/fw/ai_host_firewall.sh:ro" $MmAiFirewallImage `
-            sh -c 'exec nsenter -t 1 -m -n -- sh -s -- $* < /fw/ai_host_firewall.sh' fw $MmAiFirewallChain $gateway $MmAiFirewallPort @bridges 2>&1)
+            sh -c 'exec nsenter -t 1 -m -n -- sh -s -- $* < /fw/ai_host_firewall.sh' fw $MmAiFirewallChain $gateway @bridges 2>&1)
         if ($LASTEXITCODE -eq 0) {
             Write-Host "AI host firewall: $(@($out)[-1])" -ForegroundColor Cyan
             Write-MmAiFirewallStamp -RepoRoot $RepoRoot

@@ -5,7 +5,7 @@ import {ageSeconds, ageText, timestampAge} from '@/lib/ist-format';
 // drawn or requested here (charts on demand). T-1666: shown in the app's one drawer (ui/Drawer), no overlay of its own.
 import {useEffect, useState} from 'react';
 import {DrawerEntry} from '@/components/ui/Drawer';
-import {InstrumentNews} from '@/components/ai/news/NewsIntel';
+import {InstrumentNews} from '@/components/news/NewsIntel';
 import FactTiles from '@/components/ui/FactTiles';
 import styles from './Dashboard.module.css';
 import {isNum} from './model';

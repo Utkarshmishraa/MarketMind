@@ -1,14 +1,11 @@
-"""T-1216: ``GET /api/ideas/operations/board``, the AI admin board's one read model (decisions owns operations telemetry).
+"""T-1216: ``GET /api/ideas/operations/board``, the operations board's one read model (decisions owns operations telemetry).
 
 One cached (``OPS_BOARD_CACHE_SECONDS``, default 10 s; an older board is served while one background compute replaces
 it, T-1678), single-flight aggregation of what the Orchestrator already
 holds: the platform-health model (``/api/ideas/system/status``), the Operations collector's last-hour summary
 (``/api/ideas/operations/summary``), the 60 s probe reports and the raw ``operational_events`` (7-day same-hour baseline,
 24 h sparkline through ``shared.observability.ops_minutes.minute_stats``). Functions are called directly, never over
-HTTP; the only network reads are ai's ``/v1/operations/summary`` (decisions' existing ai client token) and the
-server's ``/ai/status`` usage counts, each with a bounded timeout and its own cache refreshed in the background, so
-AI being off or slow never slows or fails the board: that section is ``UNAVAILABLE`` with a message that says which
-(off, slow, not configured, error; T-1276).
+HTTP.
 
 DEGRADING (per card): the last-hour p95 or 5xx rate is more than ``DEGRADING_RATIO`` times the same clock hour over the
 previous ``BASELINE_DAYS`` days, or the card's data is older than its freshness budget while the market trades. Both
@@ -607,8 +604,6 @@ class OpsBoard:
     async def _compute(self) -> dict[str, Any]:
         self.computations += 1
         now = self._now()
-        # T-2142: the "where AI helped" read of the server's in-memory usage (empty after every server restart) is gone;
-        # the AI page reads ai's own 7-day request record (ai.requests.by_task) instead.
         status, summary, probe, hist, jobs = await asyncio.gather(
             self.status_get(), asyncio.to_thread(self.summary), asyncio.to_thread(latest_probe, self.store, now),
             asyncio.to_thread(self._read_history, now), asyncio.to_thread(self.jobs, now))

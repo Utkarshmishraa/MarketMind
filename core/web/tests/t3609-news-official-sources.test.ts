@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {mapFeed, officialSourceHealth} from '../components/ai/news/model';
+import {mapFeed, officialSourceHealth} from '../components/news/model';
 
 // T-3609: the official feeds (NSE filings, RBI, SEBI) each show their own health on the News feed card; a failing or
 // unread source is named as such, never folded into "no news"; publisher feeds stay in the counts.

@@ -1,5 +1,5 @@
 // SIMULATED fixture of ai's Drishti view (GET /api/broker/news/drishti/intelligence): the page test and the screen guard read it.
-import type {DrishtiBody} from '../../components/ai/news/drishti-view';
+import type {DrishtiBody} from '../../components/news/drishti-view';
 
 const S = (n: number, mean: number | null, hit: number | null, up = 0.5) => ({n, mean, median: mean, hit_rate: hit, up_share: up});
 const V = (state: 'EDGE' | 'NO_EDGE' | 'EARLY' | 'TOO_FEW', word: string, n: number, sessions: number) => ({state, word, n, sessions});

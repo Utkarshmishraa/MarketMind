@@ -11,7 +11,7 @@ This file consolidates the complete contents of the repository guidance files be
 # MarketMind — instructions for all coding agents
 
 MarketMind is one repository with two top folders. **core** (`core/`, once MIA, Market Inteli Assist) handles market
-data, ideas decisions and risk, trade tracking and the dashboards. **ai** (`ai/`, once AIAD) is the local AI backend.
+data, ideas decisions and risk, trade tracking and the dashboards. **ai** (`ai/`) is the news service (the one news writer and store).
 Both run as one Docker stack on the owner's
 Windows machine: the live app on http://127.0.0.1:4000, the local copy on http://localhost:3000.
 MarketMind is decision support today and is being made ready for automated trading in stages (owner, 19 Nov 2026): **the running system places, modifies or cancels no broker order until the owner switches a stage on** (see Orders below).
@@ -59,9 +59,8 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   checks every alert's quality before it is shown as takeable; a strategy family goes live only when certified and
   approved by the owner.
 - **Honest data.** Demo, replay and simulated data are always labelled.
-- **AI.** AI never executes a trade or approves one through a gate. It may read a live position, predict, and suggest adding and how much (owner, 7 Nov 2026): every such read is labelled AI, shows its measured record and is scored; the decision stays with the owner. Local Qwen is first-class. Claude and Codex CLIs are allowed
-  only on machines that opt in via `AIAD_ANALYSIS_PROVIDERS`; they receive evidence only, never credentials, and every
-  answer is labelled with its provider. New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
+- **No AI in the app (owner, 10 Dec 2026).** The app runs on rules and measured numbers only; no model, no Ollama. The
+  copy with AI is on `E:\MarketMind-with-AI-2026-12-10` and tag `with-ai-2026-12-10`.
 - **Market rules from primary sources.** Market rules and trading logic are verified from primary sources (NSE,
   SEBI, exchange or broker docs) with URL and date, never from the user's statements (D-004).
 - **One owner, enforced (owner, 22 Oct 2026).** Ownership is `docs/architecture/owners.yaml`: one owner per domain,
@@ -88,7 +87,7 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   in its own compose project `<stack>-feed` with its own image; `scripts/mm.ps1 deploy collector <sha>` is the ONLY way
   to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override. No app deploy, rollback,
   `--remove-orphans` or watchdog restart touches it; a capture problem is an alert, never an automatic restart. The
-  night rest after the after-close chain stops everything (both projects, Ollama; never the PC) and the host watchdog
+  night rest after the after-close chain stops everything (both projects; never the PC) and the host watchdog
   starts it all again on a trading morning (MORNING_START) or after a PC restart; the owner's only step is the Kite
   login. The test clock MM_NOW counts only under tests (MM_TEST_CLOCK=1), never in a production change.
 - **DONE needs live evidence.** A ticket moves to DONE only after a recorded live check on the live app (evidence in
@@ -172,7 +171,7 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 
 ## Since 31 Oct 2026 (read before any change)
 - Layout: `core/` (services `broker`, `ideas`, `trades`, `market_data`, `collector`, `jobs`, `backtest`, `shared`; web app
-  `core/web`; config `core/config`) and `ai/` (the local AI app). Browser addresses are `/api/<service>/...`
+  `core/web`; config `core/config`) and `ai/` (the news service). Browser addresses are `/api/<service>/...`
   (`core/web/lib/front-door-routes.json`). The names core / ai are retired on screen.
 - One job per page, one home per fact (`docs/designs/T-2507-one-job-per-page.md`): never add a fact to a page that is
   not its home; `core/web/tests/fact-homes.test.ts` fails if you do. Plain words on card faces (no PCR, OI, ATM, codes).

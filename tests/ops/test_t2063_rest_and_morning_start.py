@@ -207,15 +207,15 @@ class Host:
         return "\n".join(self.lines)
 
 
-def test_rest_marks_the_night_stops_the_stack_and_the_local_ai(tmp_path):
+def test_rest_marks_the_night_and_stops_the_stack(tmp_path):
     host = Host(at(FRI, 18, 12))
     assert rc.do_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=False) == 0
     assert rc.read_marker(tmp_path, rc.RESTING_FILE)["session"] == "2026-10-16"
     down = host.commands[0]
     assert down[-2:] == ["-Action", "down"] and down[0] == "powershell.exe" and "-File" in down
-    assert [c[:3] for c in host.commands[1:]] == [["taskkill", "/IM", "ollama app.exe"], ["taskkill", "/IM", "ollama.exe"]]
+    assert host.commands[1:] == []
     row = json.loads((tmp_path / rc.REST_LOG).read_text(encoding="utf-8").splitlines()[-1])
-    assert row["event"] == "rest" and row["docker_down_exit"] == 0 and len(row["ollama"]) == 2
+    assert row["event"] == "rest" and row["docker_down_exit"] == 0
     # T-2123: the night's full suite (a report, never a blocker) starts once the stack rests
     assert host.started == [rc.NIGHTLY] and rc.NIGHTLY[-1] == "nightly" and row["nightly"]
 
@@ -225,7 +225,7 @@ def test_rest_is_refused_in_the_freeze_and_a_failed_stop_leaves_no_resting_state
     assert rc.do_rest(host, "2026-10-16", state_dir=tmp_path, freeze_held=True) == 2 and host.commands == []
     failing = Host(at(FRI, 18, 12), down_exit=1)
     assert rc.do_rest(failing, "2026-10-16", state_dir=tmp_path, freeze_held=False) == 1
-    assert rc.read_marker(tmp_path, rc.RESTING_FILE) is None and len(failing.commands) == 1   # Ollama left alone
+    assert rc.read_marker(tmp_path, rc.RESTING_FILE) is None and len(failing.commands) == 1
 
 
 @pytest.fixture
@@ -237,19 +237,15 @@ def morning(tmp_path, monkeypatch):
     # T-2442: no desired-stack record yet and no deploy running (never the machine's own local-data)
     monkeypatch.setattr(rc, "desired_stack", lambda *a, **k: {})
     monkeypatch.setattr(rc, "deploy_lock", lambda *a, **k: "")
-    # the host's Ollama install is not part of the test: a fixed tray-app path (PATH differs per machine and gate)
-    monkeypatch.setattr(rc, "ollama_app", lambda: Path("C:/Ollama/ollama app.exe"))
     rc.write_marker(data / "watchdog", rc.RESTING_FILE, {"session": "2026-10-16"})
     return data / "watchdog"
 
 
-def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(morning, monkeypatch):
-    monkeypatch.setattr(rc, "local_ai_start", lambda conf=None: True)   # the switch is off on this PC (10 Dec)
+def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(morning):
     host = Host(at(MON, 8, 0), healthy_after=2, login_after=2)
     assert rc.do_start(host, state_dir=morning, session="2026-10-16", poll_seconds=15) == 0
     assert rc.read_marker(morning, rc.RESTING_FILE) is None                         # the watchdog heals again
     assert rc.read_marker(morning, rc.AWAKE_FILE)["session"] == "2026-10-16"         # no rest after a catch-up chain
-    assert host.started and host.started[0][0].endswith("ollama app.exe")            # ai-mode always: Ollama first
     # T-2442: the app stack as the desired-stack record says (start-desired: its images, -NoBuild, never a build)
     assert rc.START_DESIRED in host.commands and rc.START_DESIRED[-2:] == ["start-desired", "-FromStart"]
     assert "1234567890abcdef"[:8] in host.text()                                     # no record yet: last-good.txt
@@ -302,14 +298,6 @@ def test_a_resting_stack_is_one_plain_row_never_an_incident():
     report = {"at": "20261016T131000Z", "actions": [action], "disk": {"level": "ok"}, "resting": True}
     body = wd.status_body(report, interval_seconds=60)
     assert body["resting"] is True and body["required_failing"] == "" and body["platform"] == "ok"
-
-
-def test_a_missing_ollama_never_stops_the_morning_start(morning, monkeypatch):
-    """28 Oct: the start crashed with FileNotFoundError looking for Ollama in the default folder; the AI is optional."""
-    monkeypatch.setattr(rc, "ollama_app", lambda: None)
-    host = Host(at(MON, 8, 0), healthy_after=2, login_after=2)
-    assert rc.do_start(host, state_dir=morning, session="2026-10-16", poll_seconds=15) == 0
-    assert not [a for a in host.started if str(a[0]).endswith("ollama app.exe")]
 
 
 # ── T-2344: the collector rests right after its own after-close work, not after the whole chain ───────────────────

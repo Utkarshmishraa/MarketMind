@@ -151,10 +151,9 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
 | Logs | `shared.observability` (one plain-text format) | central collector | System | - |
-| Studied option-alert channel watch (read-only: posts from the owner's Chrome extension, parsed, checked on our system, measured; decision support only) | ai (`aiad.channel_watch`), the one parser, evidence and store of the channel's posts | `channel_watch.sqlite3` in the ai data folder (raw posts, one record per trade life, evidence, one report row a day; never committed, owner only at the front door); the channel's measured record `channel_base_rates.json` (aggregates of the R-117 audit store, no post text) | ideas (thin relay: GET /api/ideas/channel-ideas, /channel-report, the extension's GET /api/ideas/channel/window and POST /api/ideas/channel/ingest); web (owner-only Ideas card, Research day line) | the extension's selectors for web.telegram.org were written without a live page: the first live day checks its self-test (badge FIX = selectors need updating) |
-| News ingestion, dedup and news store (T-1158/T-1159) | ai (`aiad.news`), the one writer (T-1257: no switch, no server collector) | ai `news.sqlite3` (aiad.news.v1, one dedup key) + RAG | server /news read adapter (`news_reader.py`); ai off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from ai news T-1259 |
-| AI analysis | ai, optional | ai stores | server and ideas adapters (degrade when off) | AI-off wording: T-1195 |
-| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; ai is backend only (models, news ingestion, knowledge/RAG, AI APIs) | - | the owner (browser, phone over Tailscale) | - |
+| News ingestion, dedup and news store (T-1158/T-1159) | ai (`aiad.news`), the one writer (T-1257: no switch, no server collector) | ai `news.sqlite3` (aiad.news.v1, one dedup key) | server /news read adapter (`news_reader.py`); ai off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so | market_events from ai news T-1259 |
+| News service data: clients, Drishti credit ledger and answer cache | ai (the news service) | `aiad.sqlite3`, `drishti.sqlite3` in the ai data folder | broker and ideas adapters (say so when it is off) | - |
+| Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places) | web (core/web) only; ai is backend only (the news service) | - | the owner (browser, phone over Tailscale) | - |
 | Service token on every write route (ideas, trades, server) | shared (`shared/observability/service_token.py`); web server side `lib/server/service-token.server.js` | token file (`MARKETMIND_SERVICE_TOKEN_FILE`, data root `secrets/`); T-3415: the telemetry token (`MARKETMIND_TELEMETRY_TOKEN_FILE`, data root `telemetry/`) opens only the events intake, for AI rows | web, server, ideas, trades, market-data, collector, jobs (not ai); the telemetry token: ai and ideas | - |
 <!-- /owners-table -->
 
@@ -556,9 +555,6 @@ Structure moves of 29 Oct, half B (no behaviour change, `543472879:docs/reviews/
   stop in force and its sources, closed-trade R and rule review, give-back, re-entry, entries history, own plan) are
   `trades/personal_rules.py`; `personal_trades.py` keeps `PersonalTracker`, its routes, the session calendar
   functions (T-904) and the patched `market_open` / `quiet_since`.
-- ai's knowledge routes are `ai/src/aiad/api/knowledge_routes.py`, registered by `create_app` at their old places (route
-  table and order unchanged): the service-client set `/v1/knowledge/*` and the UI set `/v1/data/knowledge/*`. The two
-  sets differ in guard and default limits, so both stay until a client-contract change merges them (review A4).
 
 | Gap | Why it matters | Ticket |
 |---|---|---|
@@ -829,11 +825,11 @@ inventory test):
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Web Next.js pages | 14 | — | web client views |
+| Web Next.js pages | 13 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
-| Server FastAPI | — | 79 declarations | Server |
-| Orchestrator FastAPI | — | 186 declarations | Orchestrator |
-| Trade Tracker FastAPI | — | 49 declarations | Tracker |
+| Server FastAPI | — | 70 declarations | Server |
+| Orchestrator FastAPI | — | 176 declarations | Orchestrator |
+| Trade Tracker FastAPI | — | 48 declarations | Tracker |
 | Insight Data FastAPI | — | 49 declarations | Insight Data |
 
 Waves: 1, the Settings credential save: Complete as part of the broker feature extraction.
@@ -884,7 +880,7 @@ radius first, the protected capture last, nothing that another agent holds that 
 | 4 | trades (`trades/api.py`) | the owner's positions, fills, P&L, strategies (monitor only, never decide) | routers + `fills_basis`, `strategies` | installed (T-4132; every `/api/trades` body hidden) | the route handlers' SQL moves into `trades.storage` |
 | 5 | broker (`broker/src/app_factory.py`) | Kite session, login and account reads; chart cache | already `controllers/`, `services/`, `dto/` | installed (T-4132; portfolio, account and Kite bodies hidden; body limit = its largest upload) | the controller SQL left in services moves to repositories |
 | 6 | ideas (`ideas/api.py`) | decisions, gates, alerts, the approval inbox | routers under `ideas/ideas/router`; T-4133 split the files over 1000 lines by role, the code moved as it was: the idea store into `store.py` (class + save path) with `store_schema` (DTO), `store_rows` (logic) and the repository parts `store_migrations`, `store_market`, `store_offers`, `store_links`, `store_reads`; `desk_row_kinds`, `desk_why_none`, `desk_view_words`, `research_drift`, `alert_review_tags`, `ops_board_history`, `monitor_settings`, `quote_rules` out of their parents. Still over 1000: the alerts service (its one-writer guard, T-911, names one file), `liquidity.py` (the quote fetches; backtest imports it) and `api.py` (one `create_app` closure: the router moves) | installed (T-4132, outside the service-token guard and the frame headers so a refused write also gets its ids and the Desk's frame headers are kept; the capital and risk reads are hidden) | one router at a time with its repository |
-| 7 | ai (`ai/src/aiad/api/app.py`) | local AI: models, news ingestion, RAG, AI APIs | its own folder rules (`ai/AGENTS.md`) | exception | chain through the shared package once ai's image carries it |
+| 7 | ai (`ai/src/aiad/api/app.py`) | news ingestion, news store, news APIs | its own folder rules (`ai/AGENTS.md`) | exception | chain through the shared package once ai's image carries it |
 | 8 | collector (`collector/service.py`) | the one Kite WebSocket, observe-only | engine + its HTTP face | exception | last, off-market only (`mm deploy collector`), never in the session hold |
 
 The web app (`core/web`) keeps section 12's page / feature-client / controller rules; its own chain is the Next.js

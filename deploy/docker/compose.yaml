@@ -590,8 +590,6 @@ services:
       ORCHESTRATOR_URL: http://ideas:8001
       ORCHESTRATOR_API_BASE_URL: http://ideas:8001
       SIGNAL_ENGINE_URL: http://collector:8005
-      AI_URL: http://ai:8766   # owner 7 Nov: the pullback read (trades/pullback_read.py)
-      AI_CLIENT_TOKEN_FILE: /run/ai/client-token
       INSIGHT_DATA_BASE_URL: http://market-data:8004   # T-2764: the GIFT NIFTY estimate read (expected value at the open)
       # T-3475: the host watchdog's state (read-only): the tick stream makes no request while the collector rests
       MARKETMIND_STATE_DIR: /var/lib/core/watchdog
@@ -600,13 +598,6 @@ services:
       - type: bind
         source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/watchdog
         target: /var/lib/core/watchdog
-        read_only: true
-        bind:
-          create_host_path: true
-      # owner 7 Nov: the ai client token (read-only), for the pullback read only
-      - type: bind
-        source: ${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/aiad-client
-        target: /run/ai
         read_only: true
         bind:
           create_host_path: true
@@ -772,12 +763,9 @@ services:
       # T-1470 / T-1454: alert_review and traded_contracts read the owner's trades from the Tracker's read API over the
       # backend network (without it the jobs fell back to 127.0.0.1:8002 inside their own container and read no trades)
       TRADE_TRACKER_URL: http://trades:8002
-      # T-1540: the batches import the ideas store, which hands idea events to ai validation. AI_CLIENT_TOKEN_FILE is
-      # not set here, so validation stays off in jobs; the address is still the real one, not 127.0.0.1:8766 in this container.
+      # market_events reads the news service's release times (market_events/releases.py) with the client token
       AI_URL: http://ai:8766
       AIAD_URL: http://ai:8766   # legacy client name during the platform transition
-      # T-1206: the loop's knowledge-intake request (jobs.ai_intake) alone reads the client token, by its own
-      # variable (so the validation above stays off)
       SCHEDULER_AI_TOKEN_FILE: /run/ai/client-token
       # T-1392 Test a day: the requests (ideas' volume, read-only here) and the run folders this service writes
       MM_TEST_DAY_REQUESTS_DIR: *test-day-requests
@@ -905,9 +893,9 @@ services:
       start_interval: 3s   # owner 12 Nov 2026 (release speed): probe every 3 s while starting, so a dependant starts as soon as this one is healthy (was the 15-30 s interval); the steady interval is unchanged
     logging: *bounded-logging
 
-  # T-795 (owner 15 Oct): ai, the local AI service, for the Desk assistant and decision explanations. Private: no
-  # published port; core reaches it as http://ai:8766 with a client token, and only its bearer-token service routes
-  # accept the Host name 'ai' (AI_SERVICE_HOST; browser routes stay loopback). The model runs in Ollama on the Windows host GPU.
+  # T-795 (owner 15 Oct): ai, the news service (the one news writer and store; no AI model). Private: no published port;
+  # core reaches it as http://ai:8766 with a client token; its routes accept the Host name 'ai' (AI_SERVICE_HOST).
+
   ai:
     container_name: ${MARKETMIND_NAME_PREFIX:-marketmind-prod}-ai   # T-972: says what it does
     # T-1172 (owner 21 Oct, tier 3: on demand): not started by a plain `up`; `scripts/mm.ps1 ai on|off|status`.
@@ -961,19 +949,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     restart: unless-stopped
-    # backend: core's private network; ollama-egress: only to reach Ollama on the host (host.docker.internal).
-    networks: [backend, ollama-egress]
-    extra_hosts:
-      - host.docker.internal:host-gateway
-    # ai only READS the GPU (nvidia-smi) to admit a model that fits fully in VRAM (owner: GPU only, no CPU/RAM
-    # offload); the model itself runs in Ollama on the host. Without it ai sees 0 GB VRAM and refuses every request.
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    # backend: core's private network. Internet egress for the news feeds is added by compose.ai-always.yaml.
+    networks: [backend]
     environment:
       HOME: /tmp
       PYTHONDONTWRITEBYTECODE: "1"
@@ -984,7 +961,6 @@ services:
       SQLITE_TMPDIR: /var/lib/ai
       AI_BIND_HOST: 0.0.0.0
       AI_SERVICE_HOST: ai
-      AI_CORE_URL: http://ideas:8001   # T-1881: without it the evidence intake asked 127.0.0.1 (the ai container itself)
       # T-3415: the central log store (ideas' events intake) and the telemetry token, which opens that intake only and
       # only for the AI service's own rows (ai holds no service token)
       MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
@@ -992,15 +968,6 @@ services:
       MM_LOG_FORMAT: text
       MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}   # the commit this container runs, like every other service
       AI_MARKET_DATA_URL: http://market-data:8004   # T-2775: the news tagger's stock names from the Kite instrument list
-      AI_OLLAMA_URL: http://host.docker.internal:11434
-      AI_OLLAMA_DOCKER_HOST: "1"
-      AI_OLLAMA_HOST: windows_host
-      AI_ANALYSIS_PROVIDERS: local
-      AI_MODEL_EVAL_DIR: /var/lib/ai-eval   # T-3650: the round results the AI page shows (read-only bind below)
-      AI_PREFERRED_LOCAL_MODEL: "off"   # owner 10 Dec 2026 ("excessive system utilisation but minimum help"): no big model; "qwen3:8b" turns it back on
-      AI_NEWS_EMBED_MODEL: ""   # owner 10 Dec 2026: AI off, no GPU use; news search is by keyword
-      AI_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
-      AI_CHANNEL_WATCH: "1"   # T-4238 (owner 19 Nov: "chrome extension can be built to read that specific channel"): the DOM-only extension posts only inside 09:20-15:25 with the app's own token; nothing arrives until the owner pairs it
       AI_NEWS_DRISHTI: "1"   # owner 21 Nov 2026: Drishti news credit plan approved (about 85 credits: 20-session history, a daily after-close run, results/calls of held and idea names); fails closed until the key file is mounted (AI_DRISHTI_ENV_FILE) and never spends past the 700 reserve
       AI_NEWS_DRISHTI_EVERY_DAYS: "1"   # one news run a day (3 credits for the 56 traded names)
     volumes:
@@ -1016,14 +983,6 @@ services:
         read_only: true
         bind:
           create_host_path: true
-      # T-3650: the host's fine-tune round results (local-data/models/eval, written by the training runs), read-only, for
-      # the AI page's training-round cards. Scores and settings only (no secret, no model weights; checked 15 Nov 2026).
-      - type: bind
-        source: ${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}
-        target: /var/lib/ai-eval
-        read_only: true
-        bind:
-          create_host_path: false
     healthcheck:
       test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8766), 3).close()"]
       interval: 30s
@@ -1034,7 +993,7 @@ services:
     # T-1417 (owner 22 Oct: limits on every container) ~2x the measured peak. Sources: local-data/docker/orchestrator-state/
     # orchestrator-observability.sqlite3 (operational_reports, 10 459 one-minute /api/runtime samples 14-22 Oct 2026: RSS
     # of the service process, CPU % of one core) and docker stats (40 samples, 22 Oct 20:40-20:50 IST, after the close).
-    # Peak RSS: no operational_reports sample; docker stats peak 143 MiB (the model runs in Ollama on Windows, not here) ->
+    # Peak RSS: no operational_reports sample; docker stats peak 143 MiB ->
     # 1g, the value T-1258 set in compose.ai-always.yaml (never below it; now here for both AI modes). Peak CPU 9% -> 1.
     mem_limit: 1g
     cpus: 1
@@ -1050,9 +1009,6 @@ networks:
   # T-1137: market-data only (no egress); the dev stack's mirror web joins production's copy of it
   market-mirror:
     internal: true
-  # T-795: egress for the ai service only, to reach Ollama on the Windows host.
-  ollama-egress:
-    driver: bridge
   host-ingress:
     driver: bridge
     driver_opts:

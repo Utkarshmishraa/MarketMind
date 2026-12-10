@@ -120,27 +120,6 @@ test('News: every symbol row shows its whole time, even with chips beside the mo
   }
 });
 
-// ── System: the AI GPU name and the KPI values at 851 px ──────────────────────────────────────────────────────────────
-test('System › AI: the GPU name is readable (vendor words dropped, wraps instead of being cut)', async ({page}) => {
-  const board = {...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString(), ai: {...BOARD_AI_ON.ai, runtime: {...(BOARD_AI_ON.ai as {runtime: object}).runtime,
-    gpus: [{name: 'NVIDIA GeForce RTX 2060 SUPER Laptop GPU', vram_total: 8 * 1024 ** 3, vram_free: 3.2 * 1024 ** 3, utilization_percent: 41}]}}};
-  await page.clock.setFixedTime(SHELL_NOW);
-  await mockShell(page);
-  await page.route('**/api/ideas/operations/board', r => r.fulfill(json(board)));
-  await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', models: [{name: 'qwen2.5:7b-instruct'}]})));
-  for (const w of [1366, 851]) {
-    await page.setViewportSize({width: w, height: 768});
-    await page.goto('/ai');
-    const card = page.locator('[data-card="model"]');
-    await expect(card).toBeVisible({timeout: 40_000});
-    expect(await card.locator('[data-glance]').count(), `GPU rows at ${w}`).toBeGreaterThan(0);   // T-2532: glance rows
-    // T-2581: one check per glance row (a locator matching several rows cannot be evaluated as one element)
-    const cut: string[] = [];
-    for (const row of await card.locator('[data-glance]').all()) cut.push(...await cutTexts(row));
-    expect(cut, `GPU rows at ${w}`).toEqual([]);
-  }
-});
-
 async function openSystem(page: Page, w: number) {
   await page.setViewportSize({width: w, height: 768});
   await page.clock.setFixedTime(SHELL_NOW);

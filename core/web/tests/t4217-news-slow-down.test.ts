@@ -3,8 +3,8 @@
 // configured news sources responded. Check the AI service logs"; an index with no story said "no usable answer").
 // Simulated answers in the broker's shape. Fails on the old code: the same fixed sentences for every cause.
 import {describe, expect, it} from 'vitest';
-import {newsState, storedReadWhy} from '../components/ai/news/intel';
-import {mapFeed} from '../components/ai/news/model';
+import {newsState, storedReadWhy} from '../components/news/intel';
+import {mapFeed} from '../components/news/model';
 
 const SLOW = 'the AI service asked us to slow down: showing stored headlines (read-only)';
 const stored = (reason: string) => ({status: 'STALE', source: 'server-store', reason, asOf: null});

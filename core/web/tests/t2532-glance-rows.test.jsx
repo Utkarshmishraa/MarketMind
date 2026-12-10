@@ -68,7 +68,7 @@ import {REGISTER} from './e2e/support/strategy-register-fixture';
 const fam = (status, pct, peak) => ({status, limit_per_second: 1, target_per_second: 0.8,
   last_minute: {requests: 20, per_second: pct / 100, percent_of_limit: pct, longest_wait_s: 0},
   busiest_minute_last_hour: {requests: 30, per_second: peak / 100, percent_of_limit: peak}});
-F.board = {...BOARD_LIVE, ai: BOARD_AI_ON.ai,
+F.board = {...BOARD_LIVE, 
   header: {...BOARD_LIVE.header, readiness: servedReadiness({
     kite: {level: 'act', words: 'Kite login needed: the token has expired', glance: 'Log in', state: 'expired'},
     cal: {words: 'Calendar verified: weekend · next session Mon 2 Nov', glance: 'Opens Mon 2 Nov'},

@@ -1,6 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {toCard,NewsReadError,NewsToolbar} from '../components/ai/news/NewsBoard';
+import {toCard,NewsReadError,NewsToolbar} from '../components/news/NewsBoard';
 const NOW=Date.parse('2026-10-31T12:00:00+05:30');
 describe('News failed reads',()=>{
   for(const id of ['none','mine','watch','yours','other','market'] as const)it(`renders a plain ${id} card failure and read-specific Retry`,()=>{

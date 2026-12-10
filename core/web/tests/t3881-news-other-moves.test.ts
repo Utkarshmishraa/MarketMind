@@ -4,9 +4,9 @@
 // Now the other stocks the card shows before "more" join the same one batched read, and a row shows its day change;
 // a move is missing only when the quote is, with the reason. SIMULATED stories and a fixed quote map; no clock.
 import {describe, expect, it} from 'vitest';
-import {groupBySymbol, moveFacts, OTHER_NOT_PRICED, OTHER_PRICED, symbolsNeedingPrice} from '../components/ai/news/priority';
-import {ROWS_IN_CARD} from '../components/ai/news/news-screens';
-import type {StoryView} from '../components/ai/news/model';
+import {groupBySymbol, moveFacts, OTHER_NOT_PRICED, OTHER_PRICED, symbolsNeedingPrice} from '../components/news/priority';
+import {ROWS_IN_CARD} from '../components/news/news-screens';
+import type {StoryView} from '../components/news/model';
 
 const story = (symbol: string, i: number) => ({key: `k-${symbol}`, id: `k-${symbol}`, title: `${symbol} in the news`, symbols: [symbol],
   publishedAt: `2026-11-17T05:${String(59 - i).padStart(2, '0')}:00+00:00`, india: false, outletCount: 1}) as unknown as StoryView;

@@ -108,9 +108,8 @@ def test_the_watchdog_warns_when_the_live_vm_is_not_the_configured_size():
     assert "size_warning" not in WD.vm_memory_state(8000.0, 1000.0, {})          # no budget set: nothing to say
 
 
-def test_the_ai_is_not_started_and_the_ideas_service_is_restarted_once_on_a_session_morning():
+def test_the_ideas_service_is_restarted_once_on_a_session_morning():
     from datetime import datetime, timezone
-    assert _conf("LOCAL_AI_START") == "0" and _conf("AI_ON_USE") == "0"
     now = datetime(2026, 12, 11, 2, 31, tzinfo=timezone.utc).timestamp()
     ideas = [{"Name": "/marketmind-prod-ideas", "Config": {"Labels": {"com.docker.compose.service": "ideas"}},
               "State": {"Status": "running", "StartedAt": "2026-12-10T14:00:00.1Z"}}]

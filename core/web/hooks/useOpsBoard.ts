@@ -19,7 +19,7 @@ export interface OpsFreshness {
   over_budget: boolean;
 }
 
-/** One system card (decisions, live-signals, market-data, server, trades, jobs, ai, web). */
+/** One system card (decisions, live-signals, market-data, server, trades, jobs, web). */
 export interface OpsSystemCard {
   id: string;
   label: string;
@@ -58,23 +58,6 @@ export interface OpsBoardHeader {
   incidents_today: {status: BoardHealth | null; count: number | null; needs_human: number | null; latest: Array<{title?: string; at?: string; needs_human?: boolean; file?: string}>};
 }
 
-export interface OpsBoardAi {
-  state: BoardHealth;
-  message?: string;
-  reason?: string;
-  fetched_at?: string;
-  runtime?: Record<string, unknown> | null;
-  queue?: Record<string, unknown> | null;
-  requests?: Record<string, unknown> | null;
-  latency?: Record<string, unknown> | null;
-  errors?: Record<string, unknown> | null;
-  usefulness?: Record<string, unknown> | null;
-  knowledge?: Record<string, unknown> | null;
-  retrieval?: Record<string, unknown> | null;   // T-2143: Idea answers that used the knowledge library (ai retrieval_view)
-  pullback?: Record<string, unknown> | null;   // T-3623: the pullback read's record against saying 'fails' every time
-  jobs?: unknown;
-}
-
 export interface OpsBoard {
   schema: 'mm.operations_board.v1';
   computed_at: string;
@@ -84,7 +67,6 @@ export interface OpsBoard {
   refreshing: boolean;
   header: OpsBoardHeader;
   cards: OpsSystemCard[];
-  ai: OpsBoardAi;
   thresholds: Record<string, number>;
   sources: Record<string, string>;
 }
@@ -111,7 +93,7 @@ export function opsBoardQuery<T = OpsBoard>(select?: (board: OpsBoard) => T) {
   };
 }
 
-/** Pass a stable `select` for a slice, e.g. `b => b.ai` for the AI section. */
+/** Pass a stable `select` for a slice, e.g. `b => b.header`. */
 export function useOpsBoard<T = OpsBoard>(select?: (board: OpsBoard) => T) {
   return useQuery(opsBoardQuery(select));
 }

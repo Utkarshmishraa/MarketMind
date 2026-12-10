@@ -4,10 +4,10 @@
 // @vitest-environment node
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
-import {Move} from '../components/ai/news/NewsBoard';
-import {groupBySymbol, moveWhyShort, MOVE_UNAVAILABLE, OTHER_NOT_PRICED} from '../components/ai/news/priority';
-import {mapStory} from '../components/ai/news/model';
-import {failedNamesLine} from '../components/ai/news/news-screens';
+import {Move} from '../components/news/NewsBoard';
+import {groupBySymbol, moveWhyShort, MOVE_UNAVAILABLE, OTHER_NOT_PRICED} from '../components/news/priority';
+import {mapStory} from '../components/news/model';
+import {failedNamesLine} from '../components/news/news-screens';
 import {enforcementChip} from '../components/settings/model';
 import {settingValue} from '../components/system/model';
 

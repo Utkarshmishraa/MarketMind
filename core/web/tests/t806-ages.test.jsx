@@ -8,7 +8,7 @@ import {kiteChip} from '../components/shell/market-panel';
 import {servedReadiness} from './support/served-readiness.js';
 import {dataFreshness} from '../lib/data-freshness';
 import {ageLabel, bannerItems} from '../components/alerts-global/model';
-import {formatPublishedAt} from '../components/ai/news/model';
+import {formatPublishedAt} from '../components/news/model';
 
 const NOW = Date.parse('2026-10-15T07:00:00Z'), FUTURE = '2026-10-15T07:00:06Z';
 const TITLE = 'source clock ahead of this PC by 6 s';

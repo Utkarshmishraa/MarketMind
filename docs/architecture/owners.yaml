@@ -45,10 +45,8 @@ services:   # role name (docs/ARCHITECTURE.md section 1) -> code paths, top-leve
     paths: [core/jobs/, core/backtest/, core/strategy_lab/, core/market_events/, core/data_quality/, core/fundamentals/]
     packages: [jobs, backtest, strategy_lab, market_events, data_quality, fundamentals]
     routes: []
-  # ai/ whole: its tests, docs and pinned requirements belong to the service they test and build (cleanup 17 Nov)
-  # T-4238 (lead-authorised exception, owner 19 Nov 2026): the channel watch's Chrome extension is a plain folder (no build step) read by
-  # the owner in chrome://extensions; it belongs to the domain that receives its posts (ai, aiad.channel_watch)
-  ai: {paths: [ai/, tools/channel-extension/], packages: [aiad], routes: [/v1/]}
+  # ai/ whole: the news service with its tests and pinned requirements
+  ai: {paths: [ai/], packages: [aiad], routes: [/v1/]}
   # ops also owns the repo-wide guards and release checks (tests/ops/, run by scripts/guards.sh and the gate), the
   # Docker stack and host scripts (deploy/), the docs (docs/: the generated tables, rules sources, reviews), the
   # evidence records (evidence/, core/evidence/) and the agent skills (.claude/skills/) (cleanup 17 Nov 2026)
@@ -61,7 +59,6 @@ shared:   # importable by every service; a shared module imports no service pack
   # shared telemetry transport, the only logging path (CLAUDE.md); session.py = the single reader of
   # config/session_schedule.yaml (T-360, D-003); data_dirs.py = where each service's data folder stays on disk
   - {path: core/shared/, package: shared, reason: "contracts, the one logging path, the one session schedule reader, the data folders (T-2508)"}
-  - {path: core/ai_state.py, package: ai_state, reason: "the one AI-off vs AI-failed rule and host AI mode for every ai caller (T-1195)"}
   - {path: core/kite_limiter.py, package: kite_limiter, reason: "one request budget per Kite endpoint family, shared by every process (T-374)"}
   - {path: core/market_rates.py, package: market_rates, reason: "the single reader of config/market_rates.yaml (T-377)"}
   - {path: core/option_charges.py, package: option_charges, reason: "the one option charges formula (T-955)"}
@@ -371,7 +368,6 @@ domains:
       - fact: scheduler
         allowed: [core/jobs/]
         exceptions:
-          - {path: ai/src/aiad/api/jobs.py, reason: *WAIT, ticket: T-1162}
           - {path: ai/src/aiad/cli/main.py, reason: "local server accept loop (serve)", ticket: T-1162}
           - {path: ai/src/aiad/news/job.py, reason: "ai news clock, the one news writer (moved from the server's market_feed clock; under Docker ai runs no batches.yaml loop: T-1178)", ticket: T-1159}
           - {path: core/market_data/chain.py, reason: *WAIT, ticket: T-1162}
@@ -411,26 +407,10 @@ domains:
     readers: "System"
     gap: "-"
 
-  # T-4238 (owner 19 Nov 2026: "i dont want any bot, chrome extension can be build to read that specific channel"): ONE read-only watcher of
-  # one studied Telegram option-alert channel. The owner's Chrome extension (tools/channel-extension) reads the channel's page and posts each
-  # new message to the app; ai parses it, checks the idea on our system (contract, takeable now, our families near it, the after-day check on
-  # our recorded bars) and shows the channel's MEASURED record beside ours (UNCALIBRATED, measured on N). No bot, no Telegram login or key, no
-  # order code; decision support only. ideas relays the owner-only reads and the extension's two token-checked calls (core/ideas/channel_router.py).
-  - id: channel_watch
-    domain: "Studied option-alert channel watch (read-only: posts from the owner's Chrome extension, parsed, checked on our system, measured; decision support only)"
-    owner: {service: ai, label: "ai (`aiad.channel_watch`), the one parser, evidence and store of the channel's posts", modules: [ai/src/aiad/channel_watch/]}
-    store: "`channel_watch.sqlite3` in the ai data folder (raw posts, one record per trade life, evidence, one report row a day; never committed, owner only at the front door); the channel's measured record `channel_base_rates.json` (aggregates of the R-117 audit store, no post text)"
-    db_files: [channel_watch.sqlite3]
-    writers: [ai/src/aiad/channel_watch/]
-    readers: "ideas (thin relay: GET /api/ideas/channel-ideas, /channel-report, the extension's GET /api/ideas/channel/window and POST /api/ideas/channel/ingest); web (owner-only Ideas card, Research day line)"
-    gap: "the extension's selectors for web.telegram.org were written without a live page: the first live day checks its self-test (badge FIX = selectors need updating)"
-    checks:
-      - {fact: sqlite_store}
-
   - id: news
     domain: "News ingestion, dedup and news store (T-1158/T-1159)"
     owner: {service: ai, label: "ai (`aiad.news`), the one writer (T-1257: no switch, no server collector)", modules: [ai/src/aiad/news/]}
-    store: "ai `news.sqlite3` (aiad.news.v1, one dedup key) + RAG"
+    store: "ai `news.sqlite3` (aiad.news.v1, one dedup key)"
     db_files: [news.sqlite3]
     writers: [ai/src/aiad/news/]
     readers: "server /news read adapter (`news_reader.py`); ai off = last stored server headlines (news.db, `market_feed.py` read-only), labelled STALE; the local copy runs no writer and says so"
@@ -438,20 +418,20 @@ domains:
     checks:
       - {fact: sqlite_store}
 
-  - id: ai_analysis
-    domain: "AI analysis"
-    owner: {service: ai, label: "ai, optional", modules: [ai/src/aiad/]}
-    store: "ai stores"
-    db_files: [aiad.sqlite3, knowledge.sqlite3, eval.sqlite3, repository-index.sqlite3, drishti.sqlite3]   # T-4117: the Drishti credit ledger, reservations and answer cache (aiad.providers.drishti)
+  - id: news_service
+    domain: "News service data: clients, Drishti credit ledger and answer cache"
+    owner: {service: ai, label: "ai (the news service)", modules: [ai/src/aiad/]}
+    store: "`aiad.sqlite3`, `drishti.sqlite3` in the ai data folder"
+    db_files: [aiad.sqlite3, drishti.sqlite3]
     writers: [ai/src/]
-    readers: "server and ideas adapters (degrade when off)"
-    gap: "AI-off wording: T-1195"
+    readers: "broker and ideas adapters (say so when it is off)"
+    gap: "-"
     checks:
       - {fact: sqlite_store}
 
   - id: ui
     domain: "Screens (every page a person opens; owner 22 Oct: one role per component, no page in two places)"
-    owner: {service: web, label: "web (core/web) only; ai is backend only (models, news ingestion, knowledge/RAG, AI APIs)", modules: [core/web/]}
+    owner: {service: web, label: "web (core/web) only; ai is backend only (the news service)", modules: [core/web/]}
     store: "-"
     readers: "the owner (browser, phone over Tailscale)"
     gap: "-"   # T-1645: Ideas is the React Ideas page in core/web; the old framed Desk page served by ideas is deleted

@@ -21,8 +21,6 @@ SCOPE = ("core", "ai/src")
 
 # (repo path, full-string pattern) -> why the value stays
 ALLOWED = {
-    ("ai/src/aiad/knowledge/intake.py", r"Orchestrator HTTP evidence"):
-        "the stored knowledge-source provenance label; changing it would split existing source records",
     ("core/backtest/tools/promote.py", r"MIA"):
         "the stored `system` value of a labelled scoreboard trade (MIA vs REFERENCE); old reports and promotions read it",
     ("core/backtest/tools/scoreboard.py", r"MIA"):
@@ -31,13 +29,6 @@ ALLOWED = {
         "the AI service's data folder name on disk (LOCALAPPDATA/AIAD); renaming it would orphan the stored data",
     ("ai/src/aiad/news/store.py", r"(?s)\s*CREATE TABLE IF NOT EXISTS news_items.*"):
         "the news store's SQL schema (a SQL comment inside it); it is stored in sqlite_master, never shown",
-    ("ai/src/aiad/intelligence/safety.py",
-     r"MIA's signal was BUY\.|MIA does not tell you to buy or sell\.|MIA opened a SELL idea at 10:20\.|"
-     r"MIA would only buy in LIVE mode; it is in SHADOW\.|Users ask whether to buy; MIA does not answer that\.|"
-     r"MIA's buy idea at 24500 hit target 1\.|The user wanted to buy; MIA blocked the idea\.|"
-     r"MIA raised a buy signal at 9:30\."):
-        "the advice filter's reviewed exception sentences (8 Oct review, rows in ai/tests/data/advice_corpus.json); "
-        "matched exactly, never shown",
 }
 
 

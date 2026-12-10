@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCANNED = ("core", "ai", "scripts", "deploy")
-SKIP_DIRS = {"node_modules", ".next", "__pycache__", ".venv", ".pytest_cache", "test-results", "playwright-report"}
+SKIP_DIRS = {"node_modules", ".next", "__pycache__", ".venv", ".pytest_cache", "test-results", "playwright-report", ".docker-context"}
 SUFFIXES = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".json", ".sh", ".ps1", ".yaml", ".yml", ".sql"}
 RETIRED = re.compile(r"holdings/manual|zerodha/holdings/import|manual_holdings_store|manual_holdings_controller"
                      r"|importHoldingsManual|getManualHoldings|replaceManualHoldings")

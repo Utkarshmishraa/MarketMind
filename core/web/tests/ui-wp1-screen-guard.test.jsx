@@ -32,10 +32,10 @@ const withQuery = el => renderToStaticMarkup(<QueryClientProvider client={new Qu
 const withTitles = html => `${html} ${[...html.matchAll(/ title="([^"]*)"/g)].map(m => m[1]).join(' ')}`;
 import {FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import * as MI from './market-insight-fixtures.js';
-import {mapStory} from '../components/ai/news/model';
-import {groupBySymbol} from '../components/ai/news/priority';
-import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';
-import {toCard} from '../components/ai/news/NewsBoard';
+import {mapStory} from '../components/news/model';
+import {groupBySymbol} from '../components/news/priority';
+import {newsCardPlan, worldCardPlan} from '../components/news/news-screens';
+import {toCard} from '../components/news/NewsBoard';
 import {watchlistCards} from '../components/dashboard/pickCards';
 import {eventsView} from '../components/dashboard/model';
 import {EventsBody} from '../components/dashboard/parts.jsx';
@@ -117,8 +117,8 @@ const PAGES = [
   }],
   // owner 19 Nov 2026: News > Drishti (key figures, the record of each label, the fit, companies, stories; SIMULATED fixture)
   ['News › Drishti (key figures, record of each label, companies, stories)', async () => {
-    const {drishtiCards} = await import('../components/ai/news/DrishtiView.tsx');
-    const {kpiList} = await import('../components/ai/news/drishti-view.ts');
+    const {drishtiCards} = await import('../components/news/DrishtiView.tsx');
+    const {kpiList} = await import('../components/news/drishti-view.ts');
     const {BODY} = await import('./fixtures/drishti-body.ts');
     return renderWithQuery(<>{kpiList(BODY).map(k => <i key={k.id}>{k.label} {k.value ?? ''} {k.change ?? ''} {k.help ?? ''}</i>)}
       {drishtiCards(BODY).map(c => <article key={c.id}><h2>{c.title}</h2>{c.chip}{c.body}{c.footer}</article>)}</>);

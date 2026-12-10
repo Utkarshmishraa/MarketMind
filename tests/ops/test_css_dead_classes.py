@@ -24,8 +24,6 @@ RETIRED = {
         "root", "screen", "sessionDots", "sr", "strip", "tableFold", "two", "up", "view", "whyBtn", "win", "wrap",
         "wrapCell", "wrapHead",
     ),
-    "ai/AiBoard.module.css": ("page", "stats", "chips", "headerTile", "headerLabel", "headerNote", "reasons", "spark",
-                              "filters", "storyHeading", "more", "newsPage", "newsScroll"),
     # T-2507: the Dashboard's option-chain, market-news and to-approve cards and the (i) notes left; the plan card is 3 lines
     # T-2507 H: the square heatmap's map box is .heat with .heatMap inside; the old fixed-height box and skeleton left
     # T-2515: the index tiles, the old desk panel, strip, glossary card and board grid of the pre-template Dashboard

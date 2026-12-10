@@ -33,7 +33,7 @@ CODE_GLOBS = ["deploy/docker/*.ps1", "deploy/docker/*.sh", "deploy/docker/*.py",
 # and docs/MIGRATION_CHECKLIST.md, which this list checks instead.
 LIVE_DOCS = ["README.md", "AGENTS.md", "owner.md", "docs/COMMANDS.md", "docs/ARCHITECTURE.md",
              "docs/OPERATIONS.md", "docs/MIGRATION_CHECKLIST.md", "docs/DECISIONS.md",
-             "docs/AI_MIGRATION_PLAN.md", "core/AGENTS.md",
+             "core/AGENTS.md",
              "core/CLAUDE.md", "ai/AGENTS.md", "docs/CURRENT_STATE.md", "docs/PROCESS.md",
              "docs/architecture/routes-and-environments.md",
              ".claude/skills/mm-live-check/SKILL.md"]

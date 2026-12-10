@@ -11,7 +11,6 @@ from __future__ import annotations
 import email.message
 import gzip
 import io
-import os
 import urllib.error
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -457,7 +456,7 @@ def api_client(tmp_path, run_env):
     conn = store.connect()
     key = conn.execute("SELECT dedup_key FROM news_items").fetchone()[0]
     conn.close()
-    return (TestClient(create_app("ui-session-token", db_path=db), base_url="http://127.0.0.1:8766"),
+    return (TestClient(create_app(db_path=db), base_url="http://127.0.0.1:8766"),
             {"Authorization": f"Bearer {token}"}, key)
 
 
@@ -493,23 +492,15 @@ def test_the_name_rule_gives_the_same_answer_when_it_searches_only_the_names_the
 
 # ---- what the rest of the app never gets from BSE ----
 
-def test_the_shared_rag_store_and_the_company_research_intake_never_get_a_bse_only_story(run_env):
+def test_the_company_research_intake_never_gets_a_bse_only_story(run_env):
     from aiad.news import extract
     run, _ = run_env
     atul = ("Atul Limited", "https://nsearchives.nseindia.com/c/a.pdf", "Order for export", "Bagging/Receiving of orders/contracts",
             "19-Nov-2026 15:00:00")
     result = run(**{"nse-announcements": _nse(atul), "bse-announcements": _bse(BOARD)})
-    assert result["stored"] == 2 and result["indexed"] == 2   # both handled ...
-    import sqlite3
-    kconn = sqlite3.connect(os.environ["AI_KNOWLEDGE_DB"])
-    try:
-        rag = [r[0] for r in kconn.execute("SELECT title FROM rag_documents WHERE source_type = 'news'")]
-    finally:
-        kconn.close()
-    assert rag == ["Atul Limited: Bagging/Receiving of orders/contracts"]   # ... and only the NSE story is in the shared RAG store
+    assert result["stored"] == 2
     conn = store.connect()
     try:
-        assert conn.execute("SELECT COUNT(1) FROM news_items WHERE rag_indexed = 0").fetchone()[0] == 0   # and not retried
         assert [i["source_id"] for i in extract.filings_for(conn, "ATUL", now=T0)["items"]] == ["nse-announcements"]
         assert extract.filings_for(conn, "QUESS", now=T0)["items"] == []   # the intake would fetch BSE's PDF from it
     finally:

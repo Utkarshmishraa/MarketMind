@@ -1,6 +1,6 @@
 """The Drishti database (T-4117): the append-only credit ledger, the atomic credit reservations and the answer cache.
 
-One file, drishti.sqlite3 (settings.db_path), opened only through aiad.knowledge.store.connect_db (WAL + busy_timeout),
+One file, drishti.sqlite3 (settings.db_path), opened only through aiad.storage.db.connect_db (WAL + busy_timeout),
 so every thread and process shares one write lock. The ledger has one row per request sent and one per answer served
 from the cache (`from_cache`, 0 credits), plus reconcile rows that record what Drishti's own ledger says a request or a
 run really cost. Ledger rows are never updated or deleted (triggers); a later fact is a new row with the same request
@@ -13,7 +13,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
-from aiad.knowledge.store import connect_db
+from aiad.storage.db import connect_db
 from aiad.providers.drishti import settings
 
 IST = timezone(timedelta(hours=5, minutes=30), "IST")   # the ledger's second stamp, for a person reading it

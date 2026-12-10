@@ -65,7 +65,7 @@ const EVENT_WORDS = {
   WATCH_LOST: 'Positions not watched', MONITORING_FAILED: 'Trades not watched', APPROACHING: 'Near its level', NEW_IDEA: 'New idea',
   ENTRY_REACHED: 'Entry reached', READY_VERIFIED: 'New idea ready', ENTRY_AGAINST_EVIDENCE: 'Bought against the evidence',
   SERVICE_DOWN: 'Service down', CAPTURE_LOSS: 'Live data gap', BACKUP_DRIVE_MISSING: 'Backup drive missing',
-  KITE_LOGIN: 'Kite login needed', HARD_TO_EXIT: 'Hard to exit', STOP_PRICE_DOUBT: 'Stop price in doubt', PULLBACK_READ: 'Pullback read',
+  KITE_LOGIN: 'Kite login needed', HARD_TO_EXIT: 'Hard to exit', STOP_PRICE_DOUBT: 'Stop price in doubt',
 };
 /** The event in two to four words. Pure. */
 export function eventWords(e) {

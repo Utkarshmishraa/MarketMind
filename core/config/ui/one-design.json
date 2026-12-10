@@ -27,7 +27,7 @@
   "components/RouteBoundaryState.tsx": {
    "inlineStyle": 4
   },
-  "components/ai/news/News.module.css": {
+  "components/news/News.module.css": {
    "spacePx": 19
   },
   "components/alerts-global/AlertBox.module.css": {

@@ -16,7 +16,7 @@ async function strips() {
   const {holdingsKpis} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis} = await import('../components/market-insight/options-model.js');
   const {chartKpis} = await import('../components/chart/chart-kpis.js');
-  const {newsKpis} = await import('../components/ai/news/news-screens.ts');
+  const {newsKpis} = await import('../components/news/news-screens.ts');
   const day = {day_net: {value: -1200, legs: 2, gross: -900, charges: 300, source: 'config/costs.yaml charges on Kite fills', as_of: '2026-11-05T09:04:00+05:30'},
     kept_today: {state: 'OK', best: 2000, given_back: 800, kept_pct: 60, trades_since: 1, best_at: '2026-11-05T09:01:00+05:30'}};
   const kite = {valued: [{}], allocation: [{}], total: 100000, pnl: -500, pnlPct: -0.5, dayPct: 0.4, dayRs: 400, excluded: 0};

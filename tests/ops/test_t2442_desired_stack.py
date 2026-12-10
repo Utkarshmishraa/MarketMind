@@ -288,11 +288,8 @@ def test_the_watchdog_feeds_the_lock_to_the_start_and_both_rests():
     assert 'REST.deploy_lock_state(data_root.parent / "deploy-smoke",' in text
     assert 'deploying = lock["holder"] if lock["held"] and not lock["stale"] else ""' in text
     assert "deploying=deploying" in text.split("REST.start_step(", 1)[1].split("actions +=", 1)[0]   # T-3484 added crashed_feed after it
-    rest = text.split("rest_note = REST.rest_step(", 1)[1].split("REST.ai_demand_step(", 1)[0]
+    rest = text.split("rest_note = REST.rest_step(", 1)[1].split("rest_incidents = ", 1)[0]
     assert rest.count("maintenance=bool(paused or deploying)") == 2   # the night rest and the collector rest
-    # T-3495: the ai on-demand step that follows starts and stops ai too, so it reads the same lock
-    ai_demand = text.split("REST.ai_demand_step(", 1)[1].split("rest_incidents = ", 1)[0]
-    assert ai_demand.count("maintenance=bool(paused or deploying)") == 1
 
 
 def test_only_mm_writes_the_record_and_every_deploy_path_takes_the_lock():

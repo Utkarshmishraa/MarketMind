@@ -29,7 +29,6 @@ def setup(monkeypatch, runs, *, held=False, restart_ok=True):
     monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
     monkeypatch.setattr(wd, "read_ready", lambda name: {"ready": True, "degraded": []})
     monkeypatch.setattr(wd, "storage_budget", lambda samples, free: {"state": "ok", "samples": 0})
-    monkeypatch.setattr(wd, "warm_step", lambda *a, **k: {"action": "none", "reason": "not under test"})
     monkeypatch.setattr(wd, "freeze_now", lambda *a, **k: {"held": held, "start": "08:15" if held else "",
                                                           "end": "15:45" if held else ""})
     calls = []

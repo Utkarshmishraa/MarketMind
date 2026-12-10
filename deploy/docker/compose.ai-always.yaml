@@ -4,15 +4,14 @@
 # such a host also passes `--profile ai`, so the ai service starts, is recreated and stops with the stack.
 #
 # Why: ai is the one news writer (T-1159), so on this host ai must run all the time and reach the publishers' feeds.
-# The model itself runs in Ollama on Windows with T-1169's bounded keep-alive, so the container holds no model: its
-# limits are small. `scripts/mm.ps1 ai on|off` here only warms or unloads the model; the container keeps running.
+# `scripts/mm.ps1 ai on|off` starts or stops the container when the stack rests.
 #
 # Egress: plain Docker networks cannot filter by domain (no per-host allow-list without a proxy), so `ai-egress` is
 # full outbound internet for the ai container only. Inbound stays closed (no published port); core still reaches it only
-# on the internal backend network with its client token, and ollama-egress stays for Ollama on the Windows host.
+# on the internal backend network with its client token, 
 services:
   ai:
-    networks: [backend, ollama-egress, ai-egress]   # compose.yaml's two, plus internet egress for the news feeds
+    networks: [backend, ai-egress]   # compose.yaml's one, plus internet egress for the news feeds
     # T-1417: its memory / CPU limit (1g, 1) is in compose.yaml, the same for both AI modes
 
 networks:

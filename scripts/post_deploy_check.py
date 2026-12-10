@@ -9,7 +9,7 @@ For every service the deploy covers:
      nothing written): 200 within the wait, retried while the service warms up. Web's build stamp
      (/api/shell/machine `build`) must be the deployed commit unless the web container was not part of the deploy
      (--stamp none); the stream state read must not be 'unreadable'.
-  3. T-3533: for ai, from inside its container: the Windows host's web port refused, Ollama's 11434 open.
+  3. T-3533: for ai, from inside its container: the Windows host's web port refused.
 Evidence (T-1459, one folder per attempt): local-data/deploy-smoke/<UTC stamp>-<sha8>/attempt.txt + result.json,
 latest.txt names it. A passed check of the live stack puts the commit at the top of good-history.txt (the one writer;
 newest first, no duplicate, 20 kept): the rollback targets.
@@ -88,10 +88,8 @@ def read_problem(path: str, status, body, stamp: str) -> str | None:
     return None
 
 
-# T-3533 (owner 15 Nov 2026): the ai container may reach the Windows host only on Ollama's port
-# (deploy/docker/AiHostFirewall.ps1). Checked from inside ai: the web port must be refused, Ollama's must answer (when
-# Ollama answers on the host itself; Ollama stopped is no fault of the deploy).
-OLLAMA_PORT = 11434
+# T-3533 (owner 15 Nov 2026): the news container may not reach the Windows host (deploy/docker/AiHostFirewall.ps1).
+# Checked from inside ai: the web port must be refused.
 _REACH = ("import socket, sys\n"
           "for port in sys.argv[1:]:\n"
           "    try:\n"
@@ -101,29 +99,18 @@ _REACH = ("import socket, sys\n"
           "        print(port, 'closed')\n")
 
 
-def port_open(host: str, port: int, timeout: float = 2) -> bool:
-    import socket
+def ai_host_reach(container: str, web_port: int, *, run=subprocess.run) -> str | None:
+    """Why the ai container's host reach is wrong (None = right): host:web_port must be refused."""
     try:
-        socket.create_connection((host, port), timeout).close()
-        return True
-    except OSError:
-        return False
-
-
-def ai_host_reach(container: str, web_port: int, *, run=subprocess.run, host_open=port_open) -> str | None:
-    """Why the ai container's host reach is wrong (None = right): host:web_port refused, host:11434 open."""
-    try:
-        out = run(["docker", "exec", container, "python", "-c", _REACH, str(web_port), str(OLLAMA_PORT)],
+        out = run(["docker", "exec", container, "python", "-c", _REACH, str(web_port)],
                   capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return "the ai host-reach probe could not run"
     seen = dict(line.split(None, 1) for line in (out.stdout or "").splitlines() if len(line.split()) == 2)
-    if out.returncode != 0 or set(seen) != {str(web_port), str(OLLAMA_PORT)}:
+    if out.returncode != 0 or set(seen) != {str(web_port)}:
         return "the ai host-reach probe gave no answer"
     if seen[str(web_port)] != "closed":
         return f"ai reaches the Windows host's port {web_port} (the AI host firewall is missing)"
-    if seen[str(OLLAMA_PORT)] != "open" and host_open("127.0.0.1", OLLAMA_PORT):
-        return f"ai cannot reach Ollama on the host's port {OLLAMA_PORT} (the AI host firewall is too strict)"
     return None
 
 

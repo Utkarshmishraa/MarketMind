@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlparse
 
-from aiad.knowledge import sanitize as clean
+from aiad.news import sanitize as clean
 from aiad.news import sources as cfg
 from aiad.news.contracts import dedup_key
 

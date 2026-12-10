@@ -89,13 +89,13 @@ describe('domain hooks (React Query)', () => {
     expect(opsBoardQuery().retry).toBe(false);
   });
 
-  it('ops board: one key, typed AI section slice, Orchestrator URL', async () => {
-    const ai = watch(opsBoardQuery((b) => b.ai));
+  it('ops board: one key, typed header slice, Orchestrator URL', async () => {
+    const head = watch(opsBoardQuery((b) => b.header));
     watch(opsBoardQuery());
     await vi.advanceTimersByTimeAsync(10);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/api\/ideas\/operations\/board$/);
-    expect(ai.observer.getCurrentResult().data).toMatchObject({state: 'UNAVAILABLE', message: 'AI off'});
+    expect(head.observer.getCurrentResult().data).toMatchObject({overall: expect.any(String)});
   });
 
   it('news: the same parameters share one key; other parameters get their own', async () => {

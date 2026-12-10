@@ -42,7 +42,7 @@ describe('T-2445 health summary', () => {
     expect(all.jobs).toMatchObject({state: 'Fine', text: 'Nightly jobs fine', figure: {value: '12 of 12', change: 'Fri 30 Oct'}});
     expect(all.backups.text).toBe('All 4 kinds of backup are current.');
     expect(all.incidents.text).toBe('None today.');
-    expect(all.ai).toBeUndefined();   // T-3409: the AI's readiness is the AI page's (components/ai/ai-readiness.js)
+    expect(all.ai).toBeUndefined();
   });
 
   it('ranks act now first, then watch, then info, and every item that is not fine says what to do', () => {

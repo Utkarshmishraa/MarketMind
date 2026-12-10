@@ -8,10 +8,10 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {mapStory} from '../components/ai/news/model';
-import {groupBySymbol} from '../components/ai/news/priority';
-import {marketCards, newsCardPlan, newsKpis, worldCardPlan, worldKpis} from '../components/ai/news/news-screens';
-import {NewsToolbar, NoNewsLine, StoryFull, StoryRows, symbolChips, toCard} from '../components/ai/news/NewsBoard';
+import {mapStory} from '../components/news/model';
+import {groupBySymbol} from '../components/news/priority';
+import {marketCards, newsCardPlan, newsKpis, worldCardPlan, worldKpis} from '../components/news/news-screens';
+import {NewsToolbar, NoNewsLine, StoryFull, StoryRows, symbolChips, toCard} from '../components/news/NewsBoard';
 
 const NOW = Date.parse('2026-11-16T06:00:00Z');
 const story = (id: string, title: string, extra: Record<string, unknown> = {}) =>

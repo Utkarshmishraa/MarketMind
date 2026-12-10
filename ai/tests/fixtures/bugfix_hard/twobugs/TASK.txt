@@ -1,1 +1,0 @@
-business_days(date(2024, 1, 1), date(2024, 1, 5)) returns 4 instead of 5, and business_days(date(2024, 1, 6), date(2024, 1, 7)) returns 1 instead of 0. Fix business_days.

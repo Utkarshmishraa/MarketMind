@@ -15,7 +15,7 @@ HOMES = {
     # the read-first docs and agent instructions
     "README.md", "owner.md", "AGENTS.md", "core/AGENTS.md", "core/CLAUDE.md", "ai/AGENTS.md", "ai/CLAUDE.md",
     "docs/ARCHITECTURE.md", "docs/COMMANDS.md", "docs/OPERATIONS.md", "docs/DECISIONS.md", "docs/PROCESS.md",
-    "docs/CURRENT_STATE.md", "docs/MIGRATION_CHECKLIST.md", "docs/AI_MIGRATION_PLAN.md",
+    "docs/CURRENT_STATE.md", "docs/MIGRATION_CHECKLIST.md",
     "docs/designs/T-2507-one-job-per-page.md",           # the current UI design (read by web tests)
     "docs/architecture/routes-and-environments.md",       # read by tests/ops/test_t1575_routes_and_environments.py
     "docs/architecture/target-2026-10/README.md",         # the owner's target diagram index (core/web t1168 test)
@@ -25,7 +25,6 @@ HOMES = {
 GENERATED = {
     "docs/BOARD.md",                  # scripts/tasks.py export (scripts/regen.py)
     "docs/BATCHES_AND_CALENDAR.md",   # scripts/batches_table.py (scripts/regen.py)
-    "ai/docs/guides/doctor.md",       # written by the ai-019 trial (ai/src/aiad/cli/main.py)
 }
 READ_BY_CODE = {
     "docs/board-archive/2026-10.md",               # scripts/tasks.py next_id counts its ids

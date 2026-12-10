@@ -86,12 +86,9 @@
                               -Debug (T-2440): broker, ideas, trades and market-data start under debugpy
                               (compose.dev-debug.yaml), debug ports 127.0.0.1:5678-5681 for VS Code's "Attach to ..."
                               entries; never production. Without -Debug the dev up is unchanged.
-    ai on|off|status          the AI service (T-1172, T-1258). ai-mode on-demand: start/stop only the ai container
-                              (its screens are the web app's AI tab, T-1225), from the image the last full deploy built.
-                              ai-mode always (this PC): the container stays up (it writes the news); on/off only load or
-                              unload the model in Ollama; status shows the container and whether a model is loaded (Run-Docker -Action ai-on|ai-off); off is a normal state. Any time.
-                              off also stops the watchdog's market-hours reload for the rest of today (T-1271).
-    start (or morning)        T-2063: THE morning command. Starts the local AI (Ollama) and the production stack from the
+    ai on|off|status          the news service (compose service ai). ai-mode always (this PC): it stays up with the
+                              stack; on/off start or stop it only on an on-demand machine or while the stack rests
+    start (or morning)        T-2063: THE morning command. Starts the production stack from the
                               last good release (no build), waits until every service is healthy, runs the readiness
                               checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in
                               to Kite) and waits for that login; then the instrument list / warm-up, the go/no-go again
@@ -481,21 +478,6 @@ function AiHostMode {
     try { return Resolve-AiHostMode -DataRoot (AiDataRoot) } catch { Say "$_"; return $null }
 }
 function AiDataRoot { if ($env:MM_AI_DATA_ROOT) { $env:MM_AI_DATA_ROOT } else { Join-Path $repo 'local-data\docker' } }   # tests point it elsewhere
-function ModelStatus {
-    # T-1258: is a model loaded in Ollama on this PC (read-only GET /api/ps)? Unloaded is normal outside AI use (T-1169).
-    try {
-        $ps = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5
-        $names = @($ps.models | ForEach-Object { $_.name })
-        if ($names) { Say "  model loaded: $($names -join ', ')" } else { Say '  model unloaded (normal outside AI use; mm ai on loads it)' }
-        # T-2668 (owner 6 Nov: Ollama only on GPU): size_vram of size per model, the same words as aiad gpu_placement
-        foreach ($m in @($ps.models)) {
-            if (-not $m.size -or $m.size -le 0 -or $null -eq $m.size_vram) { continue }
-            $pct = [math]::Floor([double]$m.size_vram * 100 / [double]$m.size)
-            if ($m.size_vram -ge $m.size) { Say "  $($m.name): 100% GPU" }
-            else { Say "  WARNING $($m.name): Local AI partly on main memory ($pct% GPU): answers are slower and it uses host RAM" }
-        }
-    } catch { Say '  model: Ollama not answering on 127.0.0.1:11434' }
-}
 function AiStatus {
     # T-1172: AI off is a normal state (exit 0); AI present but neither healthy nor starting is exit 1
     # T-1258: on an ai-mode always host the container is required (it writes the news): missing or unhealthy = exit 1
@@ -509,10 +491,9 @@ function AiStatus {
     $rows = @($rows | Where-Object { $_ })
     if (-not $rows) {
         if ($aiHost.Mode -eq 'always') { Say 'the ai container is MISSING but required here (it writes the news): run a deploy'; return 1 }
-        Say 'AI is off (on demand; trading never waits on it). Start it with: mm ai on'; return 0
+        Say 'the news service is off (on demand; trading never waits on it). Start it with: mm ai on'; return 0
     }
     $rows | ForEach-Object { Say "  $_" }
-    if ($aiHost.Mode -eq 'always') { ModelStatus }
     if (@($rows | Where-Object { $_ -notmatch '\(healthy\)' -and $_ -notmatch 'health: starting' }).Count) { Say 'AI is NOT healthy (see above)'; return 1 }
     Say 'AI is on'; return 0
 }
@@ -1024,15 +1005,9 @@ switch ($Command) {
         # the commit last deployed and smoke-passed, so Run-Docker reuses its build context (ai-on never builds)
         if (Test-Path -LiteralPath $lastGood) { $a += @('-Ref', (Get-Content -LiteralPath $lastGood -TotalCount 1).Trim()) }
         Say "ai $act"
-        # T-1271: off is recorded BEFORE the unload (so the watchdog's 08:55-15:45 warm cannot reload in between) and
-        # holds for the rest of today's AI window; on clears it. A failed off removes the marker again.
-        . (Join-Path $repo 'deploy\docker\AiMode.ps1')
-        if ($act -eq 'off') { Set-AiManualOff -DataRoot (AiDataRoot); Say 'manual off recorded: the watchdog will not reload the model today (mm ai on or Start AI undoes it)' }
-        else { Clear-AiManualOff -DataRoot (AiDataRoot) }
         & powershell.exe @a 2>&1 | Where-Object { "$_" -match 'Started|Healthy|Stopped|Removed|Error|error:|refus|Could not|FAIL|missing|AI is' } | ForEach-Object { Write-Host "  $_" }
         $code = $LASTEXITCODE
         if ($code -ne 0) {
-            if ($act -eq 'off') { Clear-AiManualOff -DataRoot (AiDataRoot) }
             Say "ai $act FAILED (exit $code)"; exit 1
         }
         exit (AiStatus)

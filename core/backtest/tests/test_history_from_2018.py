@@ -63,19 +63,6 @@ def test_setup_search_years_start_at_history_from():
     assert all(min(train) == 2018 for train, _ in ss.SPLITS)
 
 
-def test_the_pullback_bench_tests_no_row_before_history_from():
-    import numpy as np
-    from backtest.tools import pullback_model_bench as b
-    assert b.TEST_YEARS[0] == 2020 and b.FIRST_YEAR == 2017   # 2017 is read as warm-up only
-    days = [date(2017, 6, 15), date(2018, 6, 15), date(2019, 6, 15), date(2020, 6, 15)]
-    meta = np.zeros((len(days), len(b.META)), dtype=np.int32)
-    meta[:, b.M["ord"]] = [d.toordinal() for d in days]
-    meta[:, b.M["year"]] = [d.year for d in days]
-    fit, cal, test = b.fold_masks(meta, 2020, np.ones(len(days), dtype=bool))
-    assert fit.tolist() == [False, True, False, False] and cal.tolist() == [False, False, True, False]
-    assert test.tolist() == [False, False, False, True]
-
-
 def test_history_from_is_in_the_backtest_version(tmp_path):
     from backtest.core import gate_store
     config = tmp_path / "config"

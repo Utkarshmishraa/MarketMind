@@ -14,7 +14,7 @@ import {readinessWords} from '../lib/readiness';
 import {marketPanelView, statusSummary} from '../components/shell/market-panel.js';
 import {chromeSign} from '../components/shell/StatusChips.jsx';
 import {healthKpis, healthSummary, servicesFigure, servicesSentence} from '../components/system/health-summary';
-import {BOARD_AI_OFF, BOARD_AI_ON} from './e2e/support/ops-board-fixture';
+import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/home', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
 vi.mock('next/link', () => ({default: ({href, prefetch: _prefetch, children, ...rest}) => <a href={href} {...rest}>{children}</a>}));

@@ -141,7 +141,6 @@ def test_a_release_sighting_keeps_its_first_sight(conn):
 def test_the_job_records_release_sightings(conn, monkeypatch):
     monkeypatch.setattr(sources, "build_sources", lambda: [])
     monkeypatch.setattr(job.universe, "refresh", lambda now: {})
-    monkeypatch.setattr(job, "_index_into_knowledge", lambda c: (0, None))
     monkeypatch.setattr(official, "enabled", lambda: [FED])
     result = job.run_once(fetch=lambda s, t: _rss(FOMC), now=T0, holder="test")
     assert result["history"]["releases"] == 1

@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urljoin
 
-from aiad.knowledge import sanitize as clean
+from aiad.news import sanitize as clean
 from aiad.news import releases, taxonomy
 from aiad.news.contracts import dedup_key
 from aiad.news.source_list import OFFICIAL_SOURCES

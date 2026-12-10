@@ -3,7 +3,7 @@
 // they arrive: the operations board (GET /api/ideas/operations/board: header + one card per service). The jobs' KPIs and rows
 // are components/system/jobs-model.js; Kite API use is System › Kite and accounts; incidents are Health's. Formatting and
 // colour rules only: every state comes from the server.
-import {mapSystemCard} from '@/components/ai/model';
+import {mapSystemCard} from '@/components/system/board-model';
 import {plainText} from '@/lib/plain-words';
 import {isoDaysInWords} from '@/lib/ist-format';
 
@@ -28,7 +28,7 @@ export const healthWord = health => HEALTH_WORDS[String(health || '').toUpperCas
 /**
  * the parts the Overall tile names. The slowing cards
  * (header.degrading, as card labels) first; when the board is not OK but no card is slowing, the cards whose health is
- * not OK (the AI is its own page, /ai). The drawer lists them all.
+ * not OK. The drawer lists them all.
  */
 export function overallParts(board) {
   const cards = list(board?.cards);
@@ -38,7 +38,7 @@ export function overallParts(board) {
   // (system-status sources and faulting cards); a slowing card never explains a FAULT.
   if (String(rec(board?.header).overall || '').toUpperCase() === 'FAULT') {
     const causes = list(rec(board?.header).causes).filter(c => String(c?.status || '').toUpperCase() === 'FAULT');
-    const faulting = cards.filter(c => c?.id !== 'ai' && String(c?.health || '').toUpperCase() === 'FAULT').map(c => c.label || c.id);
+    const faulting = cards.filter(c => String(c?.health || '').toUpperCase() === 'FAULT').map(c => c.label || c.id);
     const names = [...new Set([...causes.map(c => c.label || c.id), ...faulting])];
     if (names.length) return {names, word: 'fault', heading: 'Fault', reasons: causes.filter(c => c.reason).map(c => `${c.label || c.id}: ${c.reason}`), none: 'no part named'};
   }
@@ -49,7 +49,7 @@ export function overallParts(board) {
   const slowIds = new Set(list(rec(board?.header).degrading).map(String));
   const slowReasons = cards.filter(c => slowIds.has(String(c?.id))).flatMap(c => list(c?.degrading_reasons).map(r => `${c.label || c.id}: ${said(r)}`));
   if (slow.length) return {names: slow, word: 'slow', heading: 'Slow', reasons: slowReasons, none};
-  const failing = cards.filter(c => c?.id !== 'ai' && ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
+  const failing = cards.filter(c => ['WARN', 'FAULT'].includes(String(c?.health || '').toUpperCase()));
   if (failing.length) return {names: failing.map(c => c.label || c.id), word: 'to check', heading: 'To check', reasons: [], none};
   // a board that is not OK while every card
   // is OK names the server's own causes (header.causes: server errors, slow pages and APIs) with their reasons
@@ -87,7 +87,7 @@ export function overallKpi({board, failed = false}) {
     asOf: board.computed_at || null, staleAfterS: SYSTEM_STALE_AFTER_S, help, source};
 }
 
-/** One card per platform service (the AI is its own page, /ai): the answer first (Running / Check), then how slow its
+/** One card per platform service: the answer first (Running / Check), then how slow its
  *  replies are and the data age. */
 /** T-4304 (live review 20 Nov 2026: Ideas 15, Market data 17, Broker 16 restarts in 24 h, every state 'OK'): a service that
  *  restarts more than this many times in 24 h, on its own or with the whole app, is not simply OK. A reading threshold
@@ -101,7 +101,7 @@ export const restartsOften = svc => svc.health !== 'RESTING'
 export const serviceFine = svc => (svc.health === 'OK' || svc.health === 'RESTING') && !svc.degrading && !restartsOften(svc);
 
 export function serviceCards(board) {
-  return list(board?.cards).filter(c => c?.id !== 'ai').map(c => {
+  return list(board?.cards).map(c => {
     const v = mapSystemCard(c, board?.computed_at || null);
     const word = v.health === 'OK' ? 'Running' : v.health === 'WARN' ? 'Check' : v.health === 'FAULT' ? 'Fault' : 'Unavailable';
     const p95 = v.stats.find(s => s.key === 'p95')?.value;

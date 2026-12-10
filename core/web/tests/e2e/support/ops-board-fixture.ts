@@ -1,7 +1,6 @@
-// SIMULATED fixture of GET /api/ideas/operations/board (schema mm.operations_board.v1, core/orchestrator/ops_board.py), shared
-// by the vitest (tests/t1217-ai-board-model.test.ts) and the Playwright specs (t1217-ai-board, t1223-news-under-ai).
-// Every number is made up. The market-data card is DEGRADING (the server's verdict, with its reason); the AI section
-// comes in two forms: AI on (ai answered) and AI off (the T-1172 on-demand profile, UNAVAILABLE).
+// SIMULATED fixture of GET /api/ideas/operations/board (schema mm.operations_board.v1, core/ideas/ops_board.py), shared
+// by the vitest (tests/t1217-board-model.test.ts) and the Playwright specs. Every number is made up. The market-data card
+// is DEGRADING (the server's verdict, with its reason).
 export const BOARD_AT = '2026-10-22T05:30:00Z';   // 11:00 IST, Thursday 22 Oct 2026
 
 const hourly = (base: number) => Array.from({length: 24}, (_, h) => (h < 3 ? null : base + ((h * 7) % 11)));
@@ -14,13 +13,7 @@ const card = (id: string, label: string, service: string, over: Record<string, u
   baseline: {days: 7, sample_size: 900, p95_ms: 170, rate_5xx: 0}, baseline_comparable: true, window: 'last hour', ...over,
 });
 
-const AI_CARD_ON = {id: 'ai', label: 'AI', service: 'AI service', health: 'OK', degrading: false, degrading_reasons: [],
-  baseline_comparable: false, p50_ms: 2100, p95_ms: 6400, error_rate: 0.02, requests_24h: 96, throughput_per_min: 0.067,
-  sparkline: [], window: 'last 24 hours'};
-const AI_CARD_OFF = {id: 'ai', label: 'AI', service: 'AI service', health: 'UNAVAILABLE', degrading: false, degrading_reasons: [],
-  message: 'AI is off (on demand; trading never waits on it)', sparkline: []};
-
-const cards = (aiCard: Record<string, unknown>) => [
+const cards = [
   card('ideas', 'Ideas', 'ORCHESTRATOR', {freshness: {age_seconds: 40, budget_seconds: 300, market_trading: true, over_budget: false}, restarts_24h: 1}),
   // T-1473: as live 24 Oct, the capture worker has no request latency, so its card line falls back to the service
   card('collector', 'Collector', 'SIGNAL_ENGINE', {p50_ms: null, p95_ms: null, cpu_percent: null, rss_bytes: null, restarts_24h: null}),
@@ -30,7 +23,6 @@ const cards = (aiCard: Record<string, unknown>) => [
   card('broker', 'Broker', 'SERVER', {p95_ms: 1500, rss_bytes: 1.4 * 1024 ** 3}),
   card('trades', 'Trades', 'TRACKER'),
   card('jobs', 'Jobs', 'BATCH_SCHEDULER', {batch_failures_24h: 2, health: 'WARN', p50_ms: null, p95_ms: null}),
-  aiCard,
   card('web', 'Web', 'CLIENT', {health: 'FAULT', throughput_per_min: 0, sparkline: Array(24).fill(null), baseline_comparable: false}),
 ];
 
@@ -52,39 +44,11 @@ const header = {
   data: {prices_age_seconds: 90, budget_seconds: 60, capture: 'GAP', capture_reason: 'newest tick 90 s old (limit 60 s)', as_of: '2026-10-22T05:29:50Z', market_open: true},
 };
 
-const AI_ON = {
-  state: 'OK', fetched_at: '2026-10-22T05:29:50Z',
-  runtime: {state: 'READY', loaded: ['qwen2.5:7b-instruct'], installed: ['qwen2.5:7b-instruct', 'qwen2.5:14b'],
-    gpus: [{name: 'RTX 5070', vram_total: 12 * 1024 ** 3, vram_free: 4.5 * 1024 ** 3, utilization_percent: 37}],
-    admission: {'market/explain': {action: 'run_local', model_id: 'qwen2.5:7b-instruct'}}},
-  queue: {queued: 1, running: 1, by_status: {queued: 1, running: 1, expired: 0}, window_seconds: 3600},
-  requests: {window_days: 7, total: 512, by_day: [], by_client: [],
-    by_task: [{task: 'market/answer_question', count: 41, by_status: {ok: 39, error: 2}}, {task: 'knowledge/intake', count: 12, by_status: {ok: 12}}]},
-  latency: {window_hours: 24, sample_size: 80, p50_seconds: 2.1, p95_seconds: 6.4},
-  errors: {window_hours: 24, requests: 96, errors: 2, error_rate: 0.0208, timeouts_expired_jobs: 0},
-  usefulness: {ratings: {state: 'NOT_RECORDED', count: 0, note: 'No usefulness rating is collected yet; the validator pass rate is shown instead.'},
-    validation: {window_days: 7, judged: 50, passed: 44, pass_rate: 0.88,
-      by_task: [{task: 'market_explain', runs: 50, validated_pass: 44, validated_fail: 6, pass_rate: 0.88}]}},
-  knowledge: {state: 'OK', documents: 1840, chunks: 9120, indexed_today: 64, last_ingest_at: '2026-10-22T05:28:00Z',
-    last_ingest_age_seconds: 120, source_types: ['news', 'market_event', 'orchestrator_evidence'],
-    index: {engine: 'FTS5 BM25 + hashed token vectors (CPU; no learned embedding model)', device: 'cpu', fts_enabled: true,
-      newest_document_at: '2026-10-22T05:20:00Z', last_refresh_at: '2026-10-21T11:05:00Z', last_refresh_status: 'OK', last_refresh_seconds: 1.4, last_refresh_fixed: 0}},
-  retrieval: {window_days: 7, answers: 12, with_sources: 5, latest: [{at: '2026-10-22T05:10:00Z',
-    sources: [{title: 'SIMULATED Ltd wins order', published_at: '2026-10-21T09:00:00Z', source_type: 'news'}]}]},
-  jobs: [{id: 'aiad-knowledge-intake', name: 'Decision evidence intake', status: 'OK', last_run_at: '2026-10-22T05:28:00Z', interval_seconds: 120}],
-};
-
-const AI_OFF = {state: 'UNAVAILABLE', message: 'AI is off (on demand; trading never waits on it)',
-  reason: 'AI service unreachable: ConnectError'};
-
-const board = (ai: Record<string, unknown>, aiCard: Record<string, unknown>) => ({
+export const BOARD_AI_ON = {
   schema: 'mm.operations_board.v1', computed_at: BOARD_AT, read_only: true, cache_ttl_seconds: 10, cache_age_seconds: 2, refreshing: false,
-  header, cards: cards(aiCard), ai,
+  header, cards,
   thresholds: {degrading_ratio: 1.5, baseline_days: 7, min_samples: 30}, sources: {},
-});
-
-export const BOARD_AI_ON = board(AI_ON, AI_CARD_ON);
-export const BOARD_AI_OFF = board(AI_OFF, AI_CARD_OFF);
+};
 
 /** Two SIMULATED stories (one with India context) for the News page. */
 export const NEWS_BODY = {

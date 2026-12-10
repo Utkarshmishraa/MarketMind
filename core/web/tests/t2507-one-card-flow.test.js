@@ -132,7 +132,7 @@ describe('no page renders two stacked card grids', () => {
 
   it('finds the grids (the check reads the pages it guards)', () => {
     for (const f of ['components/market-insight/InsightScreen.jsx', 'components/market-insight/ResearchPage.jsx', 'components/dashboard/Dashboard.jsx',
-      'components/ai/news/NewsBoard.tsx', 'components/trades/TradesPage.jsx', 'components/system/HealthView.jsx']) expect(gridFiles.has(f), f).toBe(true);
+      'components/news/NewsBoard.tsx', 'components/trades/TradesPage.jsx', 'components/system/HealthView.jsx']) expect(gridFiles.has(f), f).toBe(true);
   });
 
   it('a file renders a second card grid only in another branch, never under the first', () => {

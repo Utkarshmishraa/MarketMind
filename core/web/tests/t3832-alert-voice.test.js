@@ -47,7 +47,7 @@ describe('the spoken line: what and which, as a trader says it', () => {
     const kinds = ['STOP_HIT', 'STOP_APPROACHING', 'EARLY_EXIT_WARNING', 'TARGET_HIT', 'TARGET_APPROACHING', 'TRAIL_PROFIT', 'QUOTE_STALE',
       'PLAN_EXIT_REACHED', 'PLAN_EXIT_NEAR', 'PLAN_EXIT_OVERDUE', 'TIME_EXIT', 'EXPIRY_EXIT', 'WATCH_LOST', 'MONITORING_FAILED', 'APPROACHING',
       'NEW_IDEA', 'ENTRY_REACHED', 'READY_VERIFIED', 'ENTRY_AGAINST_EVIDENCE', 'SERVICE_DOWN', 'CAPTURE_LOSS', 'BACKUP_DRIVE_MISSING',
-      'KITE_LOGIN', 'HARD_TO_EXIT', 'STOP_PRICE_DOUBT', 'PULLBACK_READ', 'SOMETHING_NEW'];
+      'KITE_LOGIN', 'HARD_TO_EXIT', 'STOP_PRICE_DOUBT', 'SOMETHING_NEW'];
     for (const event of kinds) {
       for (const e of [{event}, {event, tradingsymbol: 'MIDCPNIFTY26NOV14375CE', symbol: undefined, level: null},
         {event, tradingsymbol: '', symbol: null, service: {}}, {event, text: 'NIFTY: stop 184.00 · LTP 182.40', symbol: 'Stop at 184.50'}]) {

@@ -94,28 +94,13 @@ The trader learning track (what the figures mean) is education only and never pe
   `core/config/batches.yaml` succeeded (insight_archive, kite_archive, backtest_fetch, backtest_run; T-2098), it runs
   `scripts\mm.ps1 rest <session>` once; otherwise it writes one `rest_held` reason to the rest log and the stack stays up.
   The rest: the production stack stops
-  (`Run-Docker.ps1 -Action down`: containers only, volumes and images stay) and the local AI (Ollama) stops. Never
+  (`Run-Docker.ps1 -Action down`: containers only, volumes and images stay). Never
   inside the change freeze, never during a deploy, never for a session you started the machine for with `mm start` (a
   morning catch-up). While it rests the watchdog shows one "resting" row (no incident, no healing, no perf probe). The
   04:30 nightly snapshot still runs (it needs the Docker engine only). Off: `CHAIN_REST_ENABLED=0` in `deploy/ops.conf`.
-- **Weekend and holiday nights keep the AI up for news (T-3220, owner 7 Nov 2026).** When the rested session's next
-  session is not the next calendar day (a Friday, the day before a holiday, a special-session gap; read from
-  `core/shared/session.py`) and the machine's ai-mode is `always`, the rest stops every app service except `ai`
-  (`Run-Docker.ps1 -Action down -Service <all but ai>`: the collector's project first as always, then
-  `compose rm --stop`) and keeps Ollama running, so news keeps collecting, cleaning and embedding. The resting marker
-  lists `kept: ["ai"]`: the watchdog shows "kept running for news: ai" on its resting row, reports and heals nothing,
-  and an ai container that restarts in the night does not end the rest. The trading morning's start brings the other
-  services up (a running ai is left as it is). Before a trading next day the rest is full, as before. The rest-log row
-  says which (`keep_ai`). Off: `REST_KEEP_AI_OFF_DAYS=0` in `deploy/ops.conf` (default 1).
+- **News on weekend and holiday nights (T-3220).** `REST_KEEP_AI_OFF_DAYS` in `deploy/ops.conf` (now 0: every rest is
+  full). 1 = before a day without a session the rest keeps the news service (compose service `ai`) running.
   Log: `local-data\docker\watchdog\rest-log.jsonl`. Code: `deploy/docker/rest_cycle.py`.
-- **AI only when used (T-3495, owner 13 Nov 2026: "ai should go down with stack; only up when required or used").**
-  `REST_KEEP_AI_OFF_DAYS=0`: every rest stops ai and Ollama. The watchdog (`rest_cycle.ai_demand_step`) starts them
-  again (`rest_cycle.py ai-up`: Ollama, then `Run-Docker.ps1 -Action ai-on`, ai added to the resting marker's `kept`)
-  when the ideas service asked the AI for something while they were off (`core/ideas/ai_demand.py` writes
-  `local-data\docker\restart-requests\ai-demand.json`) and, while the stack rests, for one news run every
-  `AI_NEWS_EVERY_MINUTES` (180); ai it started stops again (`ai-down`; Ollama too while resting) after
-  `AI_IDLE_STOP_MINUTES` (20) without a use, never inside the freeze. With the stack up an always machine's ai stays
-  with the stack. Rest-log rows `ai_start` / `ai_up` / `ai_stop` / `ai_down`. Off: `AI_ON_USE=0`. The collector is never touched.
 - **The rest waits for a running backtest rebuild (T-3085).** Before it stops the stack the watchdog reads the rebuild's own
   state over HTTP (`GET /api/ideas/batch-health` on the web front door, `backtest_version.rebuild`: the rebuild's progress
   file; one that wrote no progress for 45 min counts as killed, not running). While it runs, or the state cannot be read,
@@ -447,49 +432,15 @@ backups, stops the stack in the freeze or flips a trading switch; record what ha
 | After-close batches (T-024) | `docker exec marketmind-prod-jobs sh -c "cd /opt/core && python -m jobs.cli status"`; `docker logs --tail 50 marketmind-prod-jobs` | It retries missed days on the next run; exit 75 (busy) is normal |
 | Historical backtest (T-190) | Approval cards show a Backtest row (REAL_OPTION or MODELLED); `docs/ARCHITECTURE.md` section 11 | "UNAVAILABLE" until the nightly fetch/run has data for that symbol; fetches never run 08:45-15:45 IST |
 | Manual trade journal (T-166) | core Session control → Manual trades; records are evidence only | Never changes core's risk or notifications |
-| ai model admission (T-117) | ai → Overview → Model admission: why a model is allowed or refused (VRAM/RAM after reserves) | A refusal means the model is not loaded at all — see the reason shown |
 
-## 8a. News meaning search and story briefing (T-3109, T-2453)
-
-A News story's drawer holds its briefing (`GET /api/broker/news/{id}/briefing`): what is known (local model, every sentence
-checked by code against the reports it cites), earlier related stories (30 days), the price since the first report (recorded
-bars, `GET /api/market/recorded`, no Kite call) and what it touches. Code: `ai/src/aiad/news/vectors.py`, `briefing.py`,
-`core/broker/src/services/news_briefing.py`, `core/web/components/ai/news/StoryBriefing.tsx`. A machine needs
-`ollama pull nomic-embed-text` once; without it meaning search answers "unavailable", keyword search and everything else stay.
+## 8a. News collection (compose service `ai`)
 
 T-3220 (owner 7 Nov 2026): the news clock (`ai/src/aiad/news/job.py`) runs whenever the ai container runs, at one cadence
 at every hour (AI_NEWS_INTERVAL_SECONDS, default 900, never under 300), weekends and holidays included; it reads no
-session rule and calls no broker (public RSS only). Only the night rest pauses it (the whole stack stops); T-3495: while
-the stack rests the watchdog starts ai for one news run every `AI_NEWS_EVERY_MINUTES` (above). Every item goes
-through the one sanitiser, `ai/src/aiad/knowledge/sanitize.py` (markup and scripts, unicode, tracking links, instructions
-to an AI, e-mail and phone numbers, length), in the collector and in `knowledge.store.ingest_document`; a run's
+session rule and calls no broker. Only the night rest pauses it (the whole stack stops). Every item goes
+through the one sanitiser, `ai/src/aiad/news/sanitize.py` (markup and scripts, unicode, tracking links, instructions
+to an AI, e-mail and phone numbers, length), in the collector; a run's
 `dropped` counts what it refused. The news store finds a story by its link or its content hash (`news_fingerprints`).
-
-Measured on this PC, 6 Nov 2026 off-market, 3,600 real stories, RTX 5070 Ti laptop 12 GB:
-
-| What | Result |
-|---|---|
-| Speed | 120-127 stories a second (162 requests, one request p50 0.17 s); a day's 900 reports in 8 s, 30 days in under 4 minutes |
-| A request's limit | the model's context is 2048 tokens; a request above it answers HTTP 400, so a request carries at most 4,000 characters |
-| GPU memory beside Qwen | 7,355 -> 7,866 MiB (+510 MiB), both 100% GPU, when two models are allowed |
-| This PC's Ollama today | `OLLAMA_MAX_LOADED_MODELS=1`: one embedding request **evicts Qwen** (GPU 7,388 -> 2,414 MiB). The next Ask's first word went from 0.03 s to 3.6-4.2 s; with both running, 6.9 s, and embedding fell to 2.9 stories a second |
-| With two models allowed (a scratch server, the real one untouched) | no eviction; an Ask 1.34 s -> 2.19 s only while a request runs, the same 1.4 s after; embedding 71 stories a second meanwhile |
-| Search quality, 24 real queries on the 3,600 stories, judged by a title rule per query | precision at 5: learned 0.592, learned cut to 256 dimensions 0.525, BM25 0.417, hashed 0.058. MRR: 0.844 / 0.825 / 0.795 / 0.164. Found in the top 5: 0.958 / 0.917 / 0.875 / 0.208 |
-| The library's held-out set (24 documents, 36 questions, a draft, small) | recall at 1: BM25 0.786, hashed 0.25, today's hybrid 0.821, learned 0.821, BM25 + learned 0.964. Recall at 3: 0.964 / 0.393 / 0.929 / 0.964 / 1.0 |
-| A plain scan at 27,000 vectors (768 dimensions, one core, Python 3.11) | 0.47 s, 107 MiB in the file; sqlite-vec 0.026 s, the same file |
-
-So the rule is: **embedding never pushes Qwen out while it is in use.** `vectors.embed_pending` asks `/api/ps` before every
-request and waits while another model is resident, except off-session when that model has been idle for 10 minutes or more
-(its 30-minute keep-alive has under 20 left), and in the after-close chain's pass. In a session on this setting, new stories
-are found by keyword (labelled) on one model. Owner 6 Nov chose two, GPU only (T-3122): `OLLAMA_MAX_LOADED_MODELS=2` on the host
-and `AI_NEWS_EMBED_BESIDE_MODEL=1` on `ai` removes the wait: an owner decision (a machine setting). `AI_NEWS_EMBED_MODEL=`
-(empty) switches meaning search off.
-
-Store: a blob column in `news.sqlite3` (`news_vectors`, through `store.connect`), a plain scan. Chosen over sqlite-vec because
-the scan runs once per story and is then remembered, so 0.47 s against 0.026 s buys little, while sqlite-vec adds a native
-wheel to the hash-locked requirements and `enable_load_extension` on the connect path. Vectors are kept 30 days of publication
-and go with their story when the store prunes it. The ask-question side of the library (T-2453) would embed a question just
-before Qwen answers, so it waits for the same setting.
 
 ## 9. Why one machine works and another does not (same code)
 
@@ -878,24 +829,11 @@ Design and score rationale: `543472879:docs/designs/T-324-picks.md`.
   through `/api/service-write/...`, which adds the header server-side. No token file = every write is refused (fail
   closed) and the service logs `service_token_unconfigured` once. To rotate: delete the file, run the deploy again
   (it writes a new one), and restart all seven services together. Never print or paste the token.
-- **The AI container's internet access is NOT limited to the news sites (T-1457, 23 Oct 2026).** Plain Docker networks
-  filter by network, not by domain: there is no per-site allow-list without an extra egress proxy, and none is
-  installed. What the setup in `deploy/docker/compose.yaml` and `compose.ai-always.yaml` enforces, and what it does not:
-  - *Measured 24 Oct (T-1500, throwaway networks only):* `internal: true` also blocks Ollama on host.docker.internal:11434 and port 4000 (local models break); a normal bridge and a bridge without masquerade both leave everything open, because Docker Desktop proxies outbound traffic itself (docs.docker.com network create / port publishing, retrieved 24 Oct 2026). The only setup that keeps local models working is an internal network plus a single-target relay to host.docker.internal:11434; on this PC ai has full internet on purpose for the news feeds (T-1258).
-  - *Enforced:* no published port, so nothing outside Docker can open a connection to ai; core reaches it only on the
-    `backend` network (`internal: true`, no internet) with its client token, and only its bearer-token service routes
-    accept the Host name `ai`. The container runs as user 10001 with a read-only root file system, `cap_drop: ALL`,
-    `no-new-privileges` and a `noexec` `/tmp`. It gets no core service token (T-1190), so every core write route refuses
-    it, and it mounts no Kite file or other secret. `AI_ANALYSIS_PROVIDERS=local`: only local Qwen, no cloud model.
-  - *Not enforced:* which hosts it may reach. On this PC (ai-mode `always`, T-1258) `ai-egress` is full outbound
-    internet, to any domain, IP or port. `ollama-egress` is also a normal bridge network (not `internal`), so even on
-    an on-demand host the container has outbound internet, not only Ollama. Through `host.docker.internal` it can
-    reach any port the Windows host exposes to Docker, not only Ollama's 11434. On `backend` it can still READ the
-    other services' GET routes (broker, ideas, trades, market-data, collector), as core itself does.
-  - *What would close the gap (not done; an owner decision, analyse cost and overlap first):* an allow-list egress
-    proxy as ai's only route out with `ai-egress` / `ollama-egress` made `internal`, or Windows firewall rules for the
-    Docker subnet. Until then the protection is what the container holds (no secrets, no write token, no broker
-    access) rather than where it can connect. Turning ai on or off: `docs/COMMANDS.md` (`mm ai`).
+- **The news service's internet access is NOT limited to the news sites (T-1457).** Docker networks filter by network,
+  not by domain. Enforced: no published port; core reaches it only on `backend` (`internal: true`) with its client
+  token; user 10001, read-only root file system, `cap_drop: ALL`, `no-new-privileges`, `noexec` `/tmp`; no core service
+  token (T-1190), no Kite file or other secret. Not enforced: which hosts it may reach through `ai-egress`
+  (`compose.ai-always.yaml`). Closing that needs an egress proxy or Windows firewall rules (an owner decision).
 
 ## T-323 risk budget (display only)
 
@@ -909,26 +847,12 @@ MFE in R, direction-aware (CE long, PE short); final rows never change. T-2989 (
 copy (`collector.outcomes`, table `signal_outcomes`, after-close job `signal_outcomes`), which nothing read; an old
 `engine.sqlite3` keeps its table untouched.
 
-## Disk space and ai restarts (T-285, T-291)
+## Disk space (T-285, T-291)
 
 - Free disk space is the "Disk space" line of the morning go/no-go (`scripts/go_no_go.py`: WARN under `DISK_WARN_GB`
   (60), NO-GO under `DISK_FAIL_GB` (10), both in `deploy/ops.conf`) and a check of the Docker watchdog
   (`deploy/docker/watchdog.py`). The WSL-era `scripts/disk_guard.py` was imported by nothing and is deleted (T-1526).
-- ai stays ADVISORY: the go/no-go "Local AI model (advisory)" line reports it without failing; in Docker it is on
-  demand (`scripts/mm.ps1 ai on|off|status`) and trading never waits on it.
-- Local model in market hours (T-1221, T-1271, T-2206). The Docker watchdog loads the model ONCE per trading day at
-  the warm window start (08:55 IST; the market calendar, `core/shared/session.py`), so the first answer at the open
-  is fast; a failed load is retried every 10 minutes until one succeeds. After that the model stays loaded until
-  the session end the watchdog told ai (`--until`; 15:45 on a regular day), every request and the Start AI card keeping
-  it for the time left (owner decision 30 Oct 2026, T-2459, replacing the 30-minute idle unload of T-2206); with no
-  told end, or off-market, it is kept only for the idle keep-alive (`AI_KEEP_ALIVE`, 30 minutes). The watchdog loads
-  it once per day; the next question or the Start AI card loads it again if it was unloaded by hand. Turned
-  off by hand with `scripts\mm.ps1 ai off`, it stays off for the rest of that day's window (marker
-  `local-data\docker\aiad-state\ai-manual-off`, holds the IST day only); `mm ai on` or the Start AI card on `/ai`
-  loads it again and removes the marker. State: `GET /ai/model` on the server (:8000; `loaded`, `idle`, `loading`,
-  `unavailable`, with the time of the check). Start: `POST /ai/model/warm` (needs the service token; the web app adds
-  it): one load at a time, at most one start a minute (429 otherwise). The server tells ai whether today is a
-  session, so a Start AI on an NSE holiday is never bounded by a session end (idle 30 minutes either way).
+- The news service (compose service `ai`) is advisory: trading never waits on it (`scripts/mm.ps1 ai on|off|status`).
 
 ## Dev memory guard (T-1665, development tooling)
 

@@ -4,7 +4,7 @@ and off based on system but on this system let them have internet access as well
 One per-host setting (local-data ai-mode, deploy/docker/AiMode.ps1) read by Run-Docker.ps1, scripts/mm.ps1, the
 watchdog and the morning check:
 * always: ai starts with the stack (compose.ai-always.yaml: internet egress, small limits) and is required; `mm ai
-  on|off` only warms / unloads the model, never stops the container (it writes the news).
+  on|off` does nothing while the stack is up: the container is never stopped (it writes the news).
 * on-demand (default when unset): the T-1172 profile; news is written while AI runs.
 T-1257: the AI app is the one news writer; the news-writer setting is deleted (a leftover file is ignored)."""
 from __future__ import annotations
@@ -65,14 +65,14 @@ def test_watchdog_requires_ai_only_on_an_always_host(tmp_path):
 def test_always_overlay_gives_ai_internet_egress_and_small_limits():
     overlay = yaml.safe_load((DOCKER / "compose.ai-always.yaml").read_text(encoding="utf-8"))
     ai = overlay["services"]["ai"]
-    assert set(ai["networks"]) == {"backend", "ollama-egress", "ai-egress"}
+    assert set(ai["networks"]) == {"backend", "ai-egress"}
     assert overlay["networks"]["ai-egress"].get("internal") is not True     # outbound internet for the news feeds
     assert "mem_limit" not in ai and "cpus" not in ai   # T-1417: the one limit is in compose.yaml, for both AI modes
     text = (DOCKER / "compose.ai-always.yaml").read_text(encoding="utf-8")
     assert "cannot filter by domain" in text
     base = yaml.safe_load((DOCKER / "compose.yaml").read_text(encoding="utf-8"))["services"]
     assert base["ai"]["profiles"] == ["ai"] and "ai-egress" not in base["ai"]["networks"]   # on-demand stays as T-1172
-    assert base["ai"]["mem_limit"] and float(base["ai"]["cpus"]) <= 1.0   # small: the model runs in Ollama on Windows
+    assert base["ai"]["mem_limit"] and float(base["ai"]["cpus"]) <= 1.0   # small: it only collects news
     for svc in ("broker", "ai"):   # T-1257: no writer switch in either service's environment
         assert "MARKETMIND_NEWS_WRITER" not in base[svc]["environment"], svc
 
@@ -82,16 +82,15 @@ def test_run_docker_reads_the_setting_adds_the_overlay_and_never_stops_ai_on_an_
     assert ". (Join-Path $PSScriptRoot 'AiMode.ps1')" in ps1 and "Resolve-AiHostMode -DataRoot $dataRoot" in ps1
     assert "if ($aiAlways) { $dockerArgs += @('--file', 'compose.ai-always.yaml') }" in ps1
     assert "if ($aiAlways) { $aiRunning = $true }" in ps1
-    # T-3495 (owner 13 Nov 2026): with the stack up an always host still only loads / unloads the model; the container
-    # is started or stopped only while it rests with the stack (AiMode.ps1 Get-MmAiSwitch, Test-AiSwitch.ps1)
-    block = ps1.split("        if ($aiSwitch -eq 'model') {\n            # T-1258", 1)[1].split("            return\n", 1)[0]
-    assert "ai-router @warmArgs" in block and "rm --stop" not in block and " up " not in block
+    # T-3495 (owner 13 Nov 2026): with the stack up an always host switches nothing; the container is started or
+    # stopped only while it rests with the stack (AiMode.ps1 Get-MmAiSwitch, Test-AiSwitch.ps1)
+    block = ps1.split("        if ($aiSwitch -eq 'none') {\n", 1)[1].split("            return\n", 1)[0]
+    assert "rm --stop" not in block and " up " not in block
     rule = (DOCKER / "AiMode.ps1").read_text(encoding="utf-8")
     assert "news-writer" not in rule.split("function Resolve-AiHostMode", 1)[1].split("\n}", 1)[0]
 
 
-def test_mm_ai_status_reports_container_and_model_on_an_always_host():
+def test_mm_ai_status_reports_the_container_on_an_always_host():
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
     status = mm.split("function AiStatus {", 1)[1].split("\n}\n", 1)[0]
-    assert "AiHostMode" in status and "ModelStatus" in status and "MISSING but required" in status
-    assert "/api/ps" in mm.split("function ModelStatus {", 1)[1].split("\n}\n", 1)[0]
+    assert "AiHostMode" in status and "MISSING but required" in status

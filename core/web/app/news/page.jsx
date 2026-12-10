@@ -1,8 +1,8 @@
 import {redirect} from 'next/navigation';
-import NewsBoard from '@/components/ai/news/NewsBoard';
+import NewsBoard from '@/components/news/NewsBoard';
 import {routeMetadata} from '@/components/shell/nav';
 import InsightsView from '@/components/mood/InsightsView';
-import DrishtiView from '@/components/ai/news/DrishtiView';
+import DrishtiView from '@/components/news/DrishtiView';
 
 export async function generateMetadata({searchParams}) {
   return routeMetadata('/news', new URLSearchParams((await searchParams) || {}).toString());

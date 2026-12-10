@@ -17,7 +17,7 @@ import {useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
 import EmptyState from '@/components/ui/EmptyState';
-import {InstrumentNews} from '@/components/ai/news/NewsIntel';
+import {InstrumentNews} from '@/components/news/NewsIntel';
 import styles from './ContractQuickView.module.css';
 
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)

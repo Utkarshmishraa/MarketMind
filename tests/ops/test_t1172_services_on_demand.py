@@ -114,7 +114,7 @@ def test_mm_has_ai_on_off_status_through_run_docker_and_commands_doc_lists_it():
     assert "Say 'usage: ai on|off|status'; exit 2" in block
     assert "ai on|off|status" in mm.split("#>", 1)[0]                         # the runner's own help
     status = mm.split("function AiStatus {", 1)[1].split("\n}\n", 1)[0]
-    assert "AI is off" in status and "return 0" in status                     # off is exit 0, a normal state
+    assert "the news service is off" in status and "return 0" in status                     # off is exit 0, a normal state
     assert "| `ai on\\|off\\|status` |" in COMMANDS.read_text(encoding="utf-8")
     assert (ROOT / "deploy" / "docker" / "tests" / "Test-MmAi.ps1").is_file()   # the stubbed-docker behaviour test
 

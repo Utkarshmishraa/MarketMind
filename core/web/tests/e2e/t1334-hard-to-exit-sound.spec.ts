@@ -40,7 +40,7 @@ test('an idea alert rings once, hard to exit or not; a row with no alert makes n
   await mockConfigContext(page, {body: {}});   // T-1208: no config (the old shell context body carried none)
   await page.route('**/api/news**', (route) => route.fulfill(json({ items: [], total: 0, page: { nextOffset: 0, hasMore: false } })));
   await page.clock.install({ time: new Date(NOW) });
-  await page.goto('/ai/news');
+  await page.goto('/news');
   await page.locator('body').click({ position: { x: 4, y: 4 } });   // the browser's audio gesture
   await expect.poll(async () => { await page.clock.runFor(500); return polls; }, { timeout: 15000 }).toBeGreaterThanOrEqual(1);   // the first read
   const nextPoll = async (body: Record<string, unknown>) => {

@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {mapFeed} from '../components/ai/news/model';
+import {mapFeed} from '../components/news/model';
 
 // T-3837: when the company names stories are matched with are not current, the feed's status line says so (the AI
 // service's plain sentence); a current list adds nothing.

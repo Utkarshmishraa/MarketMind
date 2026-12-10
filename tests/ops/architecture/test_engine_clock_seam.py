@@ -32,8 +32,6 @@ NOT_ENGINE = {
     "core/ideas/*router*.py": "HTTP route modules (browser API, loopback calls to the tracker); the sandbox drives "
                                     "the services, never a route",
     "core/ideas/ideas/desk_snapshot.py": "the Desk's HTTP view cache: build ages and viewer leases are serving time",
-    "core/ideas/ai_validation.py": "the ai side check over the network (deadline, latency); never in the sandbox",
-    "core/ideas/ai_text.py": "ai text client over the network",
     "core/ideas/side_stores.py": "side-store maintenance (migration chunk pacing and duration)",
     "core/ideas/stage_timing.py": "per-request stage timers: measurement only, nothing is decided from them",
 }

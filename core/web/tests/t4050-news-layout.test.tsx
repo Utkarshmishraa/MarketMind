@@ -13,12 +13,12 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryObserver} from '@tanstack/react-query';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {levelColumns, placeCards} from '../lib/ui-core/breakpoint';
-import {mapStory} from '../components/ai/news/model';
-import {groupBySymbol, holdingLines} from '../components/ai/news/priority';
-import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';
-import {firstAnswerStatus, keptNewsQuery, toCard} from '../components/ai/news/NewsBoard';
+import {mapStory} from '../components/news/model';
+import {groupBySymbol, holdingLines} from '../components/news/priority';
+import {newsCardPlan, worldCardPlan} from '../components/news/news-screens';
+import {firstAnswerStatus, keptNewsQuery, toCard} from '../components/news/NewsBoard';
 import {UPDATING_WORD} from '../components/ui/Updating';
-import {MarkLegend} from '../components/ai/news/NewsIntel';
+import {MarkLegend} from '../components/news/NewsIntel';
 import {insightsCards, NOT_MEASURED_LINE} from '../components/mood/insights-model';
 
 const GAP = LAYOUT.gap;

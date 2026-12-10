@@ -78,7 +78,7 @@ def test_the_board_uses_the_one_reader_and_says_when_it_is_unread(up_store, monk
     async def collection():
         return {"computed_at": NOW.isoformat(), "ticks": {"state": "live", "last_tick_age_s": 1.0}, "datasets": []}
     board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=up_store,
-                               aiad_cfg=lambda: ("http://ai:8766", "tok"), http_get=ai_down, ttl=10.0,
+                               ttl=10.0,
                                monotonic=lambda: 0.0, now=lambda: NOW, jobs=lambda now: {"health": "OK"},
                                rest=lambda now: {"collector": False}, collection=collection,
                                restart=lambda now: None)

@@ -1,7 +1,7 @@
 'use client';
 // Every setting (the registry with its enforcement chips) and the owner's controls (the alerts-per-day cap, the
 // daily-loss limit, the live switches), from one prepared read (GET /api/ideas/view/system/settings). T-3409: one card,
-// on System › Settings (every setting but the AI's) and on the AI page (the AI's: components/ai/ai-settings.js). After the
+// on System › Settings. After the
 // owner saves a control, that part is read again at once. The live switches stay owner-only: the ideas service refuses
 // a write without the owner's service token. Places, modifies or cancels no order.
 import {useQueryClient} from '@tanstack/react-query';

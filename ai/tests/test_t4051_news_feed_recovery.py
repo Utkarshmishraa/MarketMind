@@ -244,7 +244,6 @@ def test_tick_warns_once_naming_the_failing_feeds(monkeypatch, caplog):
                "error": "the site was busy (HTTP 503), also when asked again", "kind": "BUSY"}]
     monkeypatch.setattr(job, "run_once", lambda: {"status": "DEGRADED", "new": 1, "stored": 9, "source_ok": 25,
                                                   "source_total": 26, "failed": failed})
-    monkeypatch.setattr(job, "rag_step", lambda: {"status": "OK"})
     with caplog.at_level(logging.INFO, logger=job.__name__):
         job.tick()
     warns = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]

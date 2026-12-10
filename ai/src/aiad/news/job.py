@@ -3,7 +3,7 @@
 `register_writer()` is called by `ai-router serve` and starts the clock (T-1257: the AI app is the one news writer; the
 server's old collector and the writer switch are deleted). Each run fetches
 one rotating batch of feeds, stores every story once under its dedup key (aliases catch the same story from another
-feed), indexes new stories into the knowledge store (RAG) with their dedup key and feed id for citations, records the
+feed), records the
 run and prunes past retention. `ai-router news ingest` runs one batch by hand; the store's writer lease keeps the two
 from writing at the same time.
 """
@@ -46,34 +46,6 @@ def interval_seconds() -> int:
         return DEFAULT_INTERVAL_SECONDS
 
 
-def _index_into_knowledge(conn) -> tuple[int, str | None]:
-    """New stories into RAG, once each (rag_indexed marks them, so a locked store is retried next run)."""
-    from aiad.knowledge import store as knowledge
-
-    pending = store.unindexed(conn)
-    done: list[str] = []
-    try:
-        for held in pending:
-            story = store.public_view(held)   # T-4067: an owner-only source's story (BSE) is not put in the shared RAG store
-            if story is None:
-                done.append(held["dedup_key"])   # marked as handled, so it is not looked at again every run
-                continue
-            prov = story.get("provenance") or {}
-            result = knowledge.ingest_document(
-                source_type="news", source_key=story["dedup_key"], title=story["title"],
-                body=f'{story.get("summary", "")}\n\nReported by: {", ".join(prov.get("display_sources") or [])}',
-                symbol=(story.get("symbols") or [""])[0], source_name=story.get("publisher", ""),
-                published_at=story.get("published_at") or story["ingested_at"], url=story.get("url") or "",
-                metadata={"dedup_key": story["dedup_key"], "source_id": story["source_id"], "feed_ids": prov.get("feed_ids", []),
-                          "schema_version": story["schema_version"], "kind": prov.get("kind", "REPORTED_INFORMATION")})
-            if result.get("locked"):
-                return len(done), "knowledge store locked; indexing retried next run"
-            done.append(story["dedup_key"])
-    finally:
-        store.mark_indexed(conn, done)
-    return len(done), None
-
-
 def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = None, holder: str | None = None) -> dict:
     """One batch. Returns the run summary; status OK, DEGRADED (some feeds failed), ERROR (none answered) or BUSY."""
     now = now or datetime.now(UTC)
@@ -106,13 +78,12 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
                 health.record(conn, got["stats"], now)
                 kept = history.record(conn, reports, now)   # T-3609: every report as first seen
                 kept["releases"] = releases.record(conn, reports, now)   # T-3611: actual release times
-                indexed, index_error = _index_into_knowledge(conn)
                 ok = sum(1 for s in got["stats"] if s["ok"])
-                errors = got["errors"] + ([{"source": "knowledge", "error": index_error}] if index_error else [])
+                errors = got["errors"]
                 result = {"status": "OK" if ok and not got["errors"] else "DEGRADED" if ok else "ERROR",
                           "source_ok": ok, "source_total": len(got["stats"]), "raw": got["raw_count"],
                           "failed": [s for s in got["stats"] if not s["ok"]],   # T-4051: named in the run's log line
-                          "stored": len(stories), "new": len(new_keys), "indexed": indexed, "errors": errors,
+                          "stored": len(stories), "new": len(new_keys), "errors": errors,
                           "universe": names, "dropped": got.get("dropped", {}),   # T-3220: by the sanitiser, by reason
                           "filing_twins": joined.get("filing_twins", 0),
                           "history": kept, "drishti": {"status": paid["status"], "checks": len(paid["checks"]),
@@ -131,37 +102,32 @@ def run_once(*, fetch: collector.Fetch | None = None, now: datetime | None = Non
         _run_lock.release()
 
 
-def rag_step() -> dict:
-    """T-3109: after a run has let go of the writer lease: embed what is new and ask for the briefings to write ahead
-    (aiad.news.briefing.after_run: bounded, resumable; a failure is logged and the page keeps its keyword search)."""
-    from aiad.news import briefing
-
-    conn = store.connect(timeout=10.0)
-    try:
-        return briefing.after_run(conn)
-    finally:
-        conn.close()
+def job_view(news_runs: list[dict]) -> dict:
+    """T-2142: the news job (the one news writer since T-1159), from its own run records (news_runs)."""
+    every = interval_seconds()
+    return {"id": "aiad-news", "name": "Market news collection", "owner": "News",
+            "interval_seconds": every, "status": news_runs[0]["status"] if news_runs else "NO_RUNS",
+            "last_run_at": news_runs[0]["at"] if news_runs else None,
+            "result": {k: news_runs[0].get(k) for k in ("sources_ok", "sources_total", "stored", "new")} if news_runs else {},
+            "history": news_runs,
+            "coverage": f"Every {every // 60} min, one rotating batch of feeds; new stories are stored once "
+                        "and kept in the news store."}
 
 
 def tick() -> int:
-    """One turn of the news clock: a batch, then its RAG step. Returns the seconds to wait before the next turn (the
+    """One turn of the news clock: a batch. Returns the seconds to wait before the next turn (the
     same at any hour: interval_seconds). A failure is logged and the clock goes on (T-3220: it was swallowed).
     T-3476 (owner 13 Nov: ai printed nothing to docker logs in 12 h): every turn ends with ONE state line (INFO,
     ``news_state``), so `docker logs` and the Logs page show the service at work, not only its warnings."""
     run: dict = {"status": "FAILED"}
-    rag: dict = {"status": "FAILED"}
     try:
         run = run_once() or run
     except Exception:  # noqa: BLE001 - the clock keeps running; the failed run is also a missing OK row
         log.warning("news_run_failed", exc_info=True)
-    try:
-        rag = rag_step() or rag
-    except Exception:  # noqa: BLE001 - a story briefing is extra; it never stops the news clock
-        log.warning("news_rag_step_failed", exc_info=True)
     wait = interval_seconds()
-    log.info("news_state run=%s new=%s stored=%s sources=%s/%s briefing=%s next_in_s=%s", run.get("status"),
+    log.info("news_state run=%s new=%s stored=%s sources=%s/%s next_in_s=%s", run.get("status"),
              run.get("new", 0), run.get("stored", 0), run.get("source_ok", 0), run.get("source_total", 0),
-             rag.get("status"), wait)
+             wait)
     if run.get("filing_twins"):   # T-4067: how many filings of this run joined their other exchange's card (the match rate)
         log.debug("news_filing_twins count=%s", run["filing_twins"])
     failed = run.get("failed") or []

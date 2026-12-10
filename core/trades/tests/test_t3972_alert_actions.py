@@ -28,7 +28,7 @@ def test_stop_hit_says_exit_and_a_touched_stop_with_the_price_back_says_your_cal
 
 
 def test_nothing_to_say_gives_none_and_every_line_is_a_dozen_words_or_fewer():
-    assert action_line("STOP_NEAR", BOOK) is None and action_line("PULLBACK_READ", BOOK) is None
+    assert action_line("STOP_NEAR", BOOK) is None
     assert action_line("TARGET_1_HIT", None) is None and action_line("STOP_HIT", {"action": "HOLD", "reason": "WITHIN_RULES"}) is None
     lines = [action_line(k, v) for k in ("TARGET_1_HIT", "STOP_HIT", "TRAILING_STOP_HIT", "PLAN_EXIT_REACHED")
              for v in (BOOK, SINGLE, {"action": "EXIT", "reason": "STOP", "stop": 1234.5}, {"action": "EXIT", "reason": "ALL_TARGETS"},

@@ -1,7 +1,7 @@
 'use client';
 // T-1214: market news (GET /api/news via lib/api-client getMarketNews). One key per endpoint + parameter set, so the
 // News page and any News card under AI share one request. A forced refresh is an action (refetch on the page), not a
-// key, so it never forks the cache. T-1223: the News page under AI (components/ai/news/NewsBoard) reads through it.
+// key, so it never forks the cache. T-1223: the News page under AI (components/news/NewsBoard) reads through it.
 import {useQuery} from '@tanstack/react-query';
 import {getMarketNews} from '@/lib/api-client';
 import {POLL_DEFAULTS, QUERY_KEYS} from './query-core';

@@ -471,11 +471,8 @@ def test_the_line_reaches_system_health():
         async def status_get():
             return {"overall": "OK", "sources": {"watchdog": got}}
 
-        async def no_http(url, headers, timeout):
-            raise OSError("no AI service in this test")
         board = ops_board.OpsBoard(status_get=status_get, summary=lambda: {},
                                    store=Operations(Repository(Path(d) / "ops.db"), {}).store,
-                                   aiad_cfg=lambda: ("http://ai.invalid", "t"), http_get=no_http,
                                    now=lambda: now, jobs=lambda at: {})
         header = asyncio.run(board.get())["header"]
         sqlite_pool.close_all()   # the pool keeps this thread's connections open; Windows cannot delete an open file

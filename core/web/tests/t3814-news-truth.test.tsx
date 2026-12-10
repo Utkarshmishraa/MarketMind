@@ -9,11 +9,11 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {failedSources, failureCounts, mapStory, unwire} from '../components/ai/news/model';
-import {leadStories} from '../components/ai/news/priority';
-import {newsKpis} from '../components/ai/news/news-screens';
-import {CHIP_MEANING, chipTitle, MarkLegend} from '../components/ai/news/NewsIntel';
-import {NewsToolbar, SymbolDetail, symbolChips} from '../components/ai/news/NewsBoard';
+import {failedSources, failureCounts, mapStory, unwire} from '../components/news/model';
+import {leadStories} from '../components/news/priority';
+import {newsKpis} from '../components/news/news-screens';
+import {CHIP_MEANING, chipTitle, MarkLegend} from '../components/news/NewsIntel';
+import {NewsToolbar, SymbolDetail, symbolChips} from '../components/news/NewsBoard';
 
 const NOW = Date.parse('2026-11-17T03:00:00Z');
 const story = (id: string, title: string, extra: Record<string, unknown> = {}, at = '2026-11-17T02:00:00Z') =>

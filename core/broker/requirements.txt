@@ -6,8 +6,6 @@ uvicorn[standard]>=0.30.0,<1
 pydantic>=2.7,<3
 pydantic-settings>=2.3,<3
 
-# AI orchestrator (local-first — calls Ollama via httpx, no cloud API key needed)
-# anthropic / instructor removed: replaced by Ollama local inference
 
 # Local memory, storage, and serialization
 # chromadb / sentence-transformers removed: not yet imported; re-add at >=1.0 when RAG is wired up

@@ -30,7 +30,6 @@ def quiet(monkeypatch, inspect):
     monkeypatch.setattr(wd.shutil, "disk_usage", lambda p: type("U", (), {"free": 200 * wd.GIB})())
     monkeypatch.setattr(wd, "read_ready", lambda name: {"ready": True, "degraded": []})
     monkeypatch.setattr(wd, "storage_budget", lambda samples, free: {"state": "ok", "samples": 0})
-    monkeypatch.setattr(wd, "warm_step", lambda *a, **k: {"action": "none", "reason": "not under test"})
     monkeypatch.setattr(wd, "_docker", lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"docker called: {a}")))
 
 

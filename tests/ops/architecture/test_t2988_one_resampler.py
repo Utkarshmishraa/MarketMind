@@ -33,7 +33,6 @@ PENDING = {
 }
 # a clock minute read for something other than building bars (a label, a budget window, a slot key of a profile)
 ALLOWED = {
-    "core/trades/pullback_replay.py": "counts reads per 15-minute window for a report, not a bar",
     "core/backtest/tools/calibration_fits.py": "picks 5-minute snapshot samples, not a bar",
 }
 

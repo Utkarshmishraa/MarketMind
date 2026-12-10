@@ -8,11 +8,11 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {renderToStaticMarkup, renderToString} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {mapStory, rowTime} from '../components/ai/news/model';
+import {mapStory, rowTime} from '../components/news/model';
 import {symbolKind, groupBySymbol, holdingSymbols, ideaSymbols, movesBySymbol, moveText, positionSymbols, symbolsNeedingPrice,
-  underlyingOf, MOVE_UNAVAILABLE} from '../components/ai/news/priority';
-import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/ai/news/news-screens';
-import {Move, NewsToolbar, StoryFull, StoryRows, SymbolRows} from '../components/ai/news/NewsBoard';
+  underlyingOf, MOVE_UNAVAILABLE} from '../components/news/priority';
+import {newsCardPlan, newsKpis, NEWS_STALE_AFTER_S} from '../components/news/news-screens';
+import {Move, NewsToolbar, StoryFull, StoryRows, SymbolRows} from '../components/news/NewsBoard';
 import {storiesOn} from '../lib/story-match';
 
 const NOW = Date.parse('2026-10-30T06:00:00Z');   // 11:30 IST

@@ -1,8 +1,8 @@
-"""T-3533 (owner 15 Nov 2026: a firewall rule): the ai container may reach the Windows host only on Ollama's port.
+"""T-3533 (owner 15 Nov 2026: a firewall rule): the ai container may not reach the Windows host.
 
 Measured 15 Nov with a throwaway network on this PC's Docker Desktop: host.docker.internal:4000 (the web app, which reads
 Host 127.0.0.1:4000 as the owner), :11434 and :445 all open from a container; with deploy/docker/ai_host_firewall.sh on
-its bridge 4000 and 445 refused, 11434, DNS and the internet still open.
+its bridge the host ports are refused, DNS and the internet still open.
 
 Old code: no rule, no deploy step and no post-deploy check (these tests fail: no script, no module, no ``reach``). The
 shell script runs here against a recording fake ``iptables`` (no Docker, no network); the post-deploy probe gets a fake
@@ -52,13 +52,13 @@ def test_the_rule_lets_only_ollama_through_to_the_host_and_replaces_old_jumps(tm
     (fake / "iptables").chmod(0o755)
     log = tmp_path / "calls.txt"
     env = {"PATH": f"{fake}:/usr/bin:/bin", "LOG": str(log)}
-    done = subprocess.run(["sh", str(SCRIPT), "MM-AI-HOST", "192.168.65.254", "11434", "br-aaaa", "br-bbbb"],
+    done = subprocess.run(["sh", str(SCRIPT), "MM-AI-HOST", "192.168.65.254", "br-aaaa", "br-bbbb"],
                           env=env, capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     calls = log.read_text(encoding="utf-8").splitlines()
     assert calls[:2] == ["-N MM-AI-HOST", "-F MM-AI-HOST"]                     # rebuilt on every run (idempotent)
     rules = [c for c in calls if c.startswith("-A MM-AI-HOST")]
-    assert rules[0] == "-A MM-AI-HOST -p tcp -d 192.168.65.254 --dport 11434 -j RETURN"   # Ollama first
+    assert rules[0].startswith("-A MM-AI-HOST -p tcp -d 192.168.65.254/32 -j REJECT")
     refused = {c.split(" -d ")[1].split()[0] for c in rules[1:]}
     assert refused == {"192.168.65.254/32", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
                        "169.254.0.0/16"}
@@ -70,7 +70,7 @@ def test_the_rule_lets_only_ollama_through_to_the_host_and_replaces_old_jumps(tm
 
 
 def test_the_rule_refuses_to_run_without_a_bridge(tmp_path):
-    done = subprocess.run(["sh", str(SCRIPT), "MM-AI-HOST", "192.168.65.254", "11434"],
+    done = subprocess.run(["sh", str(SCRIPT), "MM-AI-HOST", "192.168.65.254"],
                           env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=30)
     assert done.returncode == 2
 
@@ -83,10 +83,9 @@ def test_the_guarded_networks_and_port_are_the_ai_services_own():
     nets = {**compose["networks"], **overlay["networks"]}
     routed = {n for n in set(compose["services"]["ai"]["networks"]) | set(overlay["services"]["ai"]["networks"])
               if not nets[n].get("internal")}
-    assert routed == {"ollama-egress", "ai-egress"}
-    assert "$MmAiFirewallNetworks = @('ollama-egress', 'ai-egress')" in module
-    assert compose["services"]["ai"]["environment"]["AI_OLLAMA_URL"] == "http://host.docker.internal:11434"
-    assert "$MmAiFirewallPort = 11434" in module and pdc.OLLAMA_PORT == 11434
+    assert routed == {"ai-egress"}
+    assert "$MmAiFirewallNetworks = @('ai-egress')" in module
+    assert "11434" not in module
     assert "alpine@sha256:" in module                                          # a pinned helper image
     assert "docker stop $AiContainer" in module                                # fail closed: ai stops, trading untouched
 
@@ -98,7 +97,7 @@ def test_every_production_up_and_ai_on_applies_it():
     assert up.index("Set-MmAiHostFirewall") < up.index("if ($Action -eq 'up') {")
     assert "if ($Action -eq 'up' -and $Stack -eq 'prod')" in up[:up.index("Set-MmAiHostFirewall")]
     started = runner.index("up --detach --no-build @AiServices")                # ai-on's own compose up
-    assert started < runner.index("Set-MmAiHostFirewall", started) < runner.index("AI is on: the ai service", started)
+    assert started < runner.index("Set-MmAiHostFirewall", started) < runner.index("The news service is on", started)
 
 
 # ── the post-deploy check (from inside the ai container) ───────────────────────────────────────────────────────────────
@@ -112,26 +111,20 @@ def fake_exec(stdout: str, code: int = 0):
 
 
 def test_the_check_fails_while_ai_reaches_the_web_port():
-    run, seen = fake_exec("4000 open\n11434 open\n")
-    why = pdc.ai_host_reach("marketmind-prod-ai", 4000, run=run, host_open=lambda h, p: True)
+    run, seen = fake_exec("4000 open\n")
+    why = pdc.ai_host_reach("marketmind-prod-ai", 4000, run=run)
     assert why and "4000" in why
-    assert seen[0][:4] == ["docker", "exec", "marketmind-prod-ai", "python"] and seen[0][-2:] == ["4000", "11434"]
+    assert seen[0][:4] == ["docker", "exec", "marketmind-prod-ai", "python"] and seen[0][-1] == "4000"
 
 
-def test_the_check_passes_with_the_web_port_refused_and_ollama_open():
-    run, _ = fake_exec("4000 closed\n11434 open\n")
-    assert pdc.ai_host_reach("c", 4000, run=run, host_open=lambda h, p: True) is None
-
-
-def test_ollama_refused_from_ai_fails_only_while_it_answers_on_the_host():
-    run, _ = fake_exec("4000 closed\n11434 closed\n")
-    assert "11434" in pdc.ai_host_reach("c", 4000, run=run, host_open=lambda h, p: True)
-    assert pdc.ai_host_reach("c", 4000, run=run, host_open=lambda h, p: False) is None   # Ollama stopped: no fault
+def test_the_check_passes_with_the_web_port_refused():
+    run, _ = fake_exec("4000 closed\n")
+    assert pdc.ai_host_reach("c", 4000, run=run) is None
 
 
 def test_a_probe_without_an_answer_is_a_failure():
     run, _ = fake_exec("", code=1)
-    assert pdc.ai_host_reach("c", 4000, run=run, host_open=lambda h, p: True)
+    assert pdc.ai_host_reach("c", 4000, run=run)
 
 
 def test_the_deploy_check_runs_it_for_ai_on_the_web_port_of_the_base():

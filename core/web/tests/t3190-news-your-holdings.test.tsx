@@ -5,13 +5,13 @@ import {aboutNames, storiesOn} from '../lib/story-match';
 import {describe, expect, it} from 'vitest';
 import React from 'react';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {Move} from '../components/ai/news/NewsBoard';
-import {holdingLines, holdingsAbout, moveFacts, NO_STORY_LINE, positionSymbols, symbolsNeedingPrice} from '../components/ai/news/priority';
-import {newsKpis} from '../components/ai/news/news-screens';
+import {Move} from '../components/news/NewsBoard';
+import {holdingLines, holdingsAbout, moveFacts, NO_STORY_LINE, positionSymbols, symbolsNeedingPrice} from '../components/news/priority';
+import {newsKpis} from '../components/news/news-screens';
 import {newsQuery} from '../hooks/useNews';
 import {DAYS_IN_CARD, recordedDaysCard} from '../components/backtesting/BacktestTestDayRuns.jsx';
 import {istDateWeekday} from '../lib/ist-format';
-import type {StoryView} from '../components/ai/news/model';
+import type {StoryView} from '../components/news/model';
 
 const story = (key: string, title: string, symbols: string[] = [], at = '2026-11-06T10:00:00+05:30') =>
   ({key, id: key, title, symbols, publishedAt: at, india: false, outletCount: 1}) as unknown as StoryView;

@@ -64,7 +64,7 @@ ROLES = {
     "market-data": "the one Kite REST owner: quotes, option chains, OI, candle history",
     "collector": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
     "jobs": "the one after-close chain of batches, the ban-list download, the session recorder",
-    "ai": "local AI (Qwen via Ollama): news, explanations; never approves or sizes a trade",
+    "ai": "news service: public feeds, exchange filings and Drishti; the one news store",
 }
 
 # Plain words per batches.yaml job (checked both ways like ROLES).
@@ -209,7 +209,7 @@ def model() -> dict:
         services.append({
             "name": name, "port": _port_of(name, svc, compose), "does": ROLES[name], "tier": meta["tier"],
             "capture": meta["capture"], "on_demand": bool(svc.get("profiles")), "restart": meta["restart"],
-            "networks": nets, "kite_egress": "kite-egress" in nets, "ollama_egress": "ollama-egress" in nets,
+            "networks": nets, "kite_egress": "kite-egress" in nets,
             "calls": calls, "volumes": mounts, "published": published,
         })
     envs = _read("environments")["environments"]
@@ -483,7 +483,7 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
     for name in web["calls"]:
         if name in y_of:
             s.edge(160, 182, 204, y_of[name] + 24)
-    # Kite and Ollama (right column)
+    # Kite (right column)
     kite_y = top + 28
     kite_h = max(120, (max(y_of[x["name"]] for x in others if x["kite_egress"]) - kite_y) + 48)
     s.rect(496, kite_y, 94, kite_h, "mm-box mm-box-crit")
@@ -494,13 +494,6 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
     for svc in others:
         if svc["kite_egress"]:
             s.edge(448, y_of[svc["name"]] + 24, 494, y_of[svc["name"]] + 24, cls="mm-edge mm-edge-crit")
-    ai = next((x for x in others if x["ollama_egress"]), None)
-    if ai:
-        y = y_of[ai["name"]]
-        s.rect(496, y, 94, row_h - 8, "mm-box mm-box-soft")
-        s.text(543, y + 17, "Ollama", "mm-t mm-strong", "middle")
-        s.text(543, y + 34, "on the PC :11434", "mm-t mm-small mm-muted", "middle")
-        s.edge(448, y + 24, 494, y + 24)
     s.text(470, top + zone_h + 16, "red = Kite egress network (kite-egress)", "mm-t mm-small mm-muted", "end")
     height = top + zone_h + 28
     legend = [
@@ -508,8 +501,7 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
         f"on the PC -> {pub['container_port']} in the container ({ports}).",
         f"Services on the internal network: " + ", ".join(
             f"{x['name']}" + (f" :{x['port']}" if x["port"] else "") for x in others) + ".",
-        "Kite egress: " + ", ".join(x["name"] for x in others if x["kite_egress"]) + "; AI egress (Ollama): "
-        + (", ".join(x["name"] for x in others if x["ollama_egress"]) or "none") + ".",
+        "Kite egress: " + ", ".join(x["name"] for x in others if x["kite_egress"]) + ".",
         "Browser routes: " + ", ".join(m["flow"]["proxies"]) + " (reads), /api/service-write/* (writes, token added "
         "by the web server).",
     ]

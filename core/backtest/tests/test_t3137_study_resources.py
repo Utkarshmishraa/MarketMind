@@ -9,7 +9,7 @@ from pathlib import Path
 from backtest.tools import study_resources as sr
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
-STUDIES = ("flag_pole_study.py", "pullback_model_bench.py", "swing_structure_study.py",
+STUDIES = ("flag_pole_study.py", "swing_structure_study.py",
            "tomorrow_watchlist_side_study.py", "tomorrow_watchlist_stretch_study.py")
 
 

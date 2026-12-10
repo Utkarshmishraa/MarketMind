@@ -1,1 +1,0 @@
-parse_duration("1h30m") returns 3780 instead of 5400, and parse_duration("10m5s") returns 65 instead of 605. Fix parse_duration.

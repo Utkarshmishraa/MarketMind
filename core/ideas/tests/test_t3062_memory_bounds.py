@@ -1,6 +1,6 @@
 """T-3062: what the ideas process keeps with no end date has a bound, and the pass line says what SQLite and the chains hold.
 
-Old code: liquidity.CACHE, ai_validation's cooldown keys and journal's shown-card keys only ever grew until the night rest
+Old code: liquidity.CACHE's cooldown keys and journal's shown-card keys only ever grew until the night rest
 (plain dict / set), and nothing named the memory SQLite holds (one connection per thread per database, up to 2 MB of pages
 each). Synthetic keys, no network, nothing reads the clock."""
 from __future__ import annotations
@@ -25,7 +25,6 @@ def test_a_bounded_dict_forgets_the_entry_written_longest_ago():
 
 def test_the_process_wide_memories_with_no_end_date_are_bounded(monkeypatch):
     for memory, limit in ((liquidity.CACHE, memory_policy.LIQUIDITY_CACHE_MAX),
-                          (ai_validation._recent, memory_policy.SEEN_KEYS_MAX),
                           (journal._shown, memory_policy.SEEN_KEYS_MAX)):
         assert isinstance(memory, memory_policy.BoundedDict) and memory.max_entries == limit
     monkeypatch.setattr(liquidity.CACHE, "max_entries", 8)

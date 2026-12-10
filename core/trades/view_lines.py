@@ -14,10 +14,10 @@ from shared.contracts.session_date import IST
 from trades import alert_actions
 from trades.personal_rules import _parse
 
-# the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS and the pullback reads)
+# the events that are an alert on your own trade (trades.personal_trades ALERT_CLASS)
 ALERT_TYPES = frozenset({"STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "PLAN_EXIT_NEAR", "PLAN_EXIT_REACHED", "WATCH_LOST",
-                         "MIA_STOP_REACHED", "STOP_PRICE_DOUBT", "PULLBACK_READ", "PULLBACK_HOLDING", "PULLBACK_FAILING",
-                         "PULLBACK_UNCLEAR", "TARGETS_EXTENDED", "PLAN_RESTARTED", "POSITION_ADDED"})
+                         "MIA_STOP_REACHED", "STOP_PRICE_DOUBT",
+                         "TARGETS_EXTENDED", "PLAN_RESTARTED", "POSITION_ADDED"})
 LEAD = "Your position (personal trade)"
 
 

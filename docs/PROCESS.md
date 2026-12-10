@@ -219,9 +219,9 @@ live with the values: `core/config/settings_registry.yaml` and `strategies.yaml`
 - Markdown lives only in the homes: `README.md`, `owner.md`, `AGENTS.md`, `core/` and `ai/` `AGENTS.md` / `CLAUDE.md`,
   and in `docs/`: `ARCHITECTURE.md` (with `architecture/routes-and-environments.md` and the owner's target
   `architecture/target-2026-10/`), `COMMANDS.md`, `OPERATIONS.md`, `DECISIONS.md`, `PROCESS.md`, `CURRENT_STATE.md`,
-  `MIGRATION_CHECKLIST.md`, `AI_MIGRATION_PLAN.md`, the current design, the generated `BOARD.md` and
+  `MIGRATION_CHECKLIST.md`, the current design, the generated `BOARD.md` and
   `BATCHES_AND_CALENDAR.md`, plus the few files a program reads (the board archive, the paper-replay
-  pre-registration, the AI doctor guide, the skills). `tests/ops/test_t2529_md_homes.py` fails on any other `.md` file
+  pre-registration, the skills). `tests/ops/test_t2529_md_homes.py` fails on any other `.md` file
   and on a relative link between md files that does not resolve.
 - New facts go into the home they belong to, in short plain sentences: decisions with reasons into DECISIONS, run steps
   into OPERATIONS, commands into COMMANDS, the system's shape and contracts into ARCHITECTURE, session notes and open

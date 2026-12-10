@@ -82,7 +82,7 @@ core/  ai/                 the two projects
 | `backtest` | Tests on recorded market days |
 | `shared` | Common models, session rules and utilities |
 | `web` | The browser app in `core/web` |
-| `ai` | Local AI models, news and knowledge in `ai/` |
+| `ai` | The news service in `ai/` |
 
 Each page has one job ([page design](docs/designs/T-2507-one-job-per-page.md), section 8.2):
 
@@ -104,4 +104,4 @@ Each page has one job ([page design](docs/designs/T-2507-one-job-per-page.md), s
 
 No broker order placement · secrets only in the server's Kite env file (`local-data/docker/server-state/.env.local`,
 `SERVER_KITE_ENV_FILE` in the container) · decision support only: MarketMind never places orders (no order code,
-Kite read-only allowlist) · local AI only.
+Kite read-only allowlist).

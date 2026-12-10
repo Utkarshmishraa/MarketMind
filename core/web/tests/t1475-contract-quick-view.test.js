@@ -11,7 +11,7 @@ import {chartLinkTimeframe, parseChartLink} from '../components/chart/display';
 import {resolveView} from '../components/chart/model';
 import {chainLegContract} from '../components/market-insight/OptionChainTab';
 import {alertBox} from '../components/alerts-global/alert-box';
-import {mapStory} from '../components/ai/news/model';
+import {mapStory} from '../components/news/model';
 
 const NOW = Date.parse('2026-10-23T12:03:00+05:30');
 const sec = hms => Math.floor(Date.parse(`2026-10-23T${hms}+05:30`) / 1000);

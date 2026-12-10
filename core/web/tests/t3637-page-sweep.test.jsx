@@ -14,7 +14,7 @@ import {getKiteHoldingsResult} from '../lib/api-client.js';
 import {overallKpi} from '../components/system/system-screens.js';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/', useRouter: () => ({push: () => {}}), useSearchParams: () => new URLSearchParams('')}));
-const {holdingsAgeNote, toCard} = await import('../components/ai/news/NewsBoard.tsx');
+const {holdingsAgeNote, toCard} = await import('../components/news/NewsBoard.tsx');
 const {EventsBody} = await import('../components/dashboard/parts.jsx');
 const {CheckNowFace} = await import('../components/market-insight/InsightScreen.jsx');
 

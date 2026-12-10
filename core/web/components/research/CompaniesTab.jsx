@@ -56,7 +56,7 @@ function listColumns(onPick, picked) {
     {key: 'documents', header: 'Documents', label: 'Documents stored', align: 'end', sortValue: r => r.documents},
     {key: 'facts', header: 'Figures', label: 'Figures stored', align: 'end', sortValue: r => r.facts},
     {key: 'orders', header: 'Orders', label: 'Order announcements', align: 'end', sortValue: r => r.orders},
-    {key: 'waiting', header: 'Waiting for AI', label: 'Documents waiting for the AI', align: 'end', sortValue: r => r.waiting},
+    {key: 'waiting', header: 'Not yet read', label: 'Documents not yet read', align: 'end', sortValue: r => r.waiting},
     {key: 'newest', header: 'Newest', label: 'Newest date stored', render: r => r.newest},
   ];
 }

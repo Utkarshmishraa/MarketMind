@@ -90,7 +90,7 @@ describe('T-3663 one packing rule for every page (System is the reference)', () 
     expect(grid).toMatch(/placeCards\(heights, els\.map\(wantOf\), cols, gap, LAYOUT\.grid\)/);
     expect(grid).not.toMatch(/fillRows/);
     expect(read('lib/ui-core/breakpoint.ts')).not.toMatch(/export function fillRows/);
-    const pages = ['components/ai/news/NewsBoard.tsx', 'components/backtesting/ResultsTab.jsx', 'components/trades/strategies/StrategiesView.jsx'];
+    const pages = ['components/news/NewsBoard.tsx', 'components/backtesting/ResultsTab.jsx', 'components/trades/strategies/StrategiesView.jsx'];
     for (const f of pages) expect(read(f), f).not.toMatch(/<PageLayout[^>]*\bfill\b(?!=)/);
     expect(read('components/ui/PageLayout.tsx')).not.toMatch(/\bfill\b/);
     expect(fs.existsSync(path.join(WEB, 'components/ui/PageGrid.tsx'))).toBe(false);   // the second, unused grid is gone

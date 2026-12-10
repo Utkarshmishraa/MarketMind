@@ -4919,24 +4919,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner 10 Dec 2026.'
-- id: ops.local_ai_start
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: LOCAL_AI_START
-  default: 0
-  label: Start the local AI program
-  meaning: 1 = the stack starts Ollama; 0 = never started, so nothing uses the GPU.
-  unit: flag
-  range: 0-1
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py local_ai_start; tests/ops/test_memory_budget.py
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner 10 Dec 2026.'
 - id: ops.vm_docker_reserve_mb
   group: ops
   source:
@@ -5408,61 +5390,6 @@ settings:
   enforcement_evidence: deploy/docker/rest_cycle.py keep_ai_tonight / _rest; deploy/docker/watchdog.py started_since_rest; tests/ops/test_t3220_rest_keeps_ai_off_days.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next rest reads it.
-- id: ops.ai_on_use
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: AI_ON_USE
-  default: '0'
-  label: Start the AI only when it is used
-  meaning: 'T-3495 (owner 13 Nov 2026: ai should go down with the stack and be up only when required or used). 1 = the host watchdog starts the ai container and Ollama when the ideas service asks the AI for something while they are not running, and for one short news run every AI_NEWS_EVERY_MINUTES while the stack rests; ai it started stops after AI_IDLE_STOP_MINUTES without a use (never inside the change freeze). 0 = ai runs only with the stack or by hand (mm ai on).'
-  unit: 0 or 1
-  range: 0-1
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision / ai_demand_step (run by deploy/docker/watchdog.py); core/ideas/ai_demand.py; tests/ops/test_t3495_ai_on_use.py
-  decided_by: USER
-  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-- id: ops.ai_idle_stop_minutes
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: AI_IDLE_STOP_MINUTES
-  default: '20'
-  label: AI stops after this long unused
-  meaning: T-3495. Minutes without a use (a start or an AI request from the ideas service) after which the watchdog stops an ai container it started (and Ollama while the stack rests). 0 = never stopped for idling.
-  unit: minutes
-  range: 0-240
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-  note: 'First value 13 Nov 2026: a news batch and its embeddings took a few minutes in the 7-12 Nov runs; no measured series of off-market AI use yet.'
-- id: ops.ai_news_every_minutes
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: AI_NEWS_EVERY_MINUTES
-  default: '180'
-  label: News run while the stack rests, every
-  meaning: T-3495. While the stack rests (nights, weekends, holidays) the watchdog starts ai and Ollama for one news batch this often (counted from the rest or the last run); the idle stop ends the run. 0 = no scheduled run.
-  unit: minutes
-  range: 0-1440
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-  note: 'Owner 13 Nov 2026: weekend news in short scheduled runs, not 24x7. First value: every 3 hours.'
 - id: ops.deploy_lock_max_minutes
   group: ops
   source:
@@ -8689,7 +8616,7 @@ settings:
   risk_class: TRADING_RULE
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'backtest/core/__init__.py history_from -> engine.Context.history_from: modelled_trades skips earlier sessions, equity_trades opens no idea before it, the survivorship records start at it; backtest/tools/index_study_common.py research_split (development from it) -> development_windows / study_windows, research_rules and every pre-registered study; setup_search years and splits; pullback_model_bench rows and test years. Part of the backtest version (gate_store.gate_config_version), so a change rebuilds the stored results. A missing or unreadable date raises.'
+  enforcement_evidence: 'backtest/core/__init__.py history_from -> engine.Context.history_from: modelled_trades skips earlier sessions, equity_trades opens no idea before it, the survivorship records start at it; backtest/tools/index_study_common.py research_split (development from it) -> development_windows / study_windows, research_rules and every pre-registered study; setup_search years and splits. Part of the backtest version (gate_store.gate_config_version), so a change rebuilds the stored results. A missing or unreadable date raises.'
   decided_by: USER
   how_to_change: 'Edit history_from in core/config/backtest.yaml; the next nightly rebuild recomputes every stored backtest result from the new date. Ask your developer or assistant.'
   note: 'Owner 13 Nov 2026 (~08:40 IST): "to cut short our time we should backtest only from 2018-2026". An owner choice to shorten the nightly rebuild and research runs, not a market fact, so NOT_APPLICABLE. The 13 Nov research run read development 2016-06..2021-12 and confirmation 2022-01..2024-04-29; development is now 2018-01-01..2021-12-31, the confirmation window and the research holdout (2024-04-30) are unchanged.'
