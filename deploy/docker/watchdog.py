@@ -1592,7 +1592,8 @@ def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: f
     result = docker("exec", decision["name"], "ai-router", "warm", "--until", decision["until"], timeout=240)
     if result.returncode == 0:
         new_state["ai_warm_day"] = at.astimezone(IST).date().isoformat()
-    decision["result"] = "loaded" if result.returncode == 0 else f"load failed: {redact(result.stderr.strip()[:200])}"
+    done = "switched off" if "status: off" in str(getattr(result, "stdout", "")) else "loaded"
+    decision["result"] = done if result.returncode == 0 else f"load failed: {redact(result.stderr.strip()[:200])}"
     return decision
 
 

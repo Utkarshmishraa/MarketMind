@@ -997,6 +997,7 @@ services:
       AI_OLLAMA_HOST: windows_host
       AI_ANALYSIS_PROVIDERS: local
       AI_MODEL_EVAL_DIR: /var/lib/ai-eval   # T-3650: the round results the AI page shows (read-only bind below)
+      AI_PREFERRED_LOCAL_MODEL: "off"   # owner 10 Dec 2026 ("excessive system utilisation but minimum help"): no big model; "qwen3:8b" turns it back on
       AI_NEWS_EMBED_BESIDE_MODEL: "1"   # T-3122 (owner 6 Nov): Ollama holds two models on the GPU (OLLAMA_MAX_LOADED_MODELS=2 on the host)
       AI_CHANNEL_WATCH: "1"   # T-4238 (owner 19 Nov: "chrome extension can be built to read that specific channel"): the DOM-only extension posts only inside 09:20-15:25 with the app's own token; nothing arrives until the owner pairs it
       AI_NEWS_DRISHTI: "1"   # owner 21 Nov 2026: Drishti news credit plan approved (about 85 credits: 20-session history, a daily after-close run, results/calls of held and idea names); fails closed until the key file is mounted (AI_DRISHTI_ENV_FILE) and never spends past the 700 reserve

@@ -11,6 +11,8 @@ import os
 
 DEFAULT_LOCAL_MODEL = "qwen3:8b"   # the production champion tag (aiad.intelligence.pullback_prompts)
 MODEL_NOT_AVAILABLE = "model not available"
+OFF = "off"   # AI_PREFERRED_LOCAL_MODEL=off (owner 10 Dec 2026): no local model writes text; news search keeps its small one
+OFF_REASON = "the local AI model is switched off"
 
 
 def configured_model_id() -> str:
@@ -19,4 +21,6 @@ def configured_model_id() -> str:
 
 
 def not_available_reason(model_id: str) -> str:
+    if model_id == OFF:
+        return OFF_REASON
     return f"{MODEL_NOT_AVAILABLE}: {model_id} is not installed (the AI uses only its configured model)"
