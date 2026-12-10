@@ -109,7 +109,7 @@ describe('T-3981: the positions tiles, the volatility and the near-price lines c
     const near = {counts: {ce: {LONG_BUILDUP: [25000]}, pe: {}}};
     expect(nearPriceLead(near).text).toMatch(/^Calls being bought at 25,000/);
     const marked = nearPriceLead(near, {mark: readMark(stale)});
-    expect(marked.text).toMatch(/^No lean stated: not live/);
+    expect(marked.text).toMatch(/^Nothing read from these: not live/);
     expect(marked.text).not.toMatch(/Leans (up|down)/);
   });
 });
