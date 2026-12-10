@@ -270,6 +270,19 @@ def read_backfill(root: Path | None) -> dict | None:
             "label": "Kite minute backfill", "word": "Done" if done else "Waiting", "text": str(body["plain"])}
 
 
+def read_quality(root: Path | None) -> dict | None:
+    """T-3737 D-6: the newest session's per-index data-quality rows (data_quality.root_sla), or None. A measurement with
+    no target: it never raises the card's level; "check" only when stored bars fail the candle check."""
+    from ideas.alerts.ops_facts import read_newest_report
+    body = read_newest_report(root, "sla-")
+    rows = list(((body or {}).get("roots") or {}).values())
+    if not rows:
+        return None
+    bad = sum(r["integrity"]["suspect_bars"] + r["integrity"]["repeated_minutes"] for r in rows)
+    return {"session": body.get("session"), "label": "Data quality by index", "tone": "check" if bad else "ok",
+            "word": f"{bad:,} bad bars" if bad else "No bad bars", "lines": [str(r["plain"]) for r in rows]}
+
+
 def live_row(key: str, entry: dict, window: list[str], phase: str, collecting: bool | None,
              capture: dict | None = None) -> dict:
     label, what = LIVE[key]
@@ -565,7 +578,7 @@ def index_rows(held: dict[str, dict[str, int]] | None, feed: dict | None = None)
 def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict | None, record_error: str | None,
                engine: dict | None, engine_error: str | None, night: date | None,
                collector_rest: str | None = None, capture: dict | None = None, backfill: dict | None = None,
-               indices: dict[str, dict[str, int]] | None = None) -> dict:
+               indices: dict[str, dict[str, int]] | None = None, quality: dict | None = None) -> dict:
     """The page body (pure: every fact is passed in; ``collector_rest``: ops_board.collector_resting at ``now``)."""
     import shared.session
     phase, newest_closed = phase_of(now, schedule)
@@ -609,7 +622,7 @@ def build_view(now: datetime, *, schedule, live: dict[str, dict], record: dict |
             "window": {"sessions": WINDOW_SESSIONS, "from": live_window[0] if live_window else None,
                        "to": live_window[-1] if live_window else None,
                        "history_to": history_window[-1] if history_window else None},
-            "datasets": datasets, "ticks": ticks, "backfill": backfill, "raw_capture": raw,
+            "datasets": datasets, "ticks": ticks, "backfill": backfill, "quality": quality, "raw_capture": raw,
             "index_rows": idx_rows,
             "stream": stream_facts(engine, engine_error, today),
             "record": {"written_at": (record or {}).get("written_at"), "error": record_error},
@@ -642,7 +655,7 @@ def collect(now: datetime) -> dict:
     return build_view(now, schedule=schedule, live=read_live(root, quote_tape.tape_dir(), archive),
                       record=record, record_error=record_error, engine=engine, engine_error=engine_error,
                       night=backtest_freshness.night_session(now), collector_rest=rest, capture=read_capture(root), backfill=read_backfill(root),
-                      indices=index_sessions(root))
+                      indices=index_sessions(root), quality=read_quality(root))
 
 
 class DataCollectionView:

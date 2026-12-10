@@ -27,7 +27,8 @@ export default function DataCollectionBody({card, offMarket: forced}) {
     ...(card.ticks ? [{key: 'ticks', label: card.ticks.label, value: card.ticks.value, level: card.ticks.level, sentence: card.ticks.text, testId: 'data-collection-ticks'}] : []),
     ...(card.capture ? [{key: 'capture', label: card.capture.label, value: card.capture.value, level: card.capture.level, sentence: card.capture.text, testId: 'data-collection-capture'}] : []),
     ...(offMarket ? [] : live),
-    ...(card.backfill ? [{key: 'backfill', label: card.backfill.label, value: card.backfill.value, level: card.backfill.level, sentence: card.backfill.text, testId: 'data-collection-backfill'}] : [])];
+    ...(card.backfill ? [{key: 'backfill', label: card.backfill.label, value: card.backfill.value, level: card.backfill.level, sentence: card.backfill.text, testId: 'data-collection-backfill'}] : []),
+    ...(card.quality ? [{key: 'quality', label: card.quality.label, value: card.quality.value, level: card.quality.level, sentence: card.quality.text, testId: 'data-collection-quality'}] : [])];
   return <div data-testid="system-data-collection" data-state={card.state} data-off-market={offMarket ? 'true' : undefined}>
     {rows.length ? <GlanceRows scope="data" label="Datasets" rows={rows} /> : <p className="ui-state" title={card.lines.join(' ')}>{card.word || 'Reading'}</p>}
     {offMarket && live.length ? <details className={styles.group} data-testid="data-collection-live">
@@ -55,5 +56,6 @@ export function DataCollectionDetail({card}) {
     {card.coverage?.length ? <ul className={styles.causes} data-testid="data-coverage-text">{card.coverage.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
     {card.indices?.length ? <ul className={styles.causes} data-testid="data-index-text">{card.indices.map(c => <li key={c.key}>{c.text}</li>)}</ul> : null}
     {card.backfill ? <p className={styles.line} data-testid="data-backfill-text">{card.backfill.text}</p> : null}
+    {card.quality ? <ul className={styles.causes} data-testid="data-quality-text">{card.quality.lines.map(line => <li key={line}>{line}</li>)}</ul> : null}
   </div>;
 }

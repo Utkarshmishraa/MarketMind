@@ -58,6 +58,15 @@ describe('T-2124 Data collection card', () => {
     expect(renderToStaticMarkup(<DataCollectionBody card={card} />)).toContain('Kite minute backfill');
   });
 
+  it("shows the last session's data quality as a row, each index's sentence in the drawer", () => {
+    const quality = {session: '2026-10-28', tone: 'ok', label: 'Data quality by index', word: 'No bad bars', lines: ['NIFTY: index 375/375 minutes']};
+    const card = dataCollectionCard({...VIEW, quality});
+    expect(card.word).toBe(dataCollectionCard(VIEW).word);
+    expect(renderToStaticMarkup(<DataCollectionBody card={card} />)).toContain('Data quality by index');
+    expect(renderToStaticMarkup(<DataCollectionDetail card={card} />)).toContain('375/375 minutes');
+    expect(dataCollectionCard(VIEW).quality).toBeNull();
+  });
+
   // MVP-008 (owner 11 Nov 2026): the collector's raw capture verdict is a row of its own; a data failure is act now
   it('shows the raw capture verdict as its own row, a data failure at act now level', () => {
     const raw = {label: 'Raw market capture', word: 'Data failure', tone: 'act', text: 'no Kite connection is open.'};
