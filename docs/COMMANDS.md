@@ -1076,33 +1076,13 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/
 powershell -NoProfile -ExecutionPolicy Bypass -File deploy\docker\tests\Test-DesiredStack.ps1
 ```
 
-### WSL VM size by the part of the day (T-3804)
-
-Automatic on a machine that opts in: 16 CPUs / 16 GB from the morning start to the end of the session window of a session
-day, 22 CPUs / 20 GB otherwise (`deploy/ops.conf` WSL_VM_*). The watchdog restarts a running stack to get there (jobs
-and backtests never hold it; a deploy, backup, disk copy or test run delays it) and retries until it is right; rows
-`vm_align` / `vm_size` in `local-data\docker\watchdog\rest-log.jsonl`. By hand, outside the session window:
-`scripts\mm.ps1 vm-align`. Rules: `docs/OPERATIONS.md` "WSL VM size".
-
-Turn it on (the owner's PC, once, by the lead), then restart the watchdog task so it sees the variable:
-`[Environment]::SetEnvironmentVariable('MM_WSL_VM_SWITCH', '1', 'User'); Stop-ScheduledTask 'MarketMind Docker watchdog';
-Start-ScheduledTask 'MarketMind Docker watchdog'` (check the task name with `Get-ScheduledTask *MarketMind*`). Any other
-machine leaves it unset (off); turn it off again with the same command and `$null`.
-
-A stack that is already up before a session morning (a night release started it) is sized too (19 Nov 2026): a deploy
-that starts the resting stack after 06:00 sets the session size first, and at 07:45 the watchdog runs
-`scripts\mm.ps1 vm-align` (stop the stack, session size, start it again; refused while a deploy, a rebuild, a job or
-a test run is going, and at any other time). Details: docs/OPERATIONS.md "WSL VM size by the part of the day".
+### WSL VM size (one size, owner 10 Dec 2026; `docs/OPERATIONS.md` "WSL VM size")
 
 ```powershell
-# by hand, off-market, with the stack at rest (mm rest first): the same function; it never stops a container
-scripts\mm.ps1 vm-size
-# by hand on a session morning between 06:00 and 07:50 IST, the stack up on the night size: stop, session size, start
-scripts\mm.ps1 vm-align
 # what the VM has now (MemTotal bytes, CPUs) and what .wslconfig says
-docker info --format "{{.MemTotal}} {{.NCPU}}"; Get-Content $env:USERPROFILE\.wslconfig
-# targeted tests (fake host, temp .wslconfig, fixed clock), then the budget and the heavy profile
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/ops/test_t3804_wsl_vm_size.py tests/ops/test_memory_budget.py tests/ops/test_jobs_dynamic_profile.py'
+docker info --format '{{.MemTotal}} {{.NCPU}}'; Get-Content $env:USERPROFILE\.wslconfig
+# targeted tests, from the repository root in WSL
+# pytest tests/ops/test_memory_budget.py tests/ops/test_jobs_dynamic_profile.py
 ```
 
 ## Backtest (jobs container; never during market hours)

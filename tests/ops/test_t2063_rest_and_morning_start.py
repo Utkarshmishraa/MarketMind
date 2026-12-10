@@ -243,7 +243,8 @@ def morning(tmp_path, monkeypatch):
     return data / "watchdog"
 
 
-def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(morning):
+def test_the_morning_start_brings_everything_up_and_waits_for_the_kite_login(morning, monkeypatch):
+    monkeypatch.setattr(rc, "local_ai_start", lambda conf=None: True)   # the switch is off on this PC (10 Dec)
     host = Host(at(MON, 8, 0), healthy_after=2, login_after=2)
     assert rc.do_start(host, state_dir=morning, session="2026-10-16", poll_seconds=15) == 0
     assert rc.read_marker(morning, rc.RESTING_FILE) is None                         # the watchdog heals again

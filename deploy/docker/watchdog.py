@@ -2457,15 +2457,14 @@ def jobs_cpu_target(now: datetime, conf: dict, schedule_fn=_load_schedule) -> di
 
 
 def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | None,
-                 vm_size: tuple[float, int] | None = None, night_hold: bool = False,
+                 vm_size: tuple[float, int] | None = None,
                  live_used_mb: float | None = None) -> dict:
     """OFF_IDLE -> OFF_HEAVY for ``why`` (a heavy job running or due), unless Windows RAM use is above
     JOBS_HEAVY_WINDOWS_RAM_MAX_PCT or unknown: then the idle target with ``held`` (one line why). ``vm_size``: the VM's
     (MB, CPUs) now (docker info) or None; ``live_used_mb``: the other containers' memory use now (MB) or None. The heavy
     profile never asks for more than the VM has and leaves the live services their room (T-3863): CPUs at most the VM's
     minus JOBS_HEAVY_LIVE_CPUS, memory at most its size minus VM_DOCKER_RESERVE_MB minus the live use, never below the
-    idle profile; a clamp is said in ``clamped`` (one plain line); an unknown VM size holds the idle profile. ``night_hold`` (T-3804, only where the size switch is on, MM_WSL_VM_SWITCH=1): below the night size
-    (ops.conf WSL_VM_NIGHT_MEMORY_MB; unknown too) the profile is held, with ``held`` and a plain ``held_plain``. Pure."""
+    idle profile; a clamp is said in ``clamped`` (one plain line); an unknown VM size holds the idle profile. Pure."""
     cpus, memory = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "JOBS_MEMORY_HEAVY_MB")
     ceiling = _conf_number(conf, "JOBS_HEAVY_WINDOWS_RAM_MAX_PCT")
     if cpus is None or memory is None or ceiling is None:
@@ -2477,22 +2476,12 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
         return {**target, "held": f"Windows RAM use {used} is above the {ceiling:g}% ceiling (or unknown): "
                                   f"jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why,
                 "held_by": CEILING_HOLD, "ceiling_line": f"Windows memory use is {used} (the ceiling is {ceiling:g}%)"}
-    night = _conf_number(conf, "WSL_VM_NIGHT_MEMORY_MB")
     vm_mb, vm_cpus = vm_size if vm_size else (None, None)
-    if not night_hold and (vm_mb is None or not vm_cpus):   # T-3863: read the VM, never assume its size
+    if vm_mb is None or not vm_cpus:   # T-3863: read the VM, never assume its size
         return {**target, "held": f"the WSL VM's size is unknown (docker info): jobs stays at {IDLE_PROFILE} although {why}",
                 "heavy_why": why,
                 "held_plain": (f"Night jobs run small: Docker did not say how big the WSL VM is, so backtests and research "
                                f"get {target['cpus']:g} CPUs / {target['memory_mb'] / 1024:.1f} GB until it does.")}
-    if night_hold and (night is None or vm_mb is None or vm_mb < night - VM_SIZE_SLACK_MB):
-        shown = "unknown" if vm_mb is None else f"{vm_mb:.0f} MB"
-        plain = (f"Night jobs run small: the WSL VM is {'of unknown size' if vm_mb is None else f'{vm_mb / 1024:.1f} GB'}, "
-                 f"not the night size ({(night or 0) / 1024:g} GB), so backtests and research get "
-                 f"{target['cpus']:g} CPUs / {target['memory_mb'] / 1024:.1f} GB instead of {cpus:g} CPUs / "
-                 f"{memory / 1024:g} GB until the night rest switches the size.")
-        return {**target, "held": f"the WSL VM is {shown}, not the night size (deploy/ops.conf WSL_VM_NIGHT_MEMORY_MB "
-                                  f"{night or 'unset'}): jobs stays at {IDLE_PROFILE} although {why}", "heavy_why": why,
-                "held_plain": plain}
     # T-3863 (17 Nov 08:03: `docker update --cpus 18` refused on the 12-CPU market-hours VM): the heavy profile fits
     # what the VM has NOW, with room left for the live services: CPUs = the VM's minus JOBS_HEAVY_LIVE_CPUS, memory = the
     # VM's minus VM_DOCKER_RESERVE_MB minus what the other containers use now (``live_used_mb``, docker stats; unknown =
@@ -2508,8 +2497,7 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
     out = {**target, "cpus": give_cpus, "memory_mb": give_mb,
            "profile": HEAVY_PROFILE, "phase": f"off-market, {why}", "heavy_why": why}
     if give_cpus < cpus or give_mb < memory:
-        small = night is not None and vm_mb < night - VM_SIZE_SLACK_MB
-        size = ("the VM is at its market-hours size" if small else f"the VM has {vm_cpus} CPUs / {vm_mb / 1024:.1f} GB")
+        size = f"the VM has {vm_cpus} CPUs / {vm_mb / 1024:.1f} GB"
         left_cpus, left_gb = float(vm_cpus) - give_cpus, (vm_mb - give_mb) / 1024
         memory_part = (f" and {give_mb / 1024:.1f} of {vm_mb / 1024:.1f} GB" if live_used_mb is not None
                        else f" and {give_mb / 1024:.1f} GB (the live services' memory use is unknown)")
@@ -2520,20 +2508,20 @@ def heavy_target(target: dict, conf: dict, why: str, windows_used_pct: float | N
 
 
 def heavy_fit_line(conf: dict) -> str:
-    """T-3804 review: '' when ops.conf's heavy profile fits the night VM, else one plain line saying it does not (the
+    """T-3804 review: '' when ops.conf's heavy profile fits the WSL VM, else one plain line saying it does not (the
     owner's values are kept; heavy_target clamps to what the VM has). Pure."""
-    cpus, night_cpus = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "WSL_VM_NIGHT_CPUS")
-    memory, night_mb = _conf_number(conf, "JOBS_MEMORY_HEAVY_MB"), _conf_number(conf, "WSL_VM_NIGHT_MEMORY_MB")
+    cpus, vm_cpus = _conf_number(conf, "JOBS_CPUS_HEAVY"), _conf_number(conf, "WSL_VM_CPUS")
+    memory, vm_mb = _conf_number(conf, "JOBS_MEMORY_HEAVY_MB"), _conf_number(conf, "WSL_VM_MEMORY_MB")
     reserve = _conf_number(conf, "VM_DOCKER_RESERVE_MB") or 0.0
     live_cpus = _conf_number(conf, "JOBS_HEAVY_LIVE_CPUS")
     live_cpus = JOBS_HEAVY_LIVE_CPUS_DEFAULT if live_cpus is None else live_cpus
     cut = []
-    if cpus is not None and night_cpus is not None and cpus > night_cpus - live_cpus:
-        cut.append(f"JOBS_CPUS_HEAVY {cpus:g} is above WSL_VM_NIGHT_CPUS {night_cpus:g} minus the {live_cpus:g} CPUs kept "
-                   f"for the live services: heavy jobs get {night_cpus - live_cpus:g} CPUs")
-    if memory is not None and night_mb is not None and memory > night_mb - reserve:
-        cut.append(f"JOBS_MEMORY_HEAVY_MB {memory:g} is above WSL_VM_NIGHT_MEMORY_MB {night_mb:g} minus the "
-                   f"{reserve:g} MB Docker reserve: heavy jobs get {night_mb - reserve:g} MB")
+    if cpus is not None and vm_cpus is not None and cpus > vm_cpus - live_cpus:
+        cut.append(f"JOBS_CPUS_HEAVY {cpus:g} is above WSL_VM_CPUS {vm_cpus:g} minus the {live_cpus:g} CPUs kept "
+                   f"for the live services: heavy jobs get {vm_cpus - live_cpus:g} CPUs")
+    if memory is not None and vm_mb is not None and memory > vm_mb - reserve:
+        cut.append(f"JOBS_MEMORY_HEAVY_MB {memory:g} is above WSL_VM_MEMORY_MB {vm_mb:g} minus the "
+                   f"{reserve:g} MB Docker reserve: heavy jobs get {vm_mb - reserve:g} MB")
     return ("deploy/ops.conf: " + "; ".join(cut) + " (the owner's values are kept; the owner decides)") if cut else ""
 
 
@@ -2740,12 +2728,11 @@ def profile_hold_wait(target: dict, last: object, now: float, conf: dict) -> str
 def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf: dict, now: float, *, blocked: str,
                   dry_run: bool, state_dir: Path, docker=None, schedule_fn=_load_schedule, heavy_fn=None,
                   windows_used_fn=None, memory_used_fn=None, vm_size_fn=None,
-                  vm_switch: bool = False, live_used_fn=None) -> tuple[dict, list[dict]]:
+                  live_used_fn=None) -> tuple[dict, list[dict]]:
     """One watchdog run: (note for the report, actions). Updates only when a running limit differs from the profile.
     ``heavy_fn`` () -> '' or why a heavy job runs or is due (None: never heavy); ``windows_used_fn`` () -> Windows RAM
     use in percent or None; ``memory_used_fn`` () -> the container's memory use in MB or None (a lower memory limit waits
-    for it); ``vm_size_fn`` () -> the WSL VM's (MB, CPUs) or None (T-3804: the heavy profile needs the night size and
-    is clamped to what the VM has); ``live_used_fn`` () -> the other containers' memory use in MB or None (T-3863: the
+    for it); ``vm_size_fn`` () -> the WSL VM's (MB, CPUs) or None (the heavy profile is clamped to what the VM has); ``live_used_fn`` () -> the other containers' memory use in MB or None (T-3863: the
     heavy memory leaves it to the live services). A change writes one rest-log row; a failed update writes one row per failing streak
     (``new_state['jobs_cpu_failed']``) and is a report line on every run until it works, and nothing else happens to the
     container; a heavy profile held back by the Windows RAM ceiling writes one row per held streak."""
@@ -2766,8 +2753,7 @@ def jobs_cpu_step(inspect: list[dict] | None, state: dict, new_state: dict, conf
         why = heavy_fn() or ""
         if why:
             target = heavy_target(target, conf, why, windows_used_fn() if windows_used_fn is not None else None,
-                                  vm_size_fn() if vm_size_fn is not None else None, night_hold=vm_switch,
-                                  live_used_mb=live_used_fn() if live_used_fn is not None else None)
+                                  vm_size_fn() if vm_size_fn is not None else None, live_used_mb=live_used_fn() if live_used_fn is not None else None)
     host = row.get("HostConfig") or {}
     nano, memory = host.get("NanoCpus"), host.get("Memory")
     have_mb = memory / MIB if isinstance(memory, int) and memory > 0 else None
@@ -2871,7 +2857,7 @@ def deploy_rebuild_reason(batches_path: Path | None = None) -> str:
 
 def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, state_dir: Path = STATE_DIR, docker=None,
                   schedule_fn=_load_schedule, heavy_why: str = "", windows_used_fn=None,
-                  memory_used_fn=None, vm_size_fn=None, vm_switch: bool = False,
+                  memory_used_fn=None, vm_size_fn=None,
                   live_used_fn=None) -> tuple[int, str]:
     """T-3522 (14 Nov 00:2x: a rebuild started right after an off-market deploy sized its pool on the in-session CPUs
     compose gives a recreated jobs container): the watchdog's jobs step, run once and at once by Run-Docker.ps1 after an
@@ -2884,8 +2870,7 @@ def jobs_cpus_now(now: float, *, inspect_fn=None, conf: dict | None = None, stat
     note, _ = jobs_cpu_step(rows, {}, {}, conf if conf is not None else POLICY.load_conf(), now, blocked="",
                             dry_run=False, state_dir=state_dir, docker=docker, schedule_fn=schedule_fn,
                             heavy_fn=(lambda: heavy_why) if heavy_why else None, windows_used_fn=windows_used_fn,
-                            memory_used_fn=memory_used_fn, vm_size_fn=vm_size_fn, vm_switch=vm_switch,
-                            live_used_fn=live_used_fn)
+                            memory_used_fn=memory_used_fn, vm_size_fn=vm_size_fn, live_used_fn=live_used_fn)
     reason = note.get("reason", note.get("error", ""))
     done = note.get("result") == "changed" or (note.get("action") == "none" and str(reason).startswith("already"))
     line = f"Jobs CPU: {reason}" + (f" -> {note['result']}" if note.get("result") else "")
@@ -2935,7 +2920,7 @@ def meminfo_mb(text: str | None) -> tuple[float | None, float | None]:
     return values.get("MemAvailable"), values.get("MemTotal")
 
 
-def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict, expected: dict | None = None) -> dict:
+def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict) -> dict:
     """{level: ok | low | unknown, free_mb, total_mb, incident_mb}. Pure; ops.conf VM_FREE_INCIDENT_MB (UNCALIBRATED)."""
     try:
         floor = float(str(conf.get("VM_FREE_INCIDENT_MB", 1024)).strip())
@@ -2945,7 +2930,7 @@ def vm_memory_state(free_mb: float | None, total_mb: float | None, conf: dict, e
         return {"level": "unknown", "incident_mb": floor}
     state = {"level": "low" if free_mb < floor else "ok", "free_mb": round(free_mb), "incident_mb": floor,
              "total_mb": round(total_mb) if total_mb is not None else None}
-    warning = vm_size_warning(total_mb, conf, expected)
+    warning = vm_size_warning(total_mb, conf)
     if warning:
         state["size_warning"] = warning   # a warning only: never the level, never an incident or a hold
     return state
@@ -2986,34 +2971,45 @@ def machine_memory(windows_free_mb: float | None, windows_total_mb: float | None
 VM_SIZE_SLACK_MB = 1024
 
 
-def vm_size_warning(total_mb: float | None, conf: dict, expected: dict | None = None) -> str:
-    """T-3379 / T-3804: '' when the VM holds the size of the part of the day (``expected``: rest_cycle.vm_expected,
-    {"part", "memory_mb"}; None = the night size, ops.conf WSL_VM_NIGHT_MEMORY_MB), else one warning line: smaller (the
-    container limits are budgeted for it) or larger (the session size leaves Windows its room). Unknown or unset = ''.
-    ``expected["also_mb"]``: a second size that is right now (after the night's last rest time a stack started by a
-    deploy is already on the session size). ``expected["advice"]`` (T-3804, 19 Nov 2026: the old line said only "did
-    not happen or failed"): () -> what was tried and who acts next and when (rest_cycle.vm_advice), asked only when
-    the size is wrong. Pure but for that call."""
-    part = (expected or {}).get("part") or "night"
-    try:
-        budget = float(str((expected or {}).get("memory_mb") or conf.get("WSL_VM_NIGHT_MEMORY_MB", "")).strip())
-    except ValueError:
-        return ""
+def ideas_daily_restart(inspect: list[dict] | None, state: dict, new_state: dict, now: float, *, window: dict | None,
+                        blocked: str, docker, dry_run: bool) -> dict:
+    """Owner 10 Dec 2026: the ideas process grows day to day while nothing restarts it (9 Dec: 0.9 -> 1.2 GB in three
+    days), and with one WSL size no size switch restarts the stack. Once a session day, in the first minutes from
+    MORNING_START (before the session hold), an ideas container that has run for hours is restarted. Pure but ``docker``."""
+    done = state.get("ideas_restart_day")
+    new_state["ideas_restart_day"] = done
+    day, clock, start = ((window or {}).get(k) for k in ("day", "clock", "start"))
+    if blocked or dry_run or not (window or {}).get("session") or not clock or not start or done == day:
+        return {"action": "none", "reason": blocked or "not the morning of a session day, or done today"}
+    minutes = lambda text: int(text[:2]) * 60 + int(text[3:5])
+    if not 0 <= minutes(clock) - minutes(start) < IDEAS_RESTART_WINDOW_MIN:
+        return {"action": "none", "reason": "outside the first minutes of the morning start"}
+    for c in inspect or []:
+        labels = (c.get("Config") or {}).get("Labels") or {}
+        st = c.get("State") or {}
+        if labels.get("com.docker.compose.service") != "ideas" or st.get("Status") != "running":
+            continue
+        started = datetime.fromisoformat(str(st.get("StartedAt", ""))[:19] + "+00:00").timestamp()
+        if now - started < IDEAS_RESTART_MIN_UP_S:
+            break
+        new_state["ideas_restart_day"] = day
+        docker("restart", str(c.get("Name", "")).lstrip("/"))
+        return {"action": "restart", "reason": f"the ideas service ran for {(now - started) / 3600:.0f} h"}
+    return {"action": "none", "reason": "the ideas service is down or freshly started"}
 
-    def fits(size: float) -> bool:
-        return size - VM_SIZE_SLACK_MB <= total_mb <= size + REST.VM_SIZE_OVER_MB
-    also = (expected or {}).get("also_mb")
-    if total_mb is None or budget <= 0 or fits(budget) or (isinstance(also, (int, float)) and fits(float(also))):
+
+IDEAS_RESTART_WINDOW_MIN = 10          # technical: the watchdog runs about every minute
+IDEAS_RESTART_MIN_UP_S = 6 * 3600      # technical: a stack started this morning is fresh already
+
+
+def vm_size_warning(total_mb: float | None, conf: dict) -> str:
+    """'' when the VM holds the one size of deploy/ops.conf WSL_VM_MEMORY_MB (owner 10 Dec 2026: no day and night
+    size), else one warning line. Unknown or unset = ''. Pure."""
+    budget = _conf_number(conf, "WSL_VM_MEMORY_MB")
+    if total_mb is None or not budget or budget - VM_SIZE_SLACK_MB <= total_mb <= budget + REST.VM_SIZE_OVER_MB:
         return ""
-    key = f"WSL_VM_{part.upper()}_MEMORY_MB"
-    advice = (expected or {}).get("advice")
-    try:
-        said = advice() if callable(advice) else ""
-    except Exception:   # noqa: BLE001 - a warning line never breaks a watchdog run
-        said = ""
-    return (f"WSL VM has {round(total_mb)} MB, the {part} size is {key}={round(budget)}. "
-            + (said or "The automatic switch did not happen or failed (rest log, vm_size rows); off-market, with the "
-                       "stack at rest: scripts\\mm.ps1 vm-size"))
+    return (f"WSL VM has {round(total_mb)} MB, deploy/ops.conf WSL_VM_MEMORY_MB={round(budget)}: set memory= and "
+            "processors= in %USERPROFILE%\\.wslconfig and restart WSL and Docker Desktop (off-market).")
 
 
 def read_vm_meminfo(timeout: float = 15) -> str | None:   # pragma: no cover - a wsl.exe call on Windows
@@ -3042,7 +3038,7 @@ def vm_size_live() -> tuple[float, int] | None:   # pragma: no cover - docker in
 
 
 def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_run: bool, state_dir: Path,
-                    docker=None, meminfo_fn=None, windows_fn=None, expected: dict | None = None) -> dict:
+                    docker=None, meminfo_fn=None, windows_fn=None) -> dict:
     """One run: the body of <state>/heavy-work.json (written unless dry_run) plus the VM memory level. ``docker`` /
     ``meminfo_fn`` / ``windows_fn`` None (tests, off Windows) = nothing is called: no backtest seen, memory unknown.
     T-3202: ``windows_free_mb`` (scripts/heavy-run.sh holds test runs below WINDOWS_FREE_FLOOR_MB) and ``machine``
@@ -3060,7 +3056,7 @@ def heavy_work_step(inspect: list[dict] | None, conf: dict, now: float, *, dry_r
         text = meminfo_fn() if meminfo_fn is not None else None
     except (OSError, subprocess.SubprocessError):
         text = None
-    vm = vm_memory_state(*meminfo_mb(text), conf, expected)
+    vm = vm_memory_state(*meminfo_mb(text), conf)
     try:
         win_free, win_total = windows_fn() if windows_fn is not None else (None, None)
     except OSError:
@@ -3176,6 +3172,9 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                                      engine_down=bool(stalled), deploying=deploying,
                                      crashed_feed=freeze_held and collector_crashed(raw))
         actions += start_note.get("actions") or []
+        start_note["ideas_restart"] = ideas_daily_restart(
+            raw, state, new_state, now, window=window, blocked="a deploy is running" if paused or deploying else
+            "docker not answering" if stalled else "", docker=_docker, dry_run=dry_run or data_root != DATA_ROOT)
     except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
         start_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     # T-3598: a collector left stopped by a Docker / WSL restart (not a PC restart) is started like after a PC restart:
@@ -3313,25 +3312,17 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             heavy_fn=(lambda: jobs_heavy_why(conf)) if live else None,
             windows_used_fn=windows_used_pct if live else None,
             memory_used_fn=jobs_memory_used_mb if live else None,
-            vm_size_fn=vm_size_live if live else None,   # T-3804: never more than the VM has ...
-            vm_switch=REST.vm_switch_on(),                 # ... and, where the size switches, only on the night size
+            vm_size_fn=vm_size_live if live else None,   # never more than the VM has
             live_used_fn=live_containers_used_mb if live else None)   # T-3863: room left for the live services
         actions += jobs_cpu_actions
     except Exception as exc:   # noqa: BLE001
         jobs_cpu_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # owner 11 Nov 2026: never breaks a watchdog run; tests (another data root) call neither Docker nor WSL
         real = os.name == "nt" and data_root == DATA_ROOT
-        try:   # T-3804: the warning compares with the size of the part of the day
-            at_utc = datetime.fromtimestamp(now, timezone.utc)
-            expected = REST.vm_expected(at_utc, conf, _load_schedule(), state.get("rest"))
-            if expected is not None:   # 19 Nov 2026: a wrong size says what was tried and who acts next, and when
-                expected["advice"] = lambda: REST.vm_advice(at_utc, conf, _load_schedule(), state_dir)
-        except Exception:   # noqa: BLE001 - an unreadable schedule: the night size, as before
-            expected = None
         heavy_work = heavy_work_step(raw, conf, now, dry_run=dry_run, state_dir=state_dir,
                                      docker=_docker if real and not stalled else None,
                                      meminfo_fn=read_vm_meminfo if real else None,
-                                     windows_fn=windows_memory_mb if real else None, expected=expected)
+                                     windows_fn=windows_memory_mb if real else None)
     except Exception as exc:   # noqa: BLE001
         heavy_work = {"error": f"{type(exc).__name__}: {exc}"[:200], "vm": {"level": "unknown"}}
     heavy_work = with_held_line(heavy_work, jobs_cpu_note)
@@ -3366,26 +3357,8 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
             ai_demand = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
     rest_incidents = rest_incident_actions(rest_note)
-    if stalled or data_root != DATA_ROOT:   # tests: another data root, nothing starts
-        vm_size_note = {"action": "none", "reason": "docker not answering" if stalled else "not the production data root"}
-    else:
-        try:   # T-3804: alerts only (a failed switch; the wrong size in the session); never switches, never breaks a run
-            vm_size_note = REST.vm_size_step(state, new_state, conf, now, schedule=_load_schedule(),
-                                             have_fn=vm_size_live, state_dir=state_dir, dry_run=dry_run)
-        except Exception as exc:   # noqa: BLE001
-            vm_size_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
-    rest_incidents += vm_size_note.get("incidents") or []   # the existing alert path (System > Health)
     if engine_note.get("incident"):
         rest_incidents.append(engine_note["incident"])
-    if data_root == DATA_ROOT:
-        try:   # T-3804 (19 Nov 2026): a stack that is up on another size before a session morning; never breaks a run
-            vm_size_note["align"] = REST.align_step(
-                state, new_state, conf, now, schedule=_load_schedule(), have_fn=vm_size_live, resting=bool(resting),
-                busy=(f"Docker is not answering ({stalled})" if stalled else "a deploy is running (maintenance flag)"
-                      if paused else f"a deploy holds the deploy lock ({deploying})" if deploying else ""),
-                launch=REST.launch_hidden, state_dir=state_dir, dry_run=dry_run)
-        except Exception as exc:   # noqa: BLE001
-            vm_size_note["align"] = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     if data_root != DATA_ROOT:   # tests: another data root, nothing starts
         nightly_note = {"action": "none", "reason": "not the production data root"}
     else:
@@ -3397,7 +3370,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     if nightly_note.get("incident"):   # T-3486: a nightly launch that failed is its own incident row
         rest_incidents.append(nightly_note["incident"])
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
-              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "vm_size": vm_size_note, "start": start_note, "ai_firewall": ai_firewall,
+              "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note, "ai_firewall": ai_firewall,
               "deploying": deploying, "engine": engine_note,
               "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
               "ai_warm": model_load, "ai_unload": model_unload, "actions": actions,
@@ -3472,7 +3445,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs_cpus:
         code, line = jobs_cpus_now(time.time(), heavy_why=deploy_rebuild_reason(),
                                    windows_used_fn=windows_used_pct, memory_used_fn=jobs_memory_used_mb,
-                                   vm_size_fn=vm_size_live, vm_switch=REST.vm_switch_on(),
+                                   vm_size_fn=vm_size_live,
                                    live_used_fn=live_containers_used_mb)
         print(line)
         return code

@@ -72,7 +72,8 @@ def test_no_start_outside_the_window_after_the_rest_or_on_an_on_demand_host(tmp_
     assert launched == [] and not (tmp_path / rc.REST_LOG).exists()
 
 
-def test_the_ai_mode_switch_is_the_one_ai_mode_file(tmp_path):
+def test_the_ai_mode_switch_is_the_one_ai_mode_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "local_ai_start", lambda conf=None: True)   # the switch is off on this PC (10 Dec)
     data = tmp_path / "docker"
     (data / "watchdog").mkdir(parents=True)
     assert rc.ai_always(data) is False                                            # unset: on-demand (AiMode.ps1)
@@ -105,6 +106,7 @@ class StartHost:
 
 
 def test_mm_start_says_and_logs_the_local_ai_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(rc, "local_ai_start", lambda conf=None: True)   # the switch is off on this PC (10 Dec)
     data = tmp_path / "docker"
     (data / "watchdog").mkdir(parents=True)
     (data / "ai-mode").write_text("always", encoding="utf-8")
