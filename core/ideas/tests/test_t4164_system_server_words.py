@@ -118,3 +118,11 @@ def test_the_logs_count_which_incidents_need_a_human(tmp_path, monkeypatch):
     out = operations_logs.read(lambda: Conn(), tmp_path, now=now)
     assert out["pinned"]["incidents_total"] == 2 and out["pinned"]["incidents_need_you"] == 1
     assert json.dumps(out)    # serialisable
+
+
+def test_after_the_stock_close_data_freshness_follows_the_segment_still_trading():
+    engine = {**ENGINE, "market_data_state": "SESSION_CLOSED", "readiness": {"state": "READY", "in_session": True}}
+    live = st.freshness_block(engine, None, "session", None)
+    assert (live["word"], live["tone"], live["text"]) == ("Live", "info", "data is live")   # old: act, closed in session
+    engine["readiness"]["state"] = "NOT_READY"
+    assert st.freshness_block(engine, None, "session", None)["tone"] == "act"
