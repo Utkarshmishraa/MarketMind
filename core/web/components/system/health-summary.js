@@ -16,7 +16,7 @@ import {istClock, istClockLabel} from '@/lib/ist-format';
 import {readinessWords} from '@/lib/readiness';
 import {sessionVerdict} from './readiness-stages';
 import {plainText} from '@/lib/plain-words';
-import {overallParts} from './system-screens';
+import {overallParts, serviceCards, serviceFine} from './system-screens';
 import {sessionDayEra, sessionDayLine} from '@/lib/session-phase';
 
 const rec = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -103,6 +103,12 @@ export function readinessItem(x, figure = null) {
   return item(x.id, x.title, x.level, x.glance || LEVEL_WORDS[x.level], x.words, { figure: figure || kite, lines: x.lines || [], ...fix});
 }
 
+/** Picks the board cards that answer but are not fine, by the Services card's own rule (serviceFine). */
+function toCheck(board) {
+  const odd = new Set(serviceCards(board).filter(s => !serviceFine(s)).map(s => s.id.replace(/^svc-/, '')));
+  return c => c.resting !== true && c.starting !== true && !['FAULT', 'UNAVAILABLE'].includes(up(c.health)) && odd.has(String(c.id));
+}
+
 /** The Health KPI "Services n of m up" from the board's service cards (the AI is its own page; a resting or starting
  *  one is not up, and a starting one is not down: "6 of 7 · 1 starting"). */
 export function servicesFigure(board) {
@@ -112,9 +118,8 @@ export function servicesFigure(board) {
   // the board marks a service that does not answer yet inside its start window after a restart `starting`
   const starting = cards.filter(c => c.resting !== true && c.starting === true).length;
   const down = cards.filter(c => c.resting !== true && c.starting !== true && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))).length;
-  // T-3961 (System 17 Nov: tile '7 of 7 all up' beside the Services card 'Watch · 6 of 7 fine'): a service that answers
-  // with a warning is up but not fine, so the tile says how many to check instead of 'all up'
-  const warn = cards.filter(c => c.resting !== true && c.starting !== true && up(c.health) === 'WARN').length;
+  // T-3961 / T-4227: a service that answers but is not fine is up, so the tile says how many to check instead of 'all up'
+  const warn = cards.filter(toCheck(board)).length;
   const change = [down && `${down} down`, starting && `${starting} starting`, warn && `${warn} to check`].filter(Boolean).join(' · ');
   return {value: `${cards.length - resting - starting - down} of ${cards.length}`, change: change || (resting ? `${resting} resting` : 'all up')};
 }
@@ -129,7 +134,7 @@ export function servicesSentence(board) {
   const cards = list(board?.cards).filter(c => c?.id !== 'ai');
   const live = c => c.resting !== true && c.starting !== true;
   const groups = [['not answering', c => live(c) && ['FAULT', 'UNAVAILABLE'].includes(up(c.health))], ['starting after a restart', c => c.resting !== true && c.starting === true],
-    ['resting, by design', c => c.resting === true], ['answering with a warning', c => live(c) && up(c.health) === 'WARN']];
+    ['resting, by design', c => c.resting === true], ['answering, but to check', toCheck(board)]];
   const parts = groups.map(([words, pick]) => [words, cards.filter(pick).map(c => String(c.label || c.id))]).filter(([, names]) => names.length)
     .map(([words, names]) => `${words}: ${names.join(', ')}`);
   const fig = servicesFigure(board);
