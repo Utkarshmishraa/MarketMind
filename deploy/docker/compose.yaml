@@ -990,6 +990,7 @@ services:
       MARKET_TELEMETRY_URL: http://ideas:8001/api/ideas/operations/events
       MARKETMIND_TELEMETRY_TOKEN_FILE: /run/marketmind-telemetry/telemetry-token
       MM_LOG_FORMAT: text
+      MARKETMIND_BUILD_SHA: ${MARKETMIND_BUILD_SHA:-}   # the commit this container runs, like every other service
       AI_MARKET_DATA_URL: http://market-data:8004   # T-2775: the news tagger's stock names from the Kite instrument list
       AI_OLLAMA_URL: http://host.docker.internal:11434
       AI_OLLAMA_DOCKER_HOST: "1"

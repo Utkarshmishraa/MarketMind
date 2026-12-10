@@ -512,7 +512,7 @@ def test_python_services_send_telemetry_to_the_orchestrator_collector():
 def test_python_services_receive_the_build_commit_for_provenance():
     services = load_compose()["services"]
     for name, service in services.items():
-        if name not in NOT_MIA_PYTHON:
+        if name != "web":   # web requires the stamp (its own check); ai carries it too
             assert service["environment"]["MARKETMIND_BUILD_SHA"] == "${MARKETMIND_BUILD_SHA:-}", name
 
 
