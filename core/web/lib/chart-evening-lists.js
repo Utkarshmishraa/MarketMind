@@ -127,16 +127,19 @@ export function nextUpSection(read, {error = false, sectorOf = null} = {}) {
     items: picks.map(p => listRow(p, {prefix: 'next-up', live: p.live, sectorOf: of})).filter(Boolean), empty: 'Nothing near its level yet'};
 }
 
+/** What a re-searched rule is called ("(retuned)" did not say what had changed). */
+export const RETUNED = '(new settings searched)';
+
 /** T-3813 (owner 17 Nov 2026: the rail printed all 4,105 signals of 16 Nov row by row under raw rule text): a rule's
  *  plain name from its title, the rule's settings dropped ("Retune: RSI(9) through 50; F&O stocks, sample 1 in 4 ..."
- *  -> "RSI(9) through 50 (retuned)", "Options lane bearish PE scenarios in a NIFTY downtrend: S1 ..." -> "Options lane
+ *  -> "RSI(9) through 50 (new settings searched)", "Options lane bearish PE scenarios in a NIFTY downtrend: S1 ..." -> "Options lane
  *  bearish PE scenarios in a NIFTY downtrend", "My strategy (live): Stock breakout, DEMA 9/20, 45 min" -> "My strategy:
  *  Stock breakout, DEMA 9/20, 45 min"). The full title stays the heading's tooltip. */
 export function plainRuleName(title, rule = '') {
   const t = str(title) || str(rule) || 'Research rule';
   // "Retune (live My strategy banknifty-trend-calls-same-day): ..." names a saved strategy by its file name: say it in words
   const named = /^Retune \((?:live|research-status) My strategy ([^)]+)\)/i.exec(t);
-  if (named) return `${named[1].replace(/-/g, ' ')} (retuned)`;
+  if (named) return `${named[1].replace(/-/g, ' ')} ${RETUNED}`;
   // "Sideways-day filter: EMA 9/20 cross, 30 min breakout (live My strategy): ..." names the filter and what it filters
   const filter = /^(Sideways-day filter): ([^:]*?)(?: \(live My strategy\))?:/i.exec(t);
   if (filter) return `${filter[1]} on ${filter[2]}`;
@@ -147,16 +150,16 @@ export function plainRuleName(title, rule = '') {
   rest = rest.replace(/\s*\(the [^)]*\b(?:family|existing)\b[^)]*\)/gi, '').trim();
   if (!rest) rest = t;
   if (!m) return rest;
-  return /^retune$/i.test(m[1]) ? `${rest} (retuned)` : `My strategy: ${rest}`;
+  return /^retune$/i.test(m[1]) ? `${rest} ${RETUNED}` : `My strategy: ${rest}`;
 }
 
 const TIER_RANK = {PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2, 'NOT SCORED YET': 3};
 const signalWord = n => `${n.toLocaleString('en-IN')} signal${n === 1 ? '' : 's'}`;
 
-/** The fired signals as rail rows, ONE row per rule x name x side (a rule's lines, timeframes and stops that fired on the
- *  same name are one row with their count), grouped by the rule's plain name: the groups with an edge first, then the
- *  smaller groups (a strategy's own signals before a sweep's hundreds). Each row carries its group's name, full title,
- *  row count and signal count so the rail heads the group once with its count. */
+/** The fired signals as rail rows, ONE row per rule x name (a rule's lines, timeframes and stops that fired on the
+ *  same name are one row with their count; a name that fired up and down is one row saying both ways), grouped by the
+ *  rule's plain name: the groups with an edge first, then the smaller groups (a strategy's own signals before a sweep's
+ *  hundreds). Each row carries its group's name, full title, row count and signal count so the rail heads the group once. */
 export function firedRows(fired) {
   const groups = new Map();
   for (const x of list(fired)) {
@@ -165,21 +168,21 @@ export function firedRows(fired) {
     const rule = str(x.rule) || str(x.title);
     const g = groups.get(rule) || {rule, name: plainRuleName(x.title, x.rule), title: str(x.title), tier: str(x.tier), rows: new Map(), signals: 0};
     g.signals += 1;
-    const k = `${symbol}|${str(x.side)}`;
-    const r = g.rows.get(k) || {x, symbol, side: str(x.side), levels: [], signals: 0};
+    const r = g.rows.get(symbol) || {x, symbol, sides: new Set(), levels: [], signals: 0};
+    r.sides.add(str(x.side));
     r.signals += 1;
     if (isNum(x.level) && !r.levels.includes(x.level)) r.levels.push(x.level);
-    g.rows.set(k, r);
+    g.rows.set(symbol, r);
     groups.set(rule, g);
   }
   const ordered = [...groups.values()].sort((a, b) => (TIER_RANK[a.tier] ?? 4) - (TIER_RANK[b.tier] ?? 4) || a.rows.size - b.rows.size || a.name.localeCompare(b.name));
   return ordered.flatMap(g => [...g.rows.values()].map(r => {
-    // T-4311 item 4 (live 20 Nov: '360ONE Down / 360ONE Up' side by side in one rule): a name that fired both ways in one rule says so
-    const opposite = [...g.rows.values()].some(o => o.symbol === r.symbol && o.side !== r.side);
+    // T-4311 item 4 (live 10 Dec: '360ONE Down / 360ONE Up' side by side): both ways is one row that gives no direction
+    const side = r.sides.size > 1 ? 'both ways' : [...r.sides][0];
     const level = r.levels.length === 1 ? `level ${fixed(r.levels[0])}`
       : r.levels.length > 1 ? `levels ${fixed(Math.min(...r.levels))} to ${fixed(Math.max(...r.levels))}` : '';
-    return {...row(`fired:${g.rule}:${r.symbol}:${r.side}`, r.symbol, r.side,
-      [level, signalWord(r.signals), opposite ? 'also fired the other way in this rule' : '', `${tierWords(r.x.tier)[0]} on past data`].filter(Boolean).join(' · ')),
+    return {...row(`fired:${g.rule}:${r.symbol}`, r.symbol, side,
+      [level, signalWord(r.signals), r.sides.size > 1 ? 'no direction from this rule' : '', `${tierWords(r.x.tier)[0]} on past data`].filter(Boolean).join(' · ')),
     group: g.name, groupTitle: g.title, groupRows: g.rows.size, groupSignals: g.signals};
   }));
 }
