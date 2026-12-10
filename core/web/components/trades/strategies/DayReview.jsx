@@ -120,7 +120,8 @@ export function ruleLabel(key) {
   const at = Math.max(text.lastIndexOf(' - '), text.lastIndexOf(' · '));
   const head = at > 0 ? text.slice(0, at + 3) : '', tail = at > 0 ? text.slice(at + 3) : text;
   const named = familyName(tail);
-  return named ? `${head}${named}` : text;
+  // T-4309 (live 10 Dec: 'F&O breakout/breakdown · Fno breakdown'): a tail that already says the group's words stands alone
+  return named ? (named.startsWith('F&O ') && head.startsWith('F&O ') ? named : `${head}${named}`) : text;
 }
 
 function ByGroup({title, groups}) {

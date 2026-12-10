@@ -186,8 +186,8 @@ def positioning(chain: Any, atm: Any, cfg: dict, *, pcr_bias: str | None, buildu
                        + ", so there is no option positioning to read", facts=quiet, source=source, as_of=as_of)
     if min(traded.values()) <= 0:
         return missing("positioning", "no " + ("call or put" if max(traded.values()) <= 0 else "call" if traded["CE"] <= 0 else "put")
-                       + " of the served option chain has traded today, so its open positions are not read as today's"
-                       " positioning", facts=quiet, source=source, as_of=as_of)
+                       + " of the served option chain has traded in the session it shows, so its open positions are not read"
+                       " as positioning", facts=quiet, source=source, as_of=as_of)
     # T-4222 (live 19 Nov 2026: NIFTY Next 50 voted "put-call ratio 0.145 leans down" with an ATM IV of 99.4, marked OK, on a
     # chain whose strikes near the price had no trades, while the Option chain page said its near-price positions are not
     # read): the chain's own answer (market-data no_direction, the one rule of the Option chain page: not live, or no

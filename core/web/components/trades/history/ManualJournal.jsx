@@ -14,6 +14,7 @@ import {F} from '@/lib/desk-shared';
 import {useIdeaList} from '@/components/dashboard/useDashboardData';
 import WarningTooltip from '@/components/ui/WarningTooltip';
 import ManualTable from './ManualTable';
+import {shortContract} from '../trades-words';
 import styles from './Journal.module.css';
 import {Chip} from '@/components/ui';
 
@@ -79,7 +80,7 @@ export default function ManualJournal({session: sessionProp, schedule = null}) {
     const fno = ideas.data?.fno || {};
     return [...(fno.calls || []), ...(fno.puts || [])].filter(i => i.idea_id && i.contract_to_watch)
       .map(i => ({id: i.idea_id, contract: i.contract_to_watch.tradingsymbol || i.contract_to_watch.label || i.symbol,
-        label: `${i.contract_to_watch.label || i.contract_to_watch.tradingsymbol || i.symbol}${i.entry_at ? ` ${istClock(i.entry_at)}` : ''}`,
+        label: `${shortContract(i.contract_to_watch.label || i.contract_to_watch.tradingsymbol || i.symbol)}${i.entry_at ? ` ${istClock(i.entry_at)}` : ''}`,
         lotSize: i.contract_to_watch.lot_size}));
   }, [ideas.data]);
   const set = key => e => setForm(v => ({...v, [key]: e.target.value}));
