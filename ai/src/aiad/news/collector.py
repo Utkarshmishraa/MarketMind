@@ -310,7 +310,7 @@ _OTHER_ENTITY = re.compile(r"\s+(securities|life|cards?|mutual funds?|mf|amc|gen
 # Sensex, the exchange's index, like "BSE Sensex".
 _EXCHANGE_BEFORE = re.compile(r"(?<![a-z0-9])(nse\s*(/|&|,|-)\s*|nse (and|or) |(on|at|from|via)( the)? |30[- ]share )$")
 _EXCHANGE_AFTER = re.compile(r"('s)?(\s*(/|&|,|-)\s*nse|\s+(and|or)\s+nse|\s+sensex|\s*-?\s*listed|\s+(filings?|"
-                             r"500|100|200|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
+                             r"500|100|200|largemid|largemidcap|midcap|smallcap|largecap|small ?cap|mid ?cap|index|indices|data|website|"
                              r"portal|notice|circular|platform|sme|star mf|bulk deal|block deal|closing|benchmark|"
                              r"barometer|gauge)"
                              r")(?![a-z0-9])")

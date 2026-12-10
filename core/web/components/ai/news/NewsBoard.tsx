@@ -44,6 +44,9 @@ import StoryBriefing from './StoryBriefing';
 import {useNewsMine} from './useNewsMine';
 import {newsCardPlan, newsKpis, ROWS_IN_CARD, worldCardPlan, worldKpis, type CardPlan} from './news-screens';
 import {aboutNames, storiesOn} from '@/lib/story-match';
+import {indexEntry} from '@/lib/indices.js';
+import Brief, {briefTitle} from '@/components/changes/Brief';
+import {useShellAccess} from '@/lib/use-shell-status';
 import {ALL_INDICES as INDICES} from '@/components/chart/quick-contract';   // T-3660: every recorded index
 import own from './News.module.css';
 import {useAiHidden, withoutAiSummaries} from '@/lib/ai-visibility';
@@ -213,7 +216,7 @@ export function NewsToolbar({windowHours, onWindow, search, onSearch, linkedOnly
   focus?: string; allHref?: string; filters?: ReactNode; filterCount?: number; world?: boolean}) {
   const on = filterCount + (!world && linkedOnly ? 1 : 0);
   return <div className={own.toolbar} role="search" aria-label="Find stories" data-testid="news-toolbar">
-    {focus ? <span className="ui-chip" data-testid="news-focus">Only {focus} · <a href={allHref}>Show all</a></span> : null}
+    {focus ? <span className="ui-chip" data-testid="news-focus">Only {indexEntry(focus)?.label || focus} · <a href={allHref}>Show all</a></span> : null}
     <input className={own.search} type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder="Search headlines" aria-label="Search headlines" />
     <select value={windowHours} onChange={(e) => onWindow(Number(e.target.value))} aria-label="Publication window">
       {WINDOWS.map((w) => <option key={w.hours} value={w.hours}>{w.label}</option>)}
@@ -313,6 +316,7 @@ export function firstAnswerStatus({feedPending, feedError, world = false, minePe
 
 export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' | 'world'; symbol?: string}) {
   const focus = symbol.trim().toUpperCase();
+  const focusName: string = (focus && indexEntry(focus)?.label) || focus;   // an index reads by its name, never its code
   const client = useQueryClient();
   const [now, setNow] = useState(() => Date.now());
   const [windowHours, setWindowHours] = useState<number>(72);
@@ -424,11 +428,13 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   // UI WP-2 (spec N2): News › World is the world feed by where it matters (India effect, US, rest of the world), with
   // its own figures; your trades, today's ideas and India's index chips are India's (./news-screens worldCardPlan)
   const world = tab === 'world';
+  const access = useShellAccess();   // the brief is the owner's read (as on Home)
   const updating = pages.some((p) => p.isPlaceholderData) || heldRead.isPlaceholderData || heldMore.some((q) => q.isPlaceholderData);
   const planInput = {status: firstAnswerStatus({feedPending: first.isPending, feedError: first.isError, world,
       minePending: reads.some(([, , pending]) => pending), heldPending: Boolean(heldAbout) && heldRead.isPending}),
     error: first.error instanceof Error ? first.error.message : '', loaded: feed.loaded, matching: feed.matching,
     refreshing: feed.refreshing, noSources: feed.noSources, mineState, unread,
+    partial: feed.hasMore ? {loaded: feed.loaded, total: feed.total} : undefined,
     narrowed: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus) || linkedOnly};
   const plans = world ? worldCardPlan(feed.stories, planInput) : newsCardPlan(view, planInput);
   const busy = refreshing || feed.refreshing;
@@ -461,13 +467,17 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const firstBody = bodies[0] as (NewsPageBody & {freshness?: {status?: string; source?: string; reason?: string; asOf?: string}}) | undefined;
   const state = newsState({error: first.isError ? (first.error instanceof Error ? first.error.message : 'read failed') : '',
     total: Number(firstBody?.total || 0), matching: feed.matching, items: bodies.flatMap((b) => (b?.items || []) as Array<{marks?: unknown}>),
-    freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus), focus: focus || undefined});
+    freshness: firstBody?.freshness || null, filtersOn: filtersOn(filters) || Boolean(search.trim()) || Boolean(focus), focus: focusName || undefined});
   const top = <>{toolbar}{first.isPending ? null : <NewsStateChip state={state} />}</>;
   const label = tab === 'india' ? 'News · India' : 'News · World';
+  // T-3750: the same brief of the hour Home shows, on India's whole page, joining once the page's own cards are in
+  const briefKind = closed ? 'aftermarket' : 'premarket';
+  const brief: GridCard[] = world || focus || access === 'tester' || planInput.status !== 'ok' ? []
+    : [{id: 'brief', title: briefTitle(briefKind), urgency: 'info', body: <Brief kind={briefKind} />}];
   return (
     <main className={own.screen} data-page="news" data-tab={tab}>
       <h1 className="ui-sr">{label}</h1>
-      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={plans.map((p) => toCard(p, now, failuresFor(p), ['other', 'mine'].includes(p.id) ? holdingsNote : null, updating))} />
+      <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={[...brief, ...plans.map((p) => toCard(p, now, failuresFor(p), ['other', 'mine'].includes(p.id) ? holdingsNote : null, updating))]} />
     </main>
   );
 }

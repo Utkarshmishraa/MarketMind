@@ -54,7 +54,9 @@ export function companyFacts(mood, entry = null) {
   const price = partOf(mood, 'price');
   return {symbol: mood.symbol, stories, items, say: stories + items.length, classes, window: nf.window_hours || 24,
     tone: toneWords(nf.tone), newsLean: news ? LEAN(news.reading) : '', newsSource: news?.source || '', when: news?.read_label || '',
-    price: price && price.reading != null ? `${price.reason} · ${LEAN(price.reading)}` : price?.reason || '',
+    // a closed market's price is named by its day (the mood's own 'As of the close, Wed 09 Dec'), never as the latest
+    price: [price && price.reading != null ? `${price.reason} · ${LEAN(price.reading)}` : price?.reason || '',
+      price && mood.market_closed ? mood.as_of_label : ''].filter(Boolean).join(' · '),
     against: (mood.against || []).filter(a => !/breadth|volatility/i.test(a)).join(', ').toLowerCase()};
 }
 

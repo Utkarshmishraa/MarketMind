@@ -63,24 +63,24 @@ const NAME_COLUMNS: Column<NameRow>[] = [
 ];
 const NAME_FACE = ['symbol', 'items', 'next1'];
 
+/** One story reads in one column (headline, when and who, label, price effects), so no card width squeezes the headline
+ *  into a strip or cuts a column off; the other measures open under "More". */
 const ITEM_COLUMNS: Column<ItemRow>[] = [
-  {key: 'time', header: 'Published (IST)', label: 'Published', render: (r) => <span title={r.published}>{r.time}</span>, sortValue: (r) => r.at},
-  {key: 'title', header: 'Story', render: (r) => {
+  {key: 'title', header: 'Story', sortValue: (r) => r.at, render: (r) => {
     const href = safeHttpUrl(r.url);
     return <span className={own.cell}>
       <span className={own.cellHead}>{href ? <a href={href} target="_blank" rel="noreferrer">{r.title}</a> : r.title}</span>
-      <span className={own.cellSub}>{r.publisher || 'Source not stored'}</span>
+      <span className={own.cellSub}><span title={r.published}>{r.time}</span> · {r.publisher || 'Source not stored'} <Chip tone={r.sentimentTone}>{r.sentiment}</Chip></span>
+      {r.effects.length
+        ? <span className={own.effects}><span className={own.cellSub}>Next session vs market</span>{r.effects.map((e) => <span key={e.symbol}><b>{e.symbol}</b> <span className="ui-tone" data-tone={e.tone1}>{e.next1}</span></span>)}</span>
+        : <span className={own.cellSub}>no traded company named</span>}
     </span>;
   }},
-  {key: 'sentiment', header: 'Label', render: (r) => <Chip tone={r.sentimentTone}>{r.sentiment}</Chip>, sortValue: (r) => r.sentiment},
-  {key: 'effects', header: 'Next session vs market', label: 'Next session vs market', render: (r) => (r.effects.length
-    ? <span className={own.effects}>{r.effects.map((e) => <span key={e.symbol}><b>{e.symbol}</b> <span className="ui-tone" data-tone={e.tone1}>{e.next1}</span></span>)}</span>
-    : <span className={own.cellSub}>no traded company named</span>)},
   {key: 'companies', header: 'Companies named', render: (r) => r.companies},
   {key: 'session', header: 'Counts on session', render: (r) => r.session},
   {key: 'next3', header: 'Next 3 sessions vs market', label: 'Next 3 sessions vs market', render: (r) => r.next3},
 ];
-const ITEM_FACE = ['time', 'title', 'sentiment', 'effects'];
+const ITEM_FACE = ['title'];
 
 /** The page's cards from ai's view (exported for the page test). */
 export function drishtiCards(body: DrishtiBody): GridCard[] {

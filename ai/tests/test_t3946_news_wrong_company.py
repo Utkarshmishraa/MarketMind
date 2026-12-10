@@ -123,3 +123,11 @@ def test_price_pages_and_recruitment_exams_are_not_news():
                   "Mahindra Last Mile Mobility wins Earthshot Prize 2026 for clean mobility",
                   "IPO-bound firm appoints former SBI chairman to its board"):
         assert not grouping.is_not_news({**_row("e", title, "2026-11-18T05:00:00+00:00"), "symbols": ["SBIN"]}), title
+
+
+def test_an_etf_with_a_ratio_in_its_name_is_not_the_exchange_company():
+    """Live 10 Dec: "Edelweiss BSE LargeMid (60:40) ... ETF: NAV as on ..." under BSE Ltd: the ratio's colon cut the
+    filer's name before "ETF", and "BSE LargeMid" is the exchange's index."""
+    title = "Edelweiss BSE LargeMid (60:40) Stable Dividend 50 ETF: NAV as on 09.12.2026"
+    for filing in (True, False):
+        assert collector.story_tags(False, title, "", NAMES, filing=filing)["symbols"] == []

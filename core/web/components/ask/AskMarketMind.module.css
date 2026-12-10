@@ -1,5 +1,4 @@
-/* T-2450 Ask MarketMind: the floating button (bottom right, every page) and its panel. Out of the way on a phone: a
-   small round button; the panel is a bottom sheet over the page. Colours and sizes are the shared layout tokens. */
+/* T-2450 Ask MarketMind: the floating button (bottom right, every page) and its panel. On a phone no floating button; the panel is a bottom sheet over the page. Colours and sizes are the shared layout tokens. */
 .fab { position: fixed; right: 16px; bottom: 16px; z-index: 80; display: inline-flex; align-items: center; gap: var(--sp3);
   padding: var(--sp4) 14px; border: 1px solid var(--lineStrong); border-radius: var(--r-pill); background: var(--panel); color: var(--text);
   font: inherit; font-size: var(--f14); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-pop); }
@@ -51,10 +50,8 @@
 .send:disabled { opacity: .6; cursor: default; }
 
 @media (max-width: 599px), (max-width: 1023px) and (max-height: 500px) and (orientation: landscape) {
-  .fab { right: 10px; bottom: 10px; padding: 0; width: 40px; height: 40px; justify-content: center; }
-  .fab { transition: transform .18s ease; }
-  .fab[data-away='true'] { transform: translateY(calc(100% + 24px)); }   /* T-3950: out of the way while scrolling down, back on scrolling up */
-  .fabText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* a button floating over a phone's page always covers a row: Ask opens from the header's ? menu (HelpMenuBody) */
+  .fab { display: none; }
   .panel { left: 0; right: 0; bottom: 0; width: auto; max-height: 85dvh; border-radius: 12px 12px 0 0; }
   .form { grid-template-columns: minmax(0, 1fr) auto; }
   .subject { grid-column: 1 / -1; }

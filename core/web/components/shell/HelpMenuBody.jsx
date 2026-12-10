@@ -1,6 +1,7 @@
 // T-2524: the header ? menu's items, loaded when the menu first opens (Strip.jsx HelpMenu keeps the button, the state
 // and the popover behaviour). The version line goes through the one plain-words map (T-1473), which is no longer in the
 // shell every page loads first.
+import {openAsk} from '@/lib/ask-open';
 import {plainText} from '@/lib/plain-words';
 import {NO_ORDERS_LINE} from './model';
 import styles from './Shell.module.css';
@@ -8,6 +9,7 @@ import styles from './Shell.module.css';
 export default function HelpMenuBody({learn, onLearn, density, onDensity, pick, onAbout, onHelp, onTour, version}) {
   return (
     <>
+      <button type="button" className="ui-plain" role="menuitem" data-control="ask" onClick={pick(() => openAsk())}>Ask MarketMind</button>
       <button type="button" className="ui-plain" role="menuitem" data-control="about" onClick={pick(onAbout)}>About this page</button>
       <button type="button" className="ui-plain" role="menuitem" data-control="help" onClick={pick(onHelp)}>Help: keyboard shortcuts</button>
       <button type="button" className="ui-plain" role="menuitem" data-control="tour" onClick={pick(onTour)}>Tour of the screen</button>
