@@ -6,6 +6,8 @@ The tests COUNT the builds; they fail on the old code, which built on every read
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import date
 
 from trades import personal_closed
@@ -54,3 +56,41 @@ def test_a_write_to_the_store_or_the_kept_time_running_out_builds_again(world, m
     clock["now"] += personal_closed.CLOSED_KEPT_S + 1
     tracker.closed_trades(DAY, date(2026, 10, 18))
     assert list(tracker._closed_kept) == [(DAY, date(2026, 10, 18))]   # an answer past its bound is never served, so never held
+
+
+def test_a_rewritten_leg_is_the_only_one_the_history_builds_again(world, monkeypatch):  # noqa: F811
+    """T-4204 / T-3791 (live 9 Dec 2026: ten threads rebuilding every stored leg after each pass): only a row written
+    since the last build is built again, and the answer equals a build from nothing."""
+    repo, tracker = _recorded(world)
+    monkeypatch.setattr(type(tracker), "_hist_cache", None)
+    costs = tracker._costs_cfg()
+    first = tracker._history_by_day(costs)
+    built = []
+    real = tracker._history_leg
+    monkeypatch.setattr(tracker, "_history_leg", lambda pos, cfg: built.append(pos["id"]) or real(pos, cfg))
+    assert tracker._history_by_day(costs) is first and not built
+    with repo.connect() as conn:
+        ident = conn.execute("SELECT id FROM personal_positions ORDER BY rowid LIMIT 1").fetchone()[0]
+        conn.execute("UPDATE personal_positions SET updated_at='2026-10-16T15:00:00+00:00' WHERE id=?", (ident,))
+    again = tracker._history_by_day(costs)
+    assert built == [ident] and again is not first
+    tracker._hist_cache = None
+    assert tracker._history_by_day(costs) == again
+
+
+def test_callers_that_arrive_together_wait_for_one_closed_build(world, monkeypatch):  # noqa: F811
+    _, tracker = _recorded(world)
+    builds, real = [], tracker._closed_trades
+
+    def slow(start, end):
+        builds.append(1)
+        time.sleep(0.2)
+        return real(start, end)
+
+    monkeypatch.setattr(tracker, "_closed_trades", slow)
+    threads = [threading.Thread(target=tracker.closed_trades, args=(DAY, DAY)) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(builds) == 1

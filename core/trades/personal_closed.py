@@ -35,7 +35,12 @@ class ClosedMixin:
         T-4199 (live 20 Nov 2026: day-score p95 4.5 s, 280-520 ms a read): every caller (day score, analytics, record by
         kind, the Trades view) rebuilt EVERY closed leg's whole view on each read. The answer is kept per range while the
         store's change marker (``_closed_marker``) and the costs config version are the same, for at most CLOSED_KEPT_S (a
-        contract's expiry passes by the clock, which the marker cannot see); each caller gets its own copy."""
+        contract's expiry passes by the clock, which the marker cannot see); each caller gets its own copy.
+        T-4204: callers that arrive together wait for one build."""
+        with self._closed_lock:
+            return self._closed_one(start, end)
+
+    def _closed_one(self, start: date, end: date) -> dict:
         key = (start, end)
         marker = (self._closed_marker(), (self._costs_cfg() or {}).get("config_version"))
         now = self._monotonic()
