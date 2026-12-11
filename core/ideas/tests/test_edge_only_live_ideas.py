@@ -44,9 +44,9 @@ def test_a_file_without_the_block_holds_by_default(tmp_path):
     assert fs.edge_hold(fs.load(path), "MY_X", "Not graded") == fs.NO_EDGE_WORDS
 
 
-def test_the_shipped_file_lets_only_a_listed_family_alert():
+def test_the_shipped_file_lets_only_a_proven_or_listed_family_alert():
     cfg = fs.load()
-    assert not cfg.problems and cfg.edge_on and cfg.edge_grades == frozenset() and cfg.edge_families == {}
+    assert not cfg.problems and cfg.edge_on and cfg.edge_grades == {"Proven"} and cfg.edge_families == {}
     assert set(cfg.edge_symbols) == {"STAGED_BREAKOUT"}
 
 

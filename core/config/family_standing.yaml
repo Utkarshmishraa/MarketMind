@@ -62,7 +62,9 @@ live_edge:
   enabled: true
   # Owner 11 Dec 2026 ("only staged"): a research grade of the index move no longer makes a family live by itself; only a family
   # listed below alerts. Replayed on the paper ledger, the stricter record rule left the staged index call alone.
-  grades: []
+  # Same day, after the merge ("now also let proven put setups alert"): a Proven research grade counts again, Small edge does
+  # not. MEASURED then: no put setup graded Proven, and none of 13 put groups on the paper ledger passed the proof rule.
+  grades: ["Proven"]
   families:
     # Owner 11 Dec 2026 ("good ideas I can trade now ... I trust the setup that sometimes works from Liquide"): the staged index
     # call (break of the level, entry on the option's pullback high). MEASURED, paper ledger on recorded option quotes, 22 Oct -
