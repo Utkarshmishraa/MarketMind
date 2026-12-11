@@ -35,14 +35,14 @@
 - T-4393 P1 (in review): Failed jobs and a broker permission error
 - T-4395 P1 (blocked): 2027 market holiday list: alerts blocked from 1 January
 - T-4400 P1 (todo): Send an export of Arjun's chat
-- T-4434 P1 (todo): Review: Home
-- T-4435 P1 (todo): Review: Ideas
-- T-4436 P1 (todo): Review: Trades: Open and Day review
-- T-4437 P1 (todo): Review: Trades: History, Strategies, Holdings
-- T-4438 P1 (todo): Review: Option chain
-- T-4439 P1 (todo): Review: Charts
-- T-4440 P1 (todo): Review: News
-- T-4441 P1 (todo): Review: Research: Strategies, backtest results, Paper, Day review
+- T-4434 P1 (in review): Review: Home
+- T-4435 P1 (in review): Review: Ideas
+- T-4436 P1 (in review): Review: Trades: Open and Day review
+- T-4437 P1 (in review): Review: Trades: History, Strategies, Holdings
+- T-4438 P1 (in review): Review: Option chain
+- T-4439 P1 (in review): Review: Charts
+- T-4440 P1 (in review): Review: News
+- T-4441 P1 (in review): Review: Research: Strategies, backtest results, Paper, Day review
 - T-4442 P1 (in review): Review: System and Logs
 - T-4443 P1 (in review): Review: Code review of trading rules and backtest (core/ideas, core/backtest)
 - T-4444 P1 (todo): Review: UI layout on every page: no gaps, nothing cut off or hidden
@@ -58,7 +58,7 @@
 
 **In-session checks pending** (1; open tickets whose notes say Monday or in session):
 
-- T-4440 (todo): Review: News
+- T-4440 (in review): Review: News
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
