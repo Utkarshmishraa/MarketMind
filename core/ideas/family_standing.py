@@ -139,22 +139,21 @@ _MARKET_TODAY: dict = {}
 
 
 def market_today(today: date | None = None) -> str | None:
-    """"up", "sideways" or "down": the backtest's own label (backtest.selection.regime.trend on NIFTY's day candles before
+    """"up", "sideways" or "down": the backtest's own label (shared.contracts.daily_trend.trend on NIFTY's day candles before
     ``today``), so a setup is live only in the market type its record was measured in. None while it cannot be read or the
     candles do not reach the last session: the setup then stays on paper."""
     day = today or clk.today()
     if day in _MARKET_TODAY:
         return _MARKET_TODAY[day]
     try:
-        from backtest.selection import load_config as selection_config
-        from backtest.selection.regime import before, trend
+        from shared.contracts.daily_trend import before, trend
         from ideas.config import trading_db_path
         from ideas.ideas.my_strategies import market_of_label
         from ideas.ideas.store import IdeaStore
         bars = before(IdeaStore(trading_db_path(), "live").daily_bars("NIFTY_50"), day)
         if not bars or bars[-1].session < previous_session(day):
             return None
-        word = market_of_label(trend(bars, selection_config())["trend"])
+        word = market_of_label(trend(bars, load_yaml(DEFAULT_CONFIG.with_name("selection.yaml")))["trend"])
     except Exception as exc:  # noqa: BLE001 - an unreadable market is never guessed: the setup stays on paper
         _log.warning("market_today_unreadable error=%s", f"{type(exc).__name__}: {exc}"[:200])
         return None

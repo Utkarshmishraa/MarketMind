@@ -16,7 +16,8 @@ from backtest.selection.dataset import MarketCache, build_dataset, read_dataset,
 from backtest.selection.features import Signal, UniverseSession, known_bars
 from backtest.selection.model import fit, score_rows
 from backtest.selection.news_features import NO_COVERAGE, OK, UNAVAILABLE, NewsFeatures
-from backtest.selection.regime import session_regime, trend
+from backtest.selection.regime import session_regime
+from shared.contracts.daily_trend import trend
 from backtest.selection.walkforward import run
 
 SESSION = date(2026, 10, 1)

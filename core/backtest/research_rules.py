@@ -584,14 +584,14 @@ _MARKET: dict = {}
 
 def market_of(nifty: list) -> dict[str, str]:
     """NIFTY's market type per session of ``nifty`` (its day bars): THE backtest regime label (T-3346 / T-3388: one market-type classifier,
-    ``backtest.selection.regime.trend`` as of the previous close, the gate cells' and ``Data.market_type``'s TREND_UP / RANGE / TREND_DOWN;
+    ``shared.contracts.daily_trend.trend`` as of the previous close, the gate cells' and ``Data.market_type``'s TREND_UP / RANGE / TREND_DOWN;
     "unknown" while it is UNAVAILABLE). Reads only bars before each session. Memoised per process on the bars given."""
     if not nifty:
         return {}
     key = (len(nifty), nifty[0].session, nifty[-1].session)
     if _MARKET.get("key") != key:
         from backtest.selection import load_config as selection_config
-        from backtest.selection.regime import UNAVAILABLE, trend
+        from shared.contracts.daily_trend import UNAVAILABLE, trend
         config = selection_config()
         out = {}
         for i, b in enumerate(nifty):
