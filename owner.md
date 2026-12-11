@@ -78,11 +78,10 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
   IST via `ideas.clock`), never its own clock rule or a hard-coded time. Off-market a service serves its last
   good data labelled and never blocks a read on a source that cannot change; in session freshness rules apply; an
   unverified day fails closed.
-- **Session hold (owner, 17 Nov 2026).** A gated `scripts/mm.ps1 deploy <sha>` runs any time; inside 08:15–15:45 IST on
-  trading days (one window: `deploy/ops.conf` FREEZE_START/END) it restarts only the app services the change reaches,
-  market-data only with the owner's written reason (`-OwnerReason`), never the collector, and never a split of shared
-  code across services without the owner's word. Held in that window: `deploy collector`, heavy jobs and rebuilds, the
-  full suite and nightly, the compaction, any WSL shutdown, `mm rest`.
+- **No hold on deploys (owner, 11 Dec 2026).** `deploy/ops.conf` `DEPLOY_SESSION_HOLD=0`: a gated deploy, rollback or
+  collector deploy runs at any time, market hours included (a collector restart then loses the ticks of the time it is
+  down: say so first). `1` brings back the 17 Nov rules. Still held 08:15–15:45 IST on trading days: heavy jobs and
+  rebuilds, the full suite and nightly, the compaction, any WSL shutdown, `mm rest`.
 - **Data collection is never touched by a deploy (owner, 28-29 Oct 2026, T-2123).** The collector runs
   in its own compose project `<stack>-feed` with its own image; `scripts/mm.ps1 deploy collector <sha>` is the ONLY way
   to change it, refused 08:15–15:45 IST on trading days (shared.session) with no override. No app deploy, rollback,

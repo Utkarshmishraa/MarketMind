@@ -143,10 +143,10 @@ function Assert-MmSessionUnchanged([string]$Stage) {
     # deploy restarts only the services a change reaches). -StartOnly and the dev stack are not changes in session.
     if ($Stack -ne 'prod' -or $StartOnly) { return }
     $opened = $null
-    if ($Action -eq 'feed-up') { $h = Get-CollectorDeployHold -Now $Now; if ($h.Held) { $opened = $h } }
+    if ($Action -eq 'feed-up') { $h = Get-DeployHold -Now $Now -Collector; if ($h.Held) { $opened = $h } }
     elseif ($Action -eq 'feed-down') { $h = Get-ChangeFreezeHold -Now $Now; if ($h.Held) { $opened = $h } }
     elseif ($Action -in @('up', 'build', 'down') -and -not $script:SessionAtStart -and -not $AllowInSession) {
-        $h = Get-ChangeFreezeHold -Now $Now; if ($h.Held) { $opened = $h }
+        $h = Get-DeployHold -Now $Now; if ($h.Held) { $opened = $h }
     }
     if (-not $opened) { return }
     if ($maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
@@ -169,7 +169,7 @@ if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     # nothing), so it is allowed any time. 4 Nov 08:38 IST: refusing it for a running collector made `mm start` report
     # "collector start FAILED" while the collector ran healthy on its recorded image.
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    $feedHold = Get-CollectorDeployHold -Now $Now
+    $feedHold = Get-DeployHold -Now $Now -Collector
     if ($feedHold.Held -and -not $StartOnly) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
@@ -188,7 +188,7 @@ if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     # restart with a passed gate of this commit (scripts\mm.ps1 deploy picks the services the change reaches);
     # market-data only with the owner's reason; never a whole-stack up/build/down (it would restart market-data and
     # recreate every container); the collector is its own project (refused above).
-    $hold = Get-ChangeFreezeHold -Now $Now
+    $hold = Get-DeployHold -Now $Now
     $script:SessionAtStart = [bool]$hold.Held
     if ($hold.Held) {
         $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
@@ -824,7 +824,7 @@ try {
         Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
     }
     if (-not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) { Assert-MmSessionUnchanged 'while it built' }   # T-3802 review B1
-    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-ChangeFreezeHold -Now $Now).Held) {
+    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-DeployHold -Now $Now).Held) {
         # second review 17 Nov: a start (start-desired, the morning start) inside the session only starts stopped
         # containers; it never recreates a running one, whatever image the record names (market-data included)
         $dockerArgs = @(Add-MmNoRecreate -Words $dockerArgs)

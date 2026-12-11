@@ -127,6 +127,11 @@ function MarketHours {
     $script:Freeze = Get-ChangeFreezeHold
     return $script:Freeze.Held
 }
+function DeployHeld {
+    # the hold a deploy or rollback obeys (Get-DeployHold: the change freeze, unless ops.conf lifts it for deploys)
+    if (-not (MarketHours)) { return $false }
+    return [bool](Get-DeployHold).Held
+}
 function FreezeEnd {
     # G9: today's freeze end from the one hold rule (15:45 on a regular day, 15:50 on Muhurat), never a typed time
     if (-not $script:Freeze) { [void](MarketHours) }
@@ -624,7 +629,7 @@ function DeployWithSmoke([string]$sha, [string]$service, [switch]$Reuse, [switch
         if ($code -ne -1) { Record $sha $service "SMOKE FAILED (smoke exit $code, Run-Docker exit $deployExit)" (LatestSmoke) }
     }
     $sessionRb = $false
-    if (MarketHours) {
+    if (DeployHeld) {
         # second review 17 Nov: a deploy that started off-market and failed its check inside the session: a whole-stack
         # rollback would be refused, leaving the failed build live. Roll back by the session rules only the services this
         # deploy recreated (their container carries its build stamp); market-data only with the owner's reason; anything
@@ -789,7 +794,7 @@ switch ($Command) {
             # the evidence; there is no override flag. The one dated exception (owner, 7 Nov 2026) is in that rule; it is
             # printed here and kept in the deploy-log row.
             . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-            $collectorHold = Get-CollectorDeployHold
+            $collectorHold = Get-DeployHold -Collector
             if ($collectorHold.Held) { Say "refused: the collector is changed only off-market; it waits until $($collectorHold.End) IST (no override)"; exit 2 }
             if ($collectorHold.Exception) { Say $collectorHold.Exception; $ev.Evidence = "$($ev.Evidence); $($collectorHold.Exception)" }
             EvidenceOnly $ev
@@ -800,7 +805,7 @@ switch ($Command) {
         [void](BacktestFingerprint $full)   # a note (T-3802: allowed in session, the deploy queues the rebuild)
         $script:Lane = "deploy/$($ev.Lane)"; $script:LaneEvidence = $ev.Evidence
         if ($ownReason.Reason) { $script:EmergencyReason = $ownReason.Reason; $script:LaneEvidence = "$($ev.Evidence); $($ownReason.Evidence)" }
-        if (MarketHours) {
+        if (DeployHeld) {
             # T-3802: in session only the services the change reaches restart (never market-data without the owner's
             # reason, never the collector); nothing reached = nothing restarted. Safety review: -NoGate is off-market only
             # (in session Run-Docker needs the gate, so it would only refuse and set off a rollback)
@@ -862,7 +867,7 @@ switch ($Command) {
         # T-3802: any time; in session the app deploy restarts only the services the change reaches and the collector step
         # is skipped (its window); the gate runs at low priority as always
         . (Join-Path $repo 'deploy\docker\MarketHoursHold.ps1')
-        $collectorHold = Get-CollectorDeployHold
+        $collectorHold = Get-DeployHold -Collector
         # the steps run this script (tests: MM_RELEASE_CHILD, a stub that records the calls and answers an exit code)
         $child = if ($env:MM_RELEASE_CHILD) { $env:MM_RELEASE_CHILD } else { $PSCommandPath }
         $run = { param([string[]]$a) & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $child @a | Out-Host; return $LASTEXITCODE }
@@ -943,7 +948,7 @@ switch ($Command) {
         $ownReason = Get-MmOwnerReason -Found:$own.Found -Reason $own.Value
         if (-not $ownReason.Allowed) { Say $ownReason.Message; exit 2 }
         if ($ownReason.Reason) { $script:EmergencyReason = $ownReason.Reason; $script:LaneEvidence = "good-history; $($ownReason.Evidence)" }
-        if (MarketHours) {
+        if (DeployHeld) {
             # T-3802: in session a rollback restarts only the services whose code differs from the target, as a deploy
             $plan = SessionPlan $full @("$service" -split ',' | Where-Object { $_ }) -OwnerReason:([bool]$ownReason.Reason)
             if ($plan.Exit -eq 3) { Say 'nothing rolled back (refused in session, see above)'; exit 3 }

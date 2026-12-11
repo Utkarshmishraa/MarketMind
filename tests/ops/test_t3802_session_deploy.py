@@ -225,7 +225,7 @@ def test_mm_deploys_release_and_rolls_back_in_session_through_the_plan():
     deploy = MM[MM.index("    'deploy' {"):MM.index("    'release' {")]
     assert "refused: full deploys wait until" not in MM and "refused: a release waits until" not in MM
     assert "refused: a full rollback waits until" not in MM
-    i = deploy.index("if (MarketHours) {")
+    i = deploy.index("if (DeployHeld) {")
     body = deploy[i:]
     assert body.index("SessionPlan $full $named -OwnerReason:([bool]$ownReason.Reason)") < body.index("DeployWithSmoke $pos[0] ($plan.Restart -join ',') -Reuse")
     assert "if ($plan.Exit -ne 0) { Say 'refused: the session plan could not tell" in body          # never on a guess
@@ -312,5 +312,5 @@ def test_a_rollback_the_session_cannot_run_is_an_alert_at_once(tmp_path):
     assert row["action"] in wd.INCIDENT_ACTIONS and "market-data still run the failed build 1a2b3c4d" in row["reason"]
     assert "rollback <good sha> market-data -OwnerReason" in row["reason"]
     smoke_fn = MM[MM.index("function DeployWithSmoke"):MM.index("switch ($Command)")]
-    assert "if (MarketHours) {" in smoke_fn and "RollbackAlert $sha8 $held" in smoke_fn
+    assert "if (DeployHeld) {" in smoke_fn and "RollbackAlert $sha8 $held" in smoke_fn
     assert "Remove-Item -LiteralPath (Join-Path $localData 'deploy-smoke\\rollback-failed.json')" in MM

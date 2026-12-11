@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
-| broker | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
-| collector | `1837d656` | 11 Dec 00:42 IST | deploy collector 1837d656, check passed |
-| ideas | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
-| jobs | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
-| market-data | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
-| trades | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
-| web | `6f654f55` | 11 Dec 06:31 IST | deploy/gate of 6f654f55, check passed |
+| ai | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
+| broker | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
+| collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
+| ideas | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
+| jobs | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
+| market-data | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
+| trades | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
+| web | `3a956072` | 11 Dec 07:45 IST | deploy/gate of 3a956072, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 11 Dec 07:46 IST · `3a956072` · collector deployed, check passed · collector at 3a956072; no ticket names this commit
+- 11 Dec 07:45 IST · `3a956072` · deployed, check passed · every service at 3a956072; no ticket names this commit
 - 11 Dec 06:31 IST · `6f654f55` · deployed, check passed · every service at 6f654f55; no ticket names this commit
 - 11 Dec 06:24 IST · `9e56abee` · deployed, check passed · every service at 9e56abee; no ticket names this commit
 - 11 Dec 00:42 IST · `1837d656` · collector deployed, check passed · collector at 1837d656; no ticket names this commit
-- 11 Dec 00:41 IST · `1837d656` · deployed, check passed · T-4384
-- 10 Dec 21:49 IST · `c132823c` · deployed (ai), check passed · ai at c132823c; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (66):

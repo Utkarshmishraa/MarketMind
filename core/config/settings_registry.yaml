@@ -4676,6 +4676,23 @@ settings:
   decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
   note: 'T-1519 (24 Oct 2026): design value for the safe Restart button, not a market fact, so NOT_APPLICABLE. Enforced twice: decisions refuses to record a request over budget and the host watchdog re-checks before it restarts.'
+- id: ops.deploy_session_hold
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DEPLOY_SESSION_HOLD
+  default: '0'
+  label: Hold deploys in market hours
+  meaning: 0 lets deploys, rollbacks and the collector deploy run at any time; 1 holds them inside the change freeze.
+  unit: flag
+  range: 0 or 1
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf.
+  note: 'Owner, 11 Dec 2026: "make sure there is no restriction on deployment". An operating decision, not a market fact. A collector restart in market hours loses the ticks of the time it is down.'
 - id: ops.collector_session_deploy_on
   group: ops
   source:
