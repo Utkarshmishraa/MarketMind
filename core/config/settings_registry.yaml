@@ -14293,8 +14293,6 @@ code_constants:
      meaning: "Owner 11 Dec 2026: the least a stock watch notice's stop sits from its entry, in % of the price (about half a typical F&O stock's daily range); a house value, no source"}
   - {file: core/ideas/ideas/option_lane/paper.py, name: WATCH_MAX_RISK_PCT, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
      meaning: "Owner 11 Dec 2026: the most a stock watch notice's stop sits from its entry, in % of the price (a broken level far behind a big move is not the stop of a trade taken now); a house value, no source"}
-  - {file: core/ideas/ideas/option_lane/watch_follow.py, class: OPERATIONS, names: ["TIME_EXIT", "ONE_MINUTE"],
-     reason: "Owner 11 Dec 2026: the session end (15:15 IST) a stock watch notice's plan ends at, and one minute bar's length; plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["PAPER_QUOTES_S"],
      reason: "Owner 11 Dec 2026: how long the quotes of signals that did not qualify (read only to score them on paper) may hold a close; plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/rereads.py, class: OPERATIONS, names: ["QUOTE_REREAD_S", "MAX_REREADS"],

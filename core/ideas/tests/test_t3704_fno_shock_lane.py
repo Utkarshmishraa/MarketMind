@@ -332,9 +332,11 @@ def test_the_watch_plan_follows_the_cash_price_target_one_then_the_stop_at_cost_
     def bar(k, high, low, close=None):
         return Bar(start + timedelta(minutes=k), 200.0, high, low, close or (high + low) / 2, 10.0)
     bars = [bar(0, 200.5, 199.5), bar(1, 202.2, 200.2), bar(2, 201.0, 199.9), bar(3, 200.5, 199.9)]   # T1, then back to the entry
-    got = watch_follow.walk(plan, bars, start, start + timedelta(minutes=10))
+    close = start + timedelta(hours=4)
+    got = watch_follow.walk(plan, bars, start, start + timedelta(minutes=10), close)
     assert [g[0] for g in got] == ["TARGET_1_HIT", "STOP_TRAILED", "STOP_HIT"] and got[2][1] == 200.0
-    assert watch_follow.walk(plan, bars, start, start + timedelta(minutes=10)) == got            # the same walk, the same rows
-    assert [g[0] for g in watch_follow.walk(plan, bars[:2], start, start + timedelta(minutes=2))] == ["TARGET_1_HIT", "STOP_TRAILED"]
-    assert [g[0] for g in watch_follow.walk(plan, [bar(0, 200.5, 197.9)], start, start + timedelta(minutes=5))] == ["STOP_HIT"]
-    assert watch_follow.walk(plan, bars, start, start) == []                                      # an unfinished minute counts for nothing
+    assert watch_follow.walk(plan, bars, start, start + timedelta(minutes=10), close) == got      # the same walk, the same rows
+    assert [g[0] for g in watch_follow.walk(plan, bars[:2], start, start + timedelta(minutes=2), close)] == ["TARGET_1_HIT", "STOP_TRAILED"]
+    assert [g[0] for g in watch_follow.walk(plan, [bar(0, 200.5, 197.9)], start, start + timedelta(minutes=5), close)] == ["STOP_HIT"]
+    assert [g[0] for g in watch_follow.walk(plan, [bar(0, 200.5, 199.5)], start, start + timedelta(minutes=5), start + timedelta(minutes=1))] == ["TIME_EXIT"]
+    assert watch_follow.walk(plan, bars, start, start, close) == []                                      # an unfinished minute counts for nothing

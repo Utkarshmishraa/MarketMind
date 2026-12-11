@@ -1,27 +1,27 @@
 """Owner 11 Dec 2026 ("updates must be provided so the user is always informed"): what happens to a stock watch notice's
 cash price plan (paper.watch_plan) after it was sent. Every close, each of the session's STOCK_WATCH notices is walked on
 the stock's own closed 1-minute bars: target 1 (the stop then moves to the entry), target 2, target 3, the stop, or the
-time exit at 15:15. One inbox row per event, with a fixed event id and a payload fixed by the bar, so the walk may run
+time exit at the F&O close (the session owner's). One inbox row per event, with a fixed event id and a payload fixed by the bar, so the walk may run
 every close and the second run adds nothing. A stop and a target in one minute: the stop counts first. Quiet rows (no sound):
 the plan is information, never a buy call. Never reads a quote, never places an order."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 
+import shared.session
 from ideas.clock import IST
 from ideas.ideas import paper_only
 from ideas.ideas.lifecycle import stable_id
 from ideas.inbox import ALERT_ONLY
 
 _log = logging.getLogger(__name__)   # routed to the central Operations collector by shared.observability
-TIME_EXIT = time(15, 15)
 ONE_MINUTE = timedelta(minutes=1)
 
 
-def walk(plan: dict, bars: list, entry_at: datetime, at: datetime) -> list[tuple[str, float, datetime, str]]:
+def walk(plan: dict, bars: list, entry_at: datetime, at: datetime, close: datetime) -> list[tuple[str, float, datetime, str]]:
     """The events of ``plan`` on the closed 1-minute ``bars`` from ``entry_at`` up to ``at``: (type, price, bar time, words),
-    in order, ending with the first of the stop, target 3 and the time exit. Pure."""
+    in order, ending with the first of the stop, target 3 and the time exit at ``close``. Pure."""
     sign = 1 if plan["side"] == "BUY" else -1
     entry, stop, targets = plan["entry"], plan["stop"], plan["targets"]
     out, hit = [], 0
@@ -42,7 +42,7 @@ def walk(plan: dict, bars: list, entry_at: datetime, at: datetime) -> list[tuple
                 out.append(("STOP_TRAILED", entry, end, f"stop moved to the entry {entry:,.2f}"))
         if hit == len(targets):
             return out
-        if end.astimezone(IST).time() >= TIME_EXIT:
+        if end >= close:
             out.append(("TIME_EXIT", bar.close, end, f"session over at {bar.close:,.2f}: the plan ends"))
             return out
     return out
@@ -60,15 +60,17 @@ async def run(deps, day, at: datetime) -> None:
         if pay.get("event_type") != paper_only.WATCH_EVENT or not plan or not item.get("event_at"):
             continue
         entry_at = datetime.fromisoformat(item["event_at"])
+        close_t = shared.session.load().close_time(day, "FO")
+        close = shared.session.load().at(day, close_t) if close_t is not None else None
         token = deps.tokens.get(item["symbol"])
-        if entry_at.astimezone(IST).date() != day or token is None:
+        if entry_at.astimezone(IST).date() != day or token is None or close is None:
             continue
         try:
             bars = await deps.bars(token, "1m", entry_at)
         except Exception as exc:   # one series that cannot be read: its notice waits for a later close
             _log.warning("stock_watch_bars_unreadable symbol=%s error=%s", item["symbol"], type(exc).__name__)
             continue
-        for kind, price, when, words in walk(plan, bars, entry_at, at):
+        for kind, price, when, words in walk(plan, bars, entry_at, at, close):
             title = f"{paper_only.WATCH_LABEL} · {item['symbol']} {words}"
             try:
                 with store.connect() as conn:
