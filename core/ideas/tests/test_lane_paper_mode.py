@@ -34,9 +34,9 @@ def _count(store, table: str) -> int:
         return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] if has else 0
 
 
-def test_the_config_starts_the_index_watch_in_paper_and_keeps_shock_alerting():
+def test_the_config_alerts_the_index_watch_and_the_shock_and_an_absent_mode_stays_paper():
     params = load_params()
-    assert expansion.settings(params)["mode"] == watch.PAPER_MODE
+    assert expansion.settings(params)["mode"] == watch.ALERT_MODE   # owner 11 Dec 2026: no restrictions
     assert shock.settings(params)["mode"] == watch.ALERT_MODE
     block = params["option_lane"]["index_expansion"]
     assert expansion.settings({"option_lane": {"index_expansion": {k: v for k, v in block.items() if k != "mode"}}})[
@@ -51,7 +51,7 @@ def test_the_config_starts_the_index_watch_in_paper_and_keeps_shock_alerting():
             continue
         raise AssertionError(f"mode {bad!r} accepted")
     assert watch.paper_sources((watch.SHOCK, shock.settings(params)),
-                               (watch.INDEX_EXPANSION, expansion.settings(params))) == {watch.INDEX_EXPANSION}
+                               (watch.INDEX_EXPANSION, expansion.settings(params))) == frozenset()   # nothing is shipped on paper
 
 
 def test_in_paper_mode_a_passing_decision_is_tracked_as_an_alert_but_raises_none(store):

@@ -7,6 +7,13 @@ from __future__ import annotations
 import re
 
 from ideas import desk_view, desk_view_silence as ds
+import pytest
+
+@pytest.fixture(autouse=True)
+def _holding_config(monkeypatch):
+    """The wording of a held level, on the file as it was while the holds were on (the shipped one lifts them, owner 11 Dec 2026)."""
+    from pathlib import Path
+    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(Path(__file__).parent / "fixtures" / "family_standing_holds.yaml"))
 
 PARTS = {"ideas": {"state": "ok"}}
 AS_OF = "2026-11-19T05:00:00+00:00"

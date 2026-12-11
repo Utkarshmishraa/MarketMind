@@ -9641,7 +9641,7 @@ settings:
     index_expansion:
       enabled: true
       maturity: experimental
-      mode: paper
+      mode: alert
       candle_minutes: 5
       start_after_minutes: 10
       opening_range_minutes: 15
@@ -9687,8 +9687,8 @@ settings:
         sideways: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 0}
         downtrend: {components: [adx, breakout, ema, market], min_agree: 3, adx_min: 20, min_di_gap: 10}
     execution: {slippage_ticks: 1}
-    quality: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
-    max_open_alerts: 3
+    quality: {enabled: false, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
+    max_open_alerts: null
     exit_plan: close
     scenarios:
       strategy_id: OPTION_LANE
@@ -9806,7 +9806,7 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_lane.index_expansion
-  default: {enabled: true, maturity: experimental, mode: paper, candle_minutes: 5, start_after_minutes: 10, opening_range_minutes: 15, levels: [session, opening_range, swing], swing_closes: 6, min_range_x: 1.5, bucket_minutes: 15, baseline_sessions: 5, min_baseline_candles: 6, max_close_pct_of_range: 40, trend_minutes: 15, trend_warm_days: 10, trend_adx_period: 14, trend_adx_min: 25, trend_di_gap: 10, trend_needs_rising_adx: true, trend_ema_fast: 9, trend_ema_slow: 20, reversal_classes: [engulfing, outside], rearm_minutes: 20, max_per_side_session: 3, retries: 1, contract: {expiry: nearest, strike: atm, steps: 0}}
+  default: {enabled: true, maturity: experimental, mode: alert, candle_minutes: 5, start_after_minutes: 10, opening_range_minutes: 15, levels: [session, opening_range, swing], swing_closes: 6, min_range_x: 1.5, bucket_minutes: 15, baseline_sessions: 5, min_baseline_candles: 6, max_close_pct_of_range: 40, trend_minutes: 15, trend_warm_days: 10, trend_adx_period: 14, trend_adx_min: 25, trend_di_gap: 10, trend_needs_rising_adx: true, trend_ema_fast: 9, trend_ema_slow: 20, reversal_classes: [engulfing, outside], rearm_minutes: 20, max_per_side_session: 3, retries: 1, contract: {expiry: nearest, strike: atm, steps: 0}}
   label: Options alert lane index breakout/breakdown (every index, both sides)
   meaning: 'Owner 16 Nov 2026 ("the breakout/breakdown watch does not cover INDICES, we must fix this"; 26 index moves of 0.4 % or more that day, 6 caught). EXPERIMENTAL, labelled on the alert. Every index root of the Kite name list that is in option_lane.index_roots and has a listed option contract today is judged (the others are skipped and the reason logged once a session), both sides, on each closed whole 5-minute candle of the index from start_after_minutes after the open. A call (a put is the mirror) when the close is above one of levels (the session high before the candle, the opening-range high of the first opening_range_minutes once complete, the highest of the last swing_closes closes; the highest broken is the level and the invalidation), the candle''s range is at least min_range_x times the index''s own median 5-minute range for that time of day (bucket_minutes slots after the open over the last baseline_sessions sessions; fewer than min_baseline_candles: no trigger) and the close sits in the top max_close_pct_of_range % of the candle. Nothing is measured against NIFTY: an index is the market. Each index is judged on its OWN trend, never NIFTY''s regime: on its own closed trend_minutes candles a strong uptrend is ADX at least trend_adx_min, +DI ahead of -DI by at least trend_di_gap, EMA trend_ema_fast above EMA trend_ema_slow and (trend_needs_rising_adx) ADX not falling on the last candle; a strong downtrend the mirror. A put against the index''s own strong uptrend (a call against a strong downtrend) fires only on a candle of reversal_classes (engulfing: its body covers the previous candle''s opposite body; outside: a higher high and lower low than the previous candle, closing beyond its extreme). A trend change never mutes it. One alert per leg; a new leg once the price closed back inside the leg''s level or broke out the other way and rearm_minutes passed since the leg began; retries more tries on the leg''s next candle after our own read failure, a missed close, an unsent alert or a selection refusal; at most max_per_side_session alerts per index and side a session (sent or confirming only). Its own rule is its qualification (no NIFTY regime label on another index). contract: the lane''s expiry rule (nearest expiry with options.min_sessions_to_expiry sessions left, expiry-day handling as every lane alert), strike atm (steps 0) or one strike in the money (itm, steps 1). Then the same four checks, quality filters and Desk confirmation as an index level row; index alerts take no open-cap slot. mode (17 Nov 2026, owner choice; paper first on the lead''s recommendation after the 16 Nov replay: 23 of 32 index moves caught, the 6 alerts that could be priced all missed target 1): paper = a decision that passes every check is recorded and tracked exactly as an alert (the idea at the quoted ask plus the configured slippage, held to its exit plan; the paper ledger; the lane log) and shown on Ideas as a Watch row labelled Paper ("Paper: this rule is being measured before it alerts"), with no alert, no confirmation step and no use of the session list, the open-alert cap or any alerting source''s budget; its paper decisions count toward its own max_per_side_session, so the paper record is what it would alert; alert = its decisions alert as above. enabled false = the lane exactly as before.'
   unit: block
