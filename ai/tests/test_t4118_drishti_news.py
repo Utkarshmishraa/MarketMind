@@ -175,7 +175,7 @@ def test_the_cadence_waits_three_days(env, monkeypatch):
     try:
         assert drishti.run_if_due(conn, NOW)["status"] == "RAN"
         assert drishti.run_if_due(conn, NOW + timedelta(days=2, hours=8))["status"] == "NOT_DUE"   # 21 Nov 23:30 IST: 2 IST days later
-        assert drishti.run_if_due(conn, NOW + timedelta(days=3))["status"] == "RAN"
+        assert drishti.run_if_due(conn, NOW + timedelta(days=4))["status"] == "RAN"   # Monday 23 Nov (22 Nov is a Sunday)
     finally:
         conn.close()
     assert len(news_calls(env)) == 2
@@ -195,3 +195,20 @@ def test_a_daily_run_waits_for_the_morning_before_the_session(env, monkeypatch):
     finally:
         conn.close()
     assert len(news_calls(env)) == 2
+
+
+def test_a_daily_run_skips_weekends_and_asks_monday_for_the_days_since(env, monkeypatch):
+    """Owner 12 Dec 2026: fetch only on market days; Monday's window starts at Friday's run."""
+    monkeypatch.setenv("AIAD_NEWS_DRISHTI", "1")
+    monkeypatch.setenv("AIAD_NEWS_DRISHTI_EVERY_DAYS", "1")
+    friday = datetime(2026, 12, 11, 3, 0, tzinfo=UTC)   # 08:30 IST Friday 11 Dec
+    conn = store.connect()
+    try:
+        assert drishti.run_if_due(conn, friday)["status"] == "RAN"
+        assert drishti.run_if_due(conn, friday + timedelta(days=1, hours=1))["status"] == "NOT_DUE"   # Saturday 09:30
+        assert drishti.run_if_due(conn, friday + timedelta(days=2, hours=1))["status"] == "NOT_DUE"   # Sunday 09:30
+        assert drishti.run_if_due(conn, friday + timedelta(days=3, hours=1))["status"] == "RAN"       # Monday 09:30
+    finally:
+        conn.close()
+    monday = [r for r in news_calls(env)][-1]
+    assert monday.url.params["from"] == "2026-12-11"

@@ -87,14 +87,25 @@ def last_run(conn: sqlite3.Connection) -> datetime | None:
     return datetime.fromisoformat(row[0]) if row and row[0] else None
 
 
+def _market_day(day) -> bool:
+    """A trading day by the one session owner (shared.session: weekends, exchange holidays); without it, Monday-Friday."""
+    try:
+        from shared import session
+        return session.load().is_trading_day(day)
+    except Exception:  # noqa: BLE001 - no calendar on this path: the weekday rule is the safe fallback
+        return day.weekday() < 5
+
+
 def due(conn: sqlite3.Connection, now: datetime) -> bool:
-    """A run is due once a day at the MORNING time (owner 12 Dec 2026: the news is current before the session opens):
+    """A run is due once a day at the MORNING time of each trading day (owner 12 Dec 2026: the news is current before the session opens):
     after the latest morning mark, when none was tried since it and every_days() IST days have passed (a refused try
     counts: it waits for the next morning)."""
     last = last_run(conn)
     if last is None:
         return True
     ist = now.astimezone(_IST)
+    if not _market_day(ist.date()):
+        return False   # owner 12 Dec 2026: weekends and exchange holidays are skipped (nothing trades on them)
     mark = datetime.combine(ist.date(), MORNING, _IST)
     if ist < mark:
         mark -= timedelta(days=1)
