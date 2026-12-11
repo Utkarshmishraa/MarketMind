@@ -165,8 +165,32 @@ def idea_levels(item: dict, plain) -> list[dict]:
     return [x for x in out if x]
 
 
+def checklist(item: dict, plain) -> str | None:
+    """T-4388: the five facts to read before taking a bought option, in the case's last why line, 'not known' where unmeasured: the
+    direction check made at the signal, NIFTY's trend, the setup's own option record, the spread and the rupees one lot
+    loses at the stop. None for anything else. A label only: never the status or the alert."""
+    if desk_row_kinds.kind_of(item) != "OPTION":
+        return None
+    from ideas import family_standing
+    from ideas.ideas.priority_list import family_of
+    conf = _detail(item).get("confirmation")
+    groups = conf.get("groups") if isinstance(conf, dict) and isinstance(conf.get("groups"), dict) else {}
+    direction = next((str(g.get("verdict") or "").lower().replace("_", " ") for g in groups.values()
+                      if isinstance(g, dict) and g.get("label") == "Direction"), None)
+    record = family_standing.option_result(family_of(item) or "")
+    liq = item.get("liquidity") if isinstance(item.get("liquidity"), dict) else {}
+    spread = _num(liq.get("spread_pct"))
+    risk = item.get("risk_1_lot") if isinstance(item.get("risk_1_lot"), dict) else {}
+    facts = (("direction", direction), ("NIFTY trend", family_standing.market_today()),
+             ("option record", f"{record:+.2f} R after time decay" if record is not None else None),
+             ("spread", f"{spread:.1f}%" if spread is not None else None), ("at the stop", risk.get("text")))
+    return plain("Check: " + " · ".join(f"{name} {value or 'not known'}" for name, value in facts), 300)
+
+
 def idea_case(item: dict, plain) -> dict:
-    return {"why": idea_why(item, plain), "levels": idea_levels(item, plain), "chart": chart_of(item)}
+    check = checklist(item, plain)
+    why = idea_why(item, plain)
+    return {"why": [*why, check] if check else why, "levels": idea_levels(item, plain), "chart": chart_of(item)}
 
 
 # ---------------------------------------------------------------- the rows that are not idea alerts

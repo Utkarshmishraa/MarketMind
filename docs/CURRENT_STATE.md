@@ -29,7 +29,7 @@
 **Open P0/P1 tickets** (24):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
-- T-4388 P1 (todo): Checklist on every idea card
+- T-4388 P1 (in review): Checklist on every idea card
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
 - T-4393 P1 (in review): Failed jobs and a broker permission error
