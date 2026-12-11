@@ -174,8 +174,24 @@ def test_the_cadence_waits_three_days(env, monkeypatch):
     conn = store.connect()
     try:
         assert drishti.run_if_due(conn, NOW)["status"] == "RAN"
-        assert drishti.run_if_due(conn, NOW + timedelta(days=2, hours=23))["status"] == "NOT_DUE"
+        assert drishti.run_if_due(conn, NOW + timedelta(days=2, hours=8))["status"] == "NOT_DUE"   # 21 Nov 23:30 IST: 2 IST days later
         assert drishti.run_if_due(conn, NOW + timedelta(days=3))["status"] == "RAN"
+    finally:
+        conn.close()
+    assert len(news_calls(env)) == 2
+
+
+def test_a_daily_run_waits_for_the_morning_before_the_session(env, monkeypatch):
+    """Owner 12 Dec 2026: once a day at 07:30 IST, so the news is current when the session opens at 09:15."""
+    monkeypatch.setenv("AIAD_NEWS_DRISHTI", "1")
+    monkeypatch.setenv("AIAD_NEWS_DRISHTI_EVERY_DAYS", "1")
+    conn = store.connect()
+    try:
+        assert drishti.run_if_due(conn, NOW)["status"] == "RAN"                                  # 15:30 IST, 19 Nov
+        assert drishti.run_if_due(conn, NOW + timedelta(hours=8))["status"] == "NOT_DUE"          # 23:30 IST, same evening
+        assert drishti.run_if_due(conn, NOW + timedelta(hours=15))["status"] == "NOT_DUE"         # 06:30 IST, 20 Nov: not yet
+        assert drishti.run_if_due(conn, NOW + timedelta(hours=16, minutes=30))["status"] == "RAN"  # 08:00 IST, 20 Nov
+        assert drishti.run_if_due(conn, NOW + timedelta(hours=17))["status"] == "NOT_DUE"         # once that morning
     finally:
         conn.close()
     assert len(news_calls(env)) == 2
