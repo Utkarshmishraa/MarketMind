@@ -5,16 +5,16 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 11 Dec 2026 09:38 IST (after `154193e62`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 11 Dec 2026 09:39 IST (after `ec428c436`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 1 | 2 | 14 | 1 |
+| Claude | 2 | 1 | 2 | 13 | 1 |
 | Codex |  | 2 |  |  |  |
 | User |  |  |  | 2 |  |
-| **All (23)** | **1** | **3** | **2** | **16** | **1** |
+| **All (23)** | **2** | **3** | **2** | **15** | **1** |
 
-**In Progress:** T-4386 (Claude)
+**In Progress:** T-4386 (Claude), T-4391 (Claude)
 
 **In Review:** T-4385 (Claude), T-4404 (Codex), T-4406 (Codex)
 
@@ -30,7 +30,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4388 | P1 · Checklist on every idea card | Claude | TODO | Direction check, NIFTY trend, the setup's option record, spread, rupees lost at the stop for one lot. Done when all five show on each takeable idea, 'not known' where unmeasured. |
 | T-4389 | P1 · Daily 'held back today and what happened' | Claude | TODO | Every idea held to paper with its reason and later result on the option, so a case like the 10 Dec NIFTY 25900 put is visible the same day. Information only, never an alert. |
 | T-4390 | P1 · Research early momentum signs | Claude | TODO | 10 Dec review: an index breakdown alone does not predict a put day; only agreeing direction checks were slightly positive in both halves. Test breadth, VWAP, opening range, option OI change on held-out sessions; ship nothing that fails. |
-| T-4391 | P1 · A position with no stop order at Kite must stand out | Claude | TODO | Trades shows 'No GTT at Kite' in small text while the position card says a stop. Done when it is an act-now line on Home and Trades. The app places no order. |
+| T-4391 | P1 · A position with no stop order at Kite must stand out | Claude | IN PROGRESS; 11 Dec: the Trades mark now stands out and says the app places no order; the Home act-now line is still to do | Trades shows 'No GTT at Kite' in small text while the position card says a stop. Done when it is an act-now line on Home and Trades. The app places no order. |
 | T-4392 | P1 · Unplanned service restarts and capture gaps | Claude | TODO | 10 Dec: 30 unplanned service restarts, session recorded 52%, one 1-minute bar gap. Find the cause per restart (deploy, memory, watchdog, machine) from the incident records; done when a normal day has none unexplained. |
 | T-4393 | P1 · Failed jobs and a broker permission error | Claude | TODO | System shows 6 failed job runs in 24 h (regime_live_check, session_options among them) and broker logs 'Isin map update failed: PermissionError'. Done when each is fixed or removed and System shows no failed run. |
 | T-4394 | P2 · Slow reads | Claude | TODO | news event classes 2.9 s, ideas event risk 2.1 s, chart 1.1 s, news 1.1 s, signal decision 0.9 s. Done when System shows none over budget. |
@@ -60,7 +60,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4388 | 2026-12-11 |  |  |  |
 | T-4389 | 2026-12-11 |  |  |  |
 | T-4390 | 2026-12-11 |  |  |  |
-| T-4391 | 2026-12-11 |  |  |  |
+| T-4391 | 2026-12-11 | 2026-12-11 |  |  |
 | T-4392 | 2026-12-11 |  |  |  |
 | T-4393 | 2026-12-11 |  |  |  |
 | T-4394 | 2026-12-11 |  |  |  |

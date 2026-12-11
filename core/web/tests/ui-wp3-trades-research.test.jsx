@@ -67,7 +67,7 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
 
 describe('TO1: the broker GTT state in words', () => {
   it('NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE and a set GTT read as words; no served code on the chip', () => {
-    expect(gttChip({status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []})).toMatchObject({text: 'No GTT at Kite', help: 'No Kite GTT exit found for this position.'});
+    expect(gttChip({status: 'NO_MATCHING_ACTIVE_EXIT', triggers: []})).toMatchObject({text: 'No GTT at Kite', tone: 'act', help: expect.stringContaining('places no order')});
     expect(gttChip({status: 'UNAVAILABLE', triggers: []})).toMatchObject({text: 'GTT not read', tone: 'act'});
     expect(gttChip({status: 'AVAILABLE', triggers: [{trigger: 92, label: 'STOP_TRIGGER'}]})).toMatchObject({text: 'Kite GTT set', help: 'GTT exit set on Kite · triggers 92.00'});
     expect(gttChip(null).text).toBe('No GTT');

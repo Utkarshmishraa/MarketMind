@@ -34,7 +34,7 @@
 - T-4388 P1 (todo): Checklist on every idea card
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
-- T-4391 P1 (todo): A position with no stop order at Kite must stand out
+- T-4391 P1 (in progress): A position with no stop order at Kite must stand out
 - T-4392 P1 (todo): Unplanned service restarts and capture gaps
 - T-4393 P1 (todo): Failed jobs and a broker permission error
 - T-4395 P1 (blocked): 2027 market holiday list: alerts blocked from 1 January
