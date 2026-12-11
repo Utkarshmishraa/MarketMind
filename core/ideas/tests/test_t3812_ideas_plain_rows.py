@@ -6,13 +6,6 @@ holding said "Odds 34% within 252 sessions (199 of 582 past starts)", "Horizon: 
 from __future__ import annotations
 
 from ideas import desk_view, desk_view_case
-import pytest
-
-@pytest.fixture(autouse=True)
-def _holding_config(monkeypatch):
-    """The wording of a held level, on the file as it was while the holds were on (the shipped one lifts them, owner 11 Dec 2026)."""
-    from pathlib import Path
-    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(Path(__file__).parent / "fixtures" / "family_standing_holds.yaml"))
 
 REVIEW = {"symbol": "ARE&M", "state": "OK", "action_text": "Reduce on strength", "account": "second",
           "account_label": "Account B (main)", "session": "2026-11-16", "price": 738.8,

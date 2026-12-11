@@ -23,26 +23,32 @@
 # negative, grade NO EDGE). The scorecard lists no other family with its interval wholly below zero over 30 priced ideas AND 10
 # sessions, so none is added. The families of the old engine (15 Oct - 6 Nov, replaced by the lane) are outside `record_since`.
 schema_version: 1
-# Owner 11 Dec 2026 ("no such limit... make sure such alerts do reach as idea... if there is any other restriction remove
-# it too"): nothing is held to paper except the three setups listed below (owner, same night: "silence them for now"). Off: the automatic demotion, the paper-only list (DEMA 15 breakdown, 44 EMA, EMA
-# 9/20/30 and 45, strong running trend: all lost on their paper record) and the live-edge rule below. Each idea still shows
-# its grade and record. Their history is in git.
 auto_demote:
-  enabled: false
+  enabled: true
+  # the first session of the options lane (decided = sent): the old engine's ideas are another rule and never count against
+  # the lane's families. UNCALIBRATED owner choice; move it only with a new rule version.
   record_since: "2026-11-09"
 paper_only:
   - family: MY_DEMA_10_20_15_BREAKDOWN
-    decided: "owner, 11 Dec 2026: silence them for now"
-    after: "2026-12-11"
-    basis: "292 paper option trades to 11 Dec: -0.28 R, -704 per lot after costs (its test said +0.20 R on 30)"
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"
+  - family: INTRADAY_44EMA_PULLBACK
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"
   - family: MY_EMA_9_20_30_BREAKOUT
-    decided: "owner, 11 Dec 2026: silence them for now"
-    after: "2026-12-11"
-    basis: "275 paper option trades to 11 Dec: -0.17 R, -759 per lot after costs (its test said +0.06 R on 61)"
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"
   - family: MY_EMA_9_20_45_BREAKOUT
-    decided: "owner, 11 Dec 2026: silence them for now"
-    after: "2026-12-11"
-    basis: "199 paper option trades to 11 Dec: -0.13 R, -597 per lot after costs (its test said +0.23 R on 60)"
+    decided: "owner, 19 Nov 2026 21:00"
+    after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
+    basis: "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"
+  - family: MY_STRONG_RUNNING_TREND
+    decided: "owner, 11 Dec 2026: only option-profitable setups go live"
+    after: "2026-12-10"
+    basis: "recorded option quotes to 8 Dec: NIFTY and BANKNIFTY 6 trades, 1 won, -2,759 per lot; other indexes 17 trades, 1 won, -5,367 per lot"
 
 # Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): only a family with an edge may raise a LIVE idea
 # (family_standing.edge_hold, one rule for the options lane and the idea engine). An edge is the research library grade
@@ -53,20 +59,17 @@ paper_only:
 # (family_standing.gate_passed: 30 ideas, 10 sessions, interval low end above zero); best, INTRADAY_BREAKDOWN 122 ideas on 20
 # sessions +267 per lot but interval -1,406 to +1,914, so it stays paper until it is graded. None is listed yet.
 live_edge:
-  enabled: false
+  enabled: true
   # Owner 11 Dec 2026 ("only staged"): a research grade of the index move no longer makes a family live by itself; only a family
   # listed below alerts. Replayed on the paper ledger, the stricter record rule left the staged index call alone.
   # Same day, after the merge ("now also let proven put setups alert"): a Proven research grade counts again, Small edge does
   # not. MEASURED then: no put setup graded Proven, and none of 13 put groups on the paper ledger passed the proof rule.
   grades: ["Proven"]
   families:
-    # Owner 11 Dec 2026 ("good ideas I can trade now ... I trust the setup that sometimes works from Liquide"): the staged index
-    # call (break of the level, entry on the option's pullback high). MEASURED, paper ledger on recorded option quotes, 22 Oct -
-    # 9 Dec 2026, all index symbols: 36 closed on 19 sessions, 56 % reached target 1, +1,957 per lot after costs; 95 % range -156 to
-    # +4,095, and the best 3 days make most of it: NOT PROVEN. Picked after the result; FINNIFTY (1) and MIDCPNIFTY (lost) left out.
-    - family: STAGED_BREAKOUT
-      symbols: [NIFTY, BANKNIFTY, SENSEX]
-      basis: "index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot"
+    # The staged index call was listed here on 36 paper trades. Studied again the same night (owner: "only the study where our
+    # strategies are showing edge must go live"), 3,817 closed quoted option paper trades over 36 sessions: on index symbols
+    # +0.20 R but -744 per lot on 52, t 0.7. No edge: removed, recorded on paper. NO family passed on options (mean above zero,
+    # t 2 or more, both halves positive); the three below rest on the index's own move only.
     # Owner 11 Dec 2026 ("whichever is working in whichever conditions should be able to generate ideas in live sessions").
     # MEASURED, research library of 10 Dec 2026, 221 rules split by NIFTY's trend as of the previous close, move of the index
     # itself after costs, history since 2018; kept only rows graded Small edge with 30+ signals, mean above zero, t 2 or more

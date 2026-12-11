@@ -200,11 +200,11 @@ def test_a_sideways_market_judges_with_the_sideways_rule(store, judged, monkeypa
     assert result.state == "ALERTED" and "fisher" not in judged[-1]["components"] and judged[-1]["min_agree"] == 3
 
 
-def test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_never_quoted_never_on_the_desk(store, judged):
+def test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_kept_on_paper_never_on_the_desk(store, judged):
     (result,), read = _run(store, _five(-4.0), judged, params=_downtrend_off())
     assert result.state == "REFUSED" and result.check["failed_check"] == "regime"
     assert result.check["words"] == "Not alerted: NIFTY in a downtrend: no tested rule makes money here"
-    assert judged == [] and read == []
+    assert judged == [] and len(read) == 1   # owner 11 Dec 2026: quoted only to score it on paper
     (row,) = _log(store)
     assert row["failed_check"] == "regime" and row["facts"]["qualification"]["rule"] == "downtrend: off"
     assert row["facts"]["qualification"]["refusal"] == "NIFTY in a downtrend: no tested rule makes money here"
@@ -215,6 +215,6 @@ def test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_never_quote
 
 def test_an_unknown_regime_fails_closed(store, judged):
     (result,), read = _run(store, [], judged)
-    assert result.state == "REFUSED" and result.check["failed_check"] == "regime" and read == [] and judged == []
+    assert result.state == "REFUSED" and result.check["failed_check"] == "regime" and len(read) == 1 and judged == []
     assert "regime is unknown" in result.check["words"]
     assert _log(store)[0]["facts"]["qualification"]["regime"] == "unknown"

@@ -15,13 +15,6 @@ from ideas.ideas.option_lane import fire, qualify, record, runner, watch
 from ideas.tests.test_index_expansion_lane import _at, _deps, store  # noqa: F401
 from shared.contracts.ideas_params import load_params
 
-
-@pytest.fixture(autouse=True)
-def _holding_config(monkeypatch):
-    """The mechanics of the holds, on the file as it was while they were on (the shipped one lifts them, owner 11 Dec 2026)."""
-    from pathlib import Path
-    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(Path(__file__).parent / "fixtures" / "family_standing_holds.yaml"))
-
 AT = _at(10, 35, 2)
 
 
@@ -54,7 +47,7 @@ def test_a_file_without_the_block_holds_by_default(tmp_path):
 def test_the_shipped_file_lets_only_a_proven_or_listed_family_alert():
     cfg = fs.load()
     assert not cfg.problems and cfg.edge_on and cfg.edge_grades == {"Proven"} and cfg.edge_families == {}
-    assert set(cfg.edge_symbols) == {"STAGED_BREAKOUT"}
+    assert cfg.edge_symbols == {}   # no symbol-only listing since the study of 11 Dec 2026 (no edge on options)
 
 
 # -- the idea engine: edge rule and the daily cap -------------------------------------------------------------------------
@@ -139,14 +132,28 @@ def test_a_setup_that_lost_on_the_option_is_never_live():
     assert fs.option_result("INTRADAY_BREAKOUT") is None
 
 
-def test_a_screen_promises_a_level_alert_only_where_one_can_come():
+@pytest.fixture()
+def staged_on_indexes(tmp_path, monkeypatch):
+    """A symbol-only listing, as the mechanics' own config (none is shipped)."""
+    path = tmp_path / "standing.yaml"
+    path.write_text("live_edge:\n  enabled: true\n  grades: [Proven]\n  families:\n    - family: STAGED_BREAKOUT\n"
+                    "      symbols: [NIFTY, BANKNIFTY, SENSEX]\n      basis: test\n", encoding="utf-8")
+    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(path))
+
+
+def test_a_screen_promises_no_level_alert_with_no_family_listed():
+    from ideas import family_standing as fs
+    assert not fs.level_alerts("NIFTY", "CE") and not fs.level_alerts("ITC", "CE")
+
+
+def test_a_screen_promises_a_level_alert_only_where_one_can_come(staged_on_indexes):
     from ideas import family_standing as fs
     assert fs.level_alerts("NIFTY", "CE") and fs.level_alerts("SENSEX", "CE")
     assert not fs.level_alerts("NIFTY", "PE") and not fs.level_alerts("MIDCPNIFTY", "CE") and not fs.level_alerts("ITC", "CE")
 
 
-def test_a_family_cleared_on_some_symbols_is_live_there_only():
-    """Owner 11 Dec 2026: the staged index call alerts on the three indexes it paid on, stocks stay paper."""
+def test_a_family_cleared_on_some_symbols_is_live_there_only(staged_on_indexes):
+    """A family listed for some symbols alerts there only; the others stay paper."""
     from types import SimpleNamespace as NS
     from ideas import family_standing as fs
     from ideas.ideas.option_lane import paper
