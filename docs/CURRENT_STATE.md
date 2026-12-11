@@ -28,9 +28,9 @@
 
 **Open P0/P1 tickets** (10):
 
-- T-4385 P0 (todo): Ideas page promises alerts that will not come
-- T-4386 P0 (todo): One scorecard for every call on real option prices
-- T-4387 P0 (todo): Decide live or paper from the option record (owner decision first)
+- T-4385 P0 (in review): Ideas page promises alerts that will not come
+- T-4386 P0 (in progress): One scorecard for every call on real option prices
+- T-4387 P0 (blocked): Decide live or paper from the option record (owner decision first)
 - T-4388 P1 (todo): Checklist on every idea card
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
@@ -39,8 +39,9 @@
 - T-4393 P1 (todo): Failed jobs and a broker permission error
 - T-4400 P1 (todo): Send an export of Arjun's chat
 
-**Waits on the owner** (2; the Development page's Needs you rule):
+**Waits on the owner** (3; the Development page's Needs you rule):
 
+- T-4387 (blocked): Decide live or paper from the option record (owner decision first)
 - T-4397 (todo): Compact the Docker disk after the close
 - T-4400 (todo): Send an export of Arjun's chat
 

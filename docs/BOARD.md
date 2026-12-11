@@ -5,27 +5,27 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 11 Dec 2026 08:56 IST (after `fc20efed1`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 11 Dec 2026 09:01 IST (after `77e878e8e`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude |  |  |  | 17 |  |
+| Claude | 1 | 1 | 1 | 14 |  |
 | User |  |  |  | 2 |  |
-| **All (19)** | **0** | **0** | **0** | **19** | **0** |
+| **All (19)** | **1** | **1** | **1** | **16** | **0** |
 
-**In Progress:** none
+**In Progress:** T-4386 (Claude)
 
-**In Review:** none
+**In Review:** T-4385 (Claude)
 
-**Blocked:** none
+**Blocked:** T-4387 (Claude)
 <!-- status:end -->
 
 ## Tickets
 | ID | Task | Owner | Status | Scope / acceptance |
 |---|---|---|---|---|
-| T-4385 | P0 · Ideas page promises alerts that will not come | Claude | TODO | 'What would change it' says a NIFTY level close 'starts an option alert', but the level-break setups are paper. core/ideas/desk_view_silence.py. Done when the line says alert only for a setup and symbol that can alert, otherwise 'recorded on paper'. Test: core/ideas/tests/test_t4086_silence_index_levels.py. |
-| T-4386 | P0 · One scorecard for every call on real option prices | Claude | TODO | Ours, Liquide and Arjun, winners and losers, rupees per lot after costs, by setup, symbol and market state (rising, falling, sideways). Reuse the paper ledger and the channel study; Arjun from a chat export file, no bot. Done when each source has one comparable line. |
-| T-4387 | P0 · Decide live or paper from the option record (owner decision first) | Claude | TODO | Grades today measure the index move, so 'Small edge' setups can lose on the option. Proposed: alert after 30 closed trades over 10 days positive, back to paper when negative; Research shows why a setup is paper. Replay the proposal before changing core/ideas/family_standing.py. |
+| T-4385 | P0 · Ideas page promises alerts that will not come | Claude | IN REVIEW; 77e878e8e, live check after deploy | 'What would change it' says a NIFTY level close 'starts an option alert', but the level-break setups are paper. core/ideas/desk_view_silence.py. Done when the line says alert only for a setup and symbol that can alert, otherwise 'recorded on paper'. Test: core/ideas/tests/test_t4086_silence_index_levels.py. |
+| T-4386 | P0 · One scorecard for every call on real option prices | Claude | IN PROGRESS; 11 Dec first figures from the paper ledger (3,881 option ideas since 22 Oct: 29% won, -Rs 728 a trade a lot) and the channel study; no page yet, Arjun needs the export, market state is missing on 2,732 of 3,881 rows | Ours, Liquide and Arjun, winners and losers, rupees per lot after costs, by setup, symbol and market state (rising, falling, sideways). Reuse the paper ledger and the channel study; Arjun from a chat export file, no bot. Done when each source has one comparable line. |
+| T-4387 | P0 · Decide live or paper from the option record (owner decision first) | Claude | BLOCKED: owner decision. 11 Dec replay: '30 trades, 10 days, last 30 positive' alerted 427 and lost Rs 3.4 lakh; 'also positive without its best 3 days' alerted 5 (+Rs 10,559) and leaves only the staged index call live (group chosen with hindsight) | Grades today measure the index move, so 'Small edge' setups can lose on the option. Proposed: alert after 30 closed trades over 10 days positive, back to paper when negative; Research shows why a setup is paper. Replay the proposal before changing core/ideas/family_standing.py. |
 | T-4388 | P1 · Checklist on every idea card | Claude | TODO | Direction check, NIFTY trend, the setup's option record, spread, rupees lost at the stop for one lot. Done when all five show on each takeable idea, 'not known' where unmeasured. |
 | T-4389 | P1 · Daily 'held back today and what happened' | Claude | TODO | Every idea held to paper with its reason and later result on the option, so a case like the 10 Dec NIFTY 25900 put is visible the same day. Information only, never an alert. |
 | T-4390 | P1 · Research early momentum signs | Claude | TODO | 10 Dec review: an index breakdown alone does not predict a put day; only agreeing direction checks were slightly positive in both halves. Test breadth, VWAP, opening range, option OI change on held-out sessions; ship nothing that fails. |
@@ -49,8 +49,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 
 | Ticket | Created | Started | Built | Done |
 |---|---|---|---|---|
-| T-4385 | 2026-12-11 |  |  |  |
-| T-4386 | 2026-12-11 |  |  |  |
+| T-4385 | 2026-12-11 |  | 2026-12-11 |  |
+| T-4386 | 2026-12-11 | 2026-12-11 |  |  |
 | T-4387 | 2026-12-11 |  |  |  |
 | T-4388 | 2026-12-11 |  |  |  |
 | T-4389 | 2026-12-11 |  |  |  |
