@@ -7,7 +7,7 @@
 // only and never suggests a size; nothing here approves, sizes or orders anything. Pure: no DOM, fetch or clock.
 // T-3590: your own record on the row's idea type, from the trades service's results part (by_type, core/trades/
 // view_results.py) joined on the row's served `family`: the same trades, won and net the Trades page's row says.
-import {familyName} from '@/components/backtesting/model.js';
+import {familyName} from '@/lib/plain-words';
 import {amount} from '@/components/trades/trades-words';
 
 export const NO_RECORD = 'No trades of yours on this type yet';
