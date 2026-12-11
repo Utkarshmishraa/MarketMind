@@ -130,7 +130,6 @@ def test_a_setup_that_lost_on_the_option_is_never_live():
         assert fs.edge_gate(family, "Small edge") == fs.OPTION_LOSS_WORDS
         assert fs.paper_reason(fs.load(), {}, family, "Proven") == fs.OPTION_LOSS_WORDS
     assert fs.option_result("MY_BANKNIFTY_BREAKDOWN_DEMA_15") > 0
-    assert fs.edge_gate("MY_BANKNIFTY_BREAKDOWN_DEMA_15", "Small edge") == fs.NO_EDGE_WORDS   # a grade alone is not live
     assert fs.option_result("INTRADAY_BREAKOUT") is None
 
 
@@ -148,3 +147,21 @@ def test_a_family_cleared_on_some_symbols_is_live_there_only():
     ds = [NS(state="ALERTED", trigger=NS(family="STAGED_BREAKOUT", grade="", root=s)) for s in ("NIFTY", "RELIANCE", "MIDCPNIFTY")]
     assert paper.without_edge(ds, fs.edge_gate) == {("STAGED_BREAKOUT", "RELIANCE"), ("STAGED_BREAKOUT", "MIDCPNIFTY")}
     assert fs.edge_gate("STAGED_BREAKOUT", "") == fs.NO_EDGE_WORDS
+
+
+def test_a_condition_setup_is_live_only_in_the_market_it_was_measured_in():
+    """Owner 11 Dec 2026: what works in a market condition may alert in that condition; unknown stays on paper."""
+    cfg = fs.load()
+    assert set(cfg.edge_markets) == {"MY_LATE_DAY_INDEX_CALLS", "MY_BANKNIFTY_BREAKDOWN_DEMA_15", "MY_INDEX_EMA_9_20_45_BREAKOUT"}
+    assert fs.edge_hold(cfg, "MY_LATE_DAY_INDEX_CALLS", "Small edge", market="up") is None
+    assert "only in a market" in fs.edge_hold(cfg, "MY_LATE_DAY_INDEX_CALLS", "Small edge", market="down")
+    assert fs.edge_hold(cfg, "MY_INDEX_EMA_9_20_45_BREAKOUT", "Small edge", market="down") is None
+    assert "only in a market" in fs.edge_hold(cfg, "MY_INDEX_EMA_9_20_45_BREAKOUT", "Small edge", market="up")
+    # the option loss still wins over a condition listing
+    assert fs.edge_hold(cfg, "MY_LATE_DAY_INDEX_CALLS", "Small edge", -0.1, market="up") == fs.OPTION_LOSS_WORDS
+
+
+def test_an_unreadable_market_keeps_a_condition_setup_on_paper(monkeypatch):
+    monkeypatch.setattr(fs, "market_today", lambda today=None: None)
+    assert "not known" in fs.edge_hold(fs.load(), "MY_LATE_DAY_INDEX_CALLS", "Small edge")
+

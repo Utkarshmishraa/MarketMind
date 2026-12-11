@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
@@ -32,6 +32,7 @@ from config_cache import load_yaml
 from ideas import clock as clk
 from ideas.read_flights import sqlite_stamp
 from shared.contracts.money import rupees
+from shared.session import previous_session
 
 _log = logging.getLogger(__name__)
 CONFIG_ENV = "MIA_FAMILY_STANDING_CONFIG"
@@ -69,6 +70,7 @@ class Config:
     edge_grades: frozenset = frozenset({"Proven", "Small edge"})
     edge_families: dict = field(default_factory=dict)
     edge_symbols: dict = field(default_factory=dict)   # family -> frozenset of the only symbols it is cleared on
+    edge_markets: dict = field(default_factory=dict)   # family -> frozenset of the only market types it is live in
 
 
 def _parse(raw: dict) -> Config:
@@ -87,16 +89,22 @@ def _parse(raw: dict) -> Config:
         owner[family] = {"decided": str(item["decided"]), "after": after, "basis": str(item.get("basis") or "")}
     edge = raw.get("live_edge") or {}
     grades = frozenset(str(g) for g in edge.get("grades", ("Proven", "Small edge")))
-    families, symbols = {}, {}
+    families, symbols, markets = {}, {}, {}
     for item in edge.get("families") or []:
         family = str(item["family"]).strip()
         if not family or family in families:
             raise ValueError(f"live_edge: family {family!r} is empty or listed twice")
-        if item.get("symbols"):   # cleared on these symbols only; everywhere else the family still needs its edge
+        if item.get("markets"):   # live only while NIFTY's trend up to the last close is one of these
+            named = frozenset(str(m) for m in item["markets"])
+            if not named <= {"up", "sideways", "down"}:
+                raise ValueError(f"live_edge: {family!r} markets must be up, sideways or down")
+            markets[family] = named
+        elif item.get("symbols"):   # cleared on these symbols only; everywhere else the family still needs its edge
             symbols[family] = frozenset(str(s).upper() for s in item["symbols"])
         else:
             families[family] = str(item.get("basis") or "")
-    return Config(auto.get("enabled") is True, since, owner, (), edge.get("enabled") is not False, grades, families, symbols)
+    return Config(auto.get("enabled") is True, since, owner, (), edge.get("enabled") is not False, grades, families, symbols,
+                  markets)
 
 
 def load(path: Path | str | None = None) -> Config:
@@ -127,7 +135,37 @@ def option_result(family: str) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def edge_hold(cfg: Config, family: str, grade: str | None, option_r: float | None = None) -> str | None:
+_MARKET_TODAY: dict = {}
+
+
+def market_today(today: date | None = None) -> str | None:
+    """"up", "sideways" or "down": the backtest's own label (backtest.selection.regime.trend on NIFTY's day candles before
+    ``today``), so a setup is live only in the market type its record was measured in. None while it cannot be read or the
+    candles do not reach the last session: the setup then stays on paper."""
+    day = today or clk.today()
+    if day in _MARKET_TODAY:
+        return _MARKET_TODAY[day]
+    try:
+        from backtest.selection import load_config as selection_config
+        from backtest.selection.regime import before, trend
+        from ideas.config import trading_db_path
+        from ideas.ideas.my_strategies import market_of_label
+        from ideas.ideas.store import IdeaStore
+        bars = before(IdeaStore(trading_db_path(), "live").daily_bars("NIFTY_50"), day)
+        if not bars or bars[-1].session < previous_session(day):
+            return None
+        word = market_of_label(trend(bars, selection_config())["trend"])
+    except Exception as exc:  # noqa: BLE001 - an unreadable market is never guessed: the setup stays on paper
+        _log.warning("market_today_unreadable error=%s", f"{type(exc).__name__}: {exc}"[:200])
+        return None
+    if word == "unknown":
+        return None
+    _MARKET_TODAY[day] = word
+    return word
+
+
+def edge_hold(cfg: Config, family: str, grade: str | None, option_r: float | None = None,
+              market: str | None = None) -> str | None:
     """Why a decision of ``family`` (its research ``grade`` word, e.g. "Small edge") may NOT be a live idea, in plain words; None when it
     may. Live only with a graded edge (``cfg.edge_grades``) or on the owner's ``live_edge.families`` list. Fails closed: a config that
     could not be read holds every family. ``live_edge.enabled: false`` is the one switch that lifts the rule. Pure."""
@@ -139,6 +177,13 @@ def edge_hold(cfg: Config, family: str, grade: str | None, option_r: float | Non
         return OPTION_LOSS_WORDS
     if not cfg.edge_on or grade in cfg.edge_grades or family in cfg.edge_families:
         return None
+    allowed = cfg.edge_markets.get(family)
+    if allowed:
+        now = market or market_today()
+        if now in allowed:
+            return None
+        return (f"Paper today: it is live only in a market that is {' or '.join(sorted(allowed))}, "
+                f"and today's reads {now or 'not known'}")
     return NO_EDGE_WORDS
 
 
