@@ -23,7 +23,7 @@
 - 11 Dec 15:59 IST · `00c4078b` · deployed (ideas,jobs), check passed · ideas,jobs at 00c4078b; no ticket names this commit
 - 11 Dec 15:00 IST · `5b187b02` · deployed (ideas,jobs), check passed · T-4387
 - 11 Dec 09:48 IST · `2ae9874d` · deployed (ideas,web,jobs), check passed · T-4385, T-4406
-- 11 Dec 09:16 IST · `77e878e8` · deployed, check passed · every service at 77e878e8; no ticket names this commit
+- 11 Dec 09:16 IST · `77e878e8` · deployed, check passed · T-4403
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (8):
@@ -33,7 +33,7 @@
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
 - T-4391 P1 (in progress): A position with no stop order at Kite must stand out
-- T-4393 P1 (in progress): Failed jobs and a broker permission error
+- T-4393 P1 (in review): Failed jobs and a broker permission error
 - T-4395 P1 (blocked): 2027 market holiday list: alerts blocked from 1 January
 - T-4400 P1 (todo): Send an export of Arjun's chat
 
