@@ -118,10 +118,11 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     # stored day candles and every recorder read / write below run on a worker thread, awaited at once (same order)
     stages = st.Stages(deps.monotonic, wait_s=(deps.clock() - at.replace(second=0, microsecond=0)).total_seconds())
     listed_rows = await asyncio.to_thread(deps.watchlist, day)
-    prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"])
+    stocks = tuple(sorted(fire.listed_roots(deps.contracts, day) - set(deps.index_tokens))) if cfg["stock_levels"] else ()
+    prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"] + stocks)
     if deps.bar_levels:
         prev = {**prev, **await read_bar_levels(deps, day, [r for r in cfg["index_roots"] if r not in prev])}
-    rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"])
+    rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"], stocks)
     if cfg["scanner_feed"] and deps.scanner is not None:   # owner 12 Nov 2026, experimental: off = the baseline as before
         rows = watch.with_scanner(rows, deps.scanner(day))
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}

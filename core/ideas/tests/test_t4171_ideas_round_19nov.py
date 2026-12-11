@@ -15,6 +15,13 @@ from ideas import desk_view
 from ideas.alerts import needs_you
 from ideas.ideas import monitor_cards
 from ideas.tests.test_t3266_desk_view import monitor_result
+import pytest
+
+@pytest.fixture(autouse=True)
+def _holding_config(monkeypatch):
+    """The mechanics of the holds, on the file as it was while they were on (the shipped one lifts them, owner 11 Dec 2026)."""
+    from pathlib import Path
+    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(Path(__file__).parent / "fixtures" / "family_standing_holds.yaml"))
 
 
 def _body(alerts: list[dict], lanes: list[dict] | None = None, items: list[dict] | None = None) -> dict:

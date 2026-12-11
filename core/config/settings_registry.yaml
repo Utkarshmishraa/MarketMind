@@ -3056,7 +3056,7 @@ settings:
     equity_per_side_per_session: 5
     fno_count_limits: false
     options_per_session: 3
-    max_live_per_day: 10
+    max_live_per_day: null
   label: Alert budget per session
   meaning: How many stock ideas per side may enter the approval queue in a session. Stock ideas have no count limit while equity_count_limits is false (user 9 Oct 2026); T-3110 (owner 6 Nov 2026) deleted the minimum score, which is only shown now. Every gate still decides, and equity_per_side_per_session applies only when equity_count_limits is true. F&O ideas have no count limit while fno_count_limits is false (user 8 Oct 2026); every gate still decides; only the same contract from the same idea type stays one alert (T-3110). The F&O counts apply only when fno_count_limits is true.
   unit: block
@@ -9607,7 +9607,8 @@ settings:
     min_oi_lots: 250
     min_volume_lots: 100
     order_lots: 1
-    min_minutes_left: 120
+    min_minutes_left: 15
+    stock_levels: true
     max_retry_closes: 2
     target_delay_s: 10
     hard_delay_s: 20
@@ -9669,7 +9670,6 @@ settings:
       components: [adx, breakout, ema, market]
       required: []
       min_agree: 3
-      max_alerts_per_session: 10
       timeframe_minutes: 15
       warm_days: 10
       adx_period: 14
@@ -9692,7 +9692,7 @@ settings:
     exit_plan: close
     scenarios:
       strategy_id: OPTION_LANE
-      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: 6246531dfffb,
+      baseline: {strategy_id: OL-BASELINE-REGIME-ROUTER, config_hash: a68c44b8b1f9,
                  mapping: {uptrend: B1, sideways: R, downtrend: D}}
       regime_states: {lookback_bars: 6, max_changes: 2}
       common:
@@ -9830,7 +9830,7 @@ settings:
     kind: yaml
     file: core/config/family_standing.yaml
     path: paper_only
-  default: [{"family": "MY_DEMA_10_20_15_BREAKDOWN", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"}, {"family": "INTRADAY_44EMA_PULLBACK", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"}, {"family": "MY_EMA_9_20_30_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"}, {"family": "MY_EMA_9_20_45_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"}, {"family": "MY_STRONG_RUNNING_TREND", "decided": "owner, 11 Dec 2026: only option-profitable setups go live", "after": "2026-12-10", "basis": "recorded option quotes to 8 Dec: NIFTY and BANKNIFTY 6 trades, 1 won, -2,759 per lot; other indexes 17 trades, 1 won, -5,367 per lot"}]
+  default: []
   label: Paper only rule families (the owner's list)
   meaning: 'Owner 19 Nov 2026 21:00 (he accepted the lead''s recommendation, item 1 of the alert scorecard of 19 Nov 2026): the four rule families that lose on the measured record run on paper only while fixes are tested. A listed family keeps running, its ideas are still recorded and scored in the paper ledger and labelled "Paper only: no edge yet" on Ideas and in the Day review with their measured record, but it raises no takeable alert: no sound, no Chrome notification, no Take now row. It leaves the list only by an owner edit made after its paper record, on the sessions after `after`, passes the gate (ideas/family_standing.gate_passed: the paper part of the proof rule, ideas.yaml card_readiness type_proof_*). Never automatic.'
   unit: list
@@ -9847,7 +9847,7 @@ settings:
     kind: yaml
     file: core/config/family_standing.yaml
     path: live_edge
-  default: {enabled: true, grades: [Proven], families: [{family: STAGED_BREAKOUT, symbols: [NIFTY, BANKNIFTY, SENSEX], basis: 'index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot'}, {family: MY_LATE_DAY_INDEX_CALLS, markets: [up, sideways], basis: 'index move up +0.17 % on 767 (t 5.4), sideways +0.18 % on 891 (t 4.5); option not measured'}, {family: MY_BANKNIFTY_BREAKDOWN_DEMA_15, markets: [up, sideways], basis: 'index move up +0.27 % on 58 (t 2.6), sideways +0.16 % on 70 (t 2.8); option +0.18 R after modelled decay'}, {family: MY_INDEX_EMA_9_20_45_BREAKOUT, markets: [down], basis: index move down +0.32 % on 83 (t 2.9); option not measured}]}
+  default: {enabled: false, grades: [Proven], families: [{family: STAGED_BREAKOUT, symbols: [NIFTY, BANKNIFTY, SENSEX], basis: 'index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot'}, {family: MY_LATE_DAY_INDEX_CALLS, markets: [up, sideways], basis: 'index move up +0.17 % on 767 (t 5.4), sideways +0.18 % on 891 (t 4.5); option not measured'}, {family: MY_BANKNIFTY_BREAKDOWN_DEMA_15, markets: [up, sideways], basis: 'index move up +0.27 % on 58 (t 2.6), sideways +0.16 % on 70 (t 2.8); option +0.18 R after modelled decay'}, {family: MY_INDEX_EMA_9_20_45_BREAKOUT, markets: [down], basis: index move down +0.32 % on 83 (t 2.9); option not measured}]}
   label: Only a family with an edge raises a live idea
   meaning: 'Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): a live idea needs the research library grade Proven (Small edge no longer counts, owner 11 Dec 2026) or a family on the owner''s list with its measured basis (ideas/family_standing.edge_hold). Every other family is still recorded and scored on paper, labelled Paper, never a takeable alert. A missing block or an unreadable file holds every family; enabled false lifts the rule. A setup recorded as losing on the option itself is never live, whatever its grade (owner 11 Dec 2026). A listed family with symbols is live on those symbols only: the staged index call on NIFTY, BANKNIFTY and SENSEX, not proven. A listed family with markets is live only while NIFTY''s daily trend up to the last close is that market type (late day index calls and the BANKNIFTY breakdown: up or sideways; the index EMA 9/20/45 breakout: down); an unreadable market holds it to paper (owner 11 Dec 2026).'
   unit: block
@@ -9864,7 +9864,7 @@ settings:
     kind: yaml
     file: core/config/family_standing.yaml
     path: auto_demote
-  default: {enabled: true, record_since: "2026-11-09"}
+  default: {enabled: false, record_since: "2026-11-09"}
   label: Automatic demotion of a losing rule family to paper only
   meaning: 'Owner 19 Nov 2026 21:00: the rule written as code (ideas/family_standing.measured_loss). The nightly paper ledger run demotes a family to paper only when its record since `record_since` (the first session of the options lane) is a measured loss: at least validation.yaml reporting.min_n priced ideas on at least ideas.yaml card_readiness type_proof_min_sessions sessions and the 95 % session-clustered interval of its net rupees per lot after costs wholly below zero. It is promoted back only by the gate, on the ideas recorded since its demotion, never by a better week. The sample minimums are the existing ones, no value of its own.'
   unit: block
@@ -9932,7 +9932,7 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_lane.quality
-  default: {enabled: true, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
+  default: {enabled: false, min_premium: 20, max_tick_pct: 0.25, max_half_spread_pct: null, min_oi_lots: null}
   label: Options alert lane quality filters
   meaning: 'Owner 12 Nov 2026 ("keep tuning and fixing the alert lane so the user is not overwhelmed"). Optional limits judged after the four checks: a minimum premium in rupees, one tick of the contract as at most max_tick_pct % of the premium (on a cheap stock option one tick is a large share of the premium, where the stress execution model lost), a half-spread no wider than max_half_spread_pct % and open interest of at least min_oi_lots lots. null = not judged; a value the quote does not supply is recorded as not recorded. A refusal is QUALITY, final, and written to the lane log only (never a Desk row). enabled false = nothing judged.'
   unit: block
@@ -9956,7 +9956,7 @@ settings:
     kind: yaml
     file: core/config/ideas.yaml
     path: option_lane.max_open_alerts
-  default: 3
+  default: null
   label: Options alert lane open alerts at most
   meaning: 'Owner 12 Nov 2026 ("router + premium >= Rs 20, tick <= 0.25 % of premium, hold to close, at most 3 open"). A qualified lane alert is refused (check open_cap, written to the lane log only, never a Desk row) while this many of today''s lane alerts are still open. An alert counts as open from its alert until its exit plan''s time (option_lane.exit_plan; the F&O close from shared.session when held to the close), its stop or its first target, walked on the contract''s closed 1-minute bars (stop first on a bar touching both); bars that cannot be read count it open (fails closed). Counted from the lane''s own log (option_lane_log), read off the event loop: alerts on the owner''s own positions never count and are never refused. Owner 16 Nov 2026 ("index alerts no longer counted in the 3-open cap with stock alerts"): the cap is the stock alerts'' alone; an alert on an index root (option_lane.index_roots) never takes a slot and is never refused by it. Absent = no cap.'
   unit: alerts
@@ -10031,7 +10031,7 @@ settings:
     file: core/config/ideas.yaml
     path: option_lane.scenarios
   label: Options alert lane scenario registry
-  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash 6246531dfffb since owner 16 Nov 2026; was 225165d800cb): B1 = its uptrend rule, R = its sideways rule, D = its downtrend rule (owner 16 Nov 2026, experimental; was vetoed); switching B1, R or D off refuses that regime''s lane alerts. Owner 16 Nov 2026: the put scenarios S1, S2A and S3 are on (EXPERIMENTAL) and every scenario''s instruments are every index root of option_lane.index_roots. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (max_alerts_per_session: the alerts a session on each underlying and side, T-3693; the alerts of one root never use those of another) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
+  meaning: 'MM-MVP-001/003/012-019 (owner 11 Nov 2026). The one source of every options-lane scenario: each entry has its id, name, version, enabled flag and maturity (experimental, shadow-validated, approved) and gets a config hash of its effective settings (common merged with the entry, plus the lane''s four-check limits, the expiry floor and the targets unless the entry sets its own). Regime (NIFTY''s environment: uptrend, downtrend, sideways, bullish or bearish transition, uncertain; regime_states looks back lookback_bars 5-minute closes, more than max_changes changes = uncertain) is kept apart from the scenario (the opportunity). baseline: the live regime router is frozen (strategy_id, the qualification hash a68c44b8b1f9 since owner 16 Nov 2026; was 225165d800cb): B1 = its uptrend rule, R = its sideways rule, D = its downtrend rule (owner 16 Nov 2026, experimental; was vetoed); switching B1, R or D off refuses that regime''s lane alerts. Owner 16 Nov 2026: the put scenarios S1, S2A and S3 are on (EXPERIMENTAL) and every scenario''s instruments are every index root of option_lane.index_roots. New scenarios B2, B3, S1, S2A, S2B, S3 (direct, retest, failed upside), R1, R2 (15/30/60-minute windows), R3 are judged on closed candles only (session VWAP, EMA, ADX/DI, breakout and range logic, each condition recorded) on their instruments, regimes and sides, with their own trigger, qualification thresholds, confirmations, contract rule (expiry nearest/next, strike first_otm/atm/otm/itm, delta as a research option), liquidity limits beyond the four checks (spread in rupees, volume, depth), exits (targets in R, trail plan, time exit), risk budget (max_alerts_per_session: the alerts a session on each underlying and side, T-3693; the alerts of one root never use those of another) and priority (one alert per underlying and side a close). T1 is the transition policy: in a transition only the scenarios it allows run; uncertain runs nothing. Every new scenario starts experimental and switched off; an enabled experimental one alerts titled EXPERIMENTAL. Every alert and refusal stores its audit (regime, scenario, strategy id, config hash, inputs, contract, quote, liquidity, levels, time exit, maturity, warnings, reason, decision support only).'
   unit: block
   range: 'per entry: enabled true/false; maturity experimental / shadow-validated / approved; version 1+; timeframe 1-60 min; thresholds as checked in ideas/ideas/option_lane/scenarios/registry.py (an invalid entry makes only that scenario unavailable, refused with the reason)'
   risk_class: TRADING_RULE

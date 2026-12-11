@@ -104,6 +104,24 @@ def index_rows(index_tokens: dict[str, int], prev: dict[str, tuple[float, float]
     return out
 
 
+# the label of a stock row no evening list named (owner 11 Dec 2026: every F&O stock is watched)
+EVERY_STOCK_GRADE = "Not on the evening list"
+STOCK_FAMILY = {"CE": "INTRADAY_BREAKOUT", "PE": "INTRADAY_BREAKDOWN"}
+
+
+def stock_rows(stocks, tokens: dict[str, int], prev: dict[str, tuple[float, float]], have: set[tuple[str, str]]) -> list[Row]:
+    """Both sides of every F&O stock in ``stocks`` with a token and a previous-session (high, low), unless already watched."""
+    out: list[Row] = []
+    for root in sorted(stocks):
+        levels, token = prev.get(root), tokens.get(root)
+        if levels is None or token is None:
+            continue
+        for side, level in zip(("CE", "PE"), levels):
+            if (root, side) not in have:
+                out.append(Row(root, int(token), side, STOCK_FAMILY[side], float(level), EVERY_STOCK_GRADE, WATCHLIST))
+    return out
+
+
 def with_scanner(rows: list[Row], shortlist: list[Row]) -> list[Row]:
     """``rows`` plus the scanner's shortlist rows (option_lane.scanner_feed, experimental) on a root and side the list
     or the index rows do not already watch: such a row fires and is judged exactly as a list row."""
@@ -112,9 +130,10 @@ def with_scanner(rows: list[Row], shortlist: list[Row]) -> list[Row]:
 
 
 def build(body: dict | None, session: str, tokens: dict[str, int], index_tokens: dict[str, int],
-          prev: dict[str, tuple[float, float]], roots: tuple[str, ...]) -> list[Row]:
+          prev: dict[str, tuple[float, float]], roots: tuple[str, ...], stocks: tuple = ()) -> list[Row]:
     """Every level row of the session: the list's picks, then the configured index ``roots`` it does not already name
     (``index_tokens``: every index root the catalogue can quote, for an index pick too)."""
     picks = pick_rows(body, session, tokens, index_tokens)
     watched = {r: t for r, t in index_tokens.items() if r in roots}
-    return picks + index_rows(watched, prev, {(r.root, r.side) for r in picks})
+    rows = picks + index_rows(watched, prev, {(r.root, r.side) for r in picks})
+    return rows + stock_rows(stocks, tokens, prev, {(r.root, r.side) for r in rows})

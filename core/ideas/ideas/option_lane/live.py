@@ -93,7 +93,7 @@ def previous_levels(store, day: date, roots, schedule=None) -> dict[str, tuple[f
     """{root: (high, low)} of the session before ``day`` from the stored day candles: the index rows' levels (the lane's
     triggers and, T-3287, the Desk's Watch band read the same). ``schedule``: the caller's loaded one (None: load it)."""
     prev = shared.session.previous_session(day, schedule=schedule)
-    keys = {root: INDEX_DAILY_KEYS[root] for root in roots if root in INDEX_DAILY_KEYS}
+    keys = {root: INDEX_DAILY_KEYS.get(root, root) for root in roots}   # a stock's day candles are stored under its symbol
     stored = store.daily_bars_since(sorted(set(keys.values())), prev)
     out = {}
     for root, key in keys.items():
@@ -389,7 +389,7 @@ class LiveLane:
             return self._prev[1]
         out = previous_levels(self.service.store, day, roots, self._schedule())
         self._prev = ((day, roots), out)
-        if (gone := missing_levels(out, roots)):   # T-3494: the ops board's lane state names them
+        if (gone := missing_levels(out, [r for r in roots if r in INDEX_DAILY_KEYS])):   # T-3494: the ops board's lane state names them
             _log.warning("option_lane_levels_missing session=%s roots=%s", day.isoformat(), ",".join(gone))
         self.service.state["option_lane_levels_missing"] = {"session": day.isoformat(), "roots": gone}
         return out

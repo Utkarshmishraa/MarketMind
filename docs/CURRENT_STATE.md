@@ -11,7 +11,7 @@
 | ai | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
 | broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
+| ideas | `928ed4c5` | 11 Dec 21:18 IST | deploy/gate of 928ed4c5, check passed |
 | jobs | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
 | market-data | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
 | trades | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
@@ -19,11 +19,11 @@
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 11 Dec 21:18 IST · `928ed4c5` · deployed (ideas), check passed · ideas at 928ed4c5; no ticket names this commit
 - 11 Dec 20:06 IST · `4c6c4292` · deployed (ideas,market-data,jobs,trades), check passed · ideas,market-data,jobs,trades at 4c6c4292; no ticket names this commit
 - 11 Dec 19:48 IST · `784835d4` · deployed (ideas,web,jobs), check passed · ideas,web,jobs at 784835d4; no ticket names this commit
 - 11 Dec 18:48 IST · `a9c247f2` · deployed (jobs), check passed · jobs at a9c247f2; no ticket names this commit
 - 11 Dec 16:55 IST · `3bc8a7a6` · deployed (web,ideas,trades,ai), check passed · T-4391, T-4393, T-4399, T-4402, T-4407, T-4408, T-4427
-- 11 Dec 16:05 IST · `83ed1638` · deployed (web), check passed · web at 83ed1638; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (24):

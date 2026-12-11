@@ -25,6 +25,13 @@ from ideas.signal_router import FAMILY
 from ideas.tests.test_signal_router import CONTRACT, PUT, Harness, cfg_file, no_gate_block, payload  # noqa: F401 - fixtures
 from option_charges import load_costs
 from shared.contracts.provenance import record_label
+import pytest
+
+@pytest.fixture(autouse=True)
+def _holding_config(monkeypatch):
+    """The mechanics of the holds, on the file as it was while they were on (the shipped one lifts them, owner 11 Dec 2026)."""
+    from pathlib import Path
+    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(Path(__file__).parent / "fixtures" / "family_standing_holds.yaml"))
 
 
 def test_the_family_is_paper_only_with_its_ticket():

@@ -84,7 +84,7 @@ def test_the_shipped_settings_are_the_owners_values_and_a_bad_block_fails_closed
     cfg = check.settings(load_params())
     # T-3514: the half-spread follows the approval's full-spread limit (1.0 = 2 % full); the order size is 1 lot
     # T-3558: open interest and volume follow the approval's minimums (250 and 100 lots)
-    assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.0, 250, 120)   # owner 9 Dec 2026: 120 (was 15), no lane alert after 13:30
+    assert (cfg["quote_max_age_s"], cfg["max_half_spread_pct"], cfg["min_oi_lots"], cfg["min_minutes_left"]) == (15, 1.0, 250, 15)   # owner 11 Dec 2026: 15 again, alerts until 15:15
     assert cfg["min_volume_lots"] == 100
     assert cfg["order_lots"] == 1
     assert cfg["pick_candle_minutes"] == 5 and (cfg["target_delay_s"], cfg["hard_delay_s"]) == (10, 20)

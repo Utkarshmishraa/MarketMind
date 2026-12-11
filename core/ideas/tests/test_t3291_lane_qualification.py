@@ -121,7 +121,7 @@ def test_the_settings_fail_closed_and_can_be_switched_off():
 
 def test_no_count_limit_unless_configured_and_the_di_gap_tightens_adx():
     cfg = _cfg()
-    assert cfg["max_alerts_per_session"] == 10 and cfg["max_alerts_per_close"] is None   # owner 9 Dec 2026: 10 live a day, no per-close cap
+    assert cfg["max_alerts_per_session"] is None and cfg["max_alerts_per_close"] is None   # owner 11 Dec 2026: no count limit
     with pytest.raises(qualify.QualifyConfigError):
         qualify.settings(_params(min_di_gap=-1))
     bars, at = _trend(2.0), OPENED + timedelta(minutes=60)

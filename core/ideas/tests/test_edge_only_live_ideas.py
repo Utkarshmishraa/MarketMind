@@ -15,6 +15,13 @@ from ideas.ideas.option_lane import fire, qualify, record, runner, watch
 from ideas.tests.test_index_expansion_lane import _at, _deps, store  # noqa: F401
 from shared.contracts.ideas_params import load_params
 
+
+@pytest.fixture(autouse=True)
+def _holding_config(monkeypatch):
+    """The mechanics of the holds, on the file as it was while they were on (the shipped one lifts them, owner 11 Dec 2026)."""
+    from pathlib import Path
+    monkeypatch.setenv("MIA_FAMILY_STANDING_CONFIG", str(Path(__file__).parent / "fixtures" / "family_standing_holds.yaml"))
+
 AT = _at(10, 35, 2)
 
 
@@ -58,8 +65,7 @@ def _idea(n, family="BREAKOUT", kind="EQUITY", score=1.0):
 
 def test_the_engine_raises_at_most_the_daily_cap_and_says_why():
     params = load_params()
-    cap = params["notifications"]["max_live_per_day"]
-    assert cap == 10
+    cap = params["notifications"]["max_live_per_day"] = 10   # the cap itself; none is shipped (owner 11 Dec 2026)
     ideas = [_idea(i) for i in range(cap + 4)]
     policy.apply_notification_budget(ideas, params)
     assert [i.notify for i in ideas] == [True] * cap + [False] * 4
@@ -102,13 +108,13 @@ def test_the_lane_still_alerts_a_family_with_an_edge(store):
 
 
 # -- the shipped settings --------------------------------------------------------------------------------------------------
-def test_the_shipped_lane_settings_are_tightened():
+def test_the_shipped_lane_settings_carry_no_count_limit():
     params = load_params()
     lane = params["option_lane"]
     s = qualify.settings(params)
     assert all(s["by_regime"][r] is not None for r in ("uptrend", "sideways", "downtrend"))   # owner 9 Dec 2026: no alert is blocked for backtest reasons; the edge gate decides
-    assert s["max_alerts_per_session"] == 10
-    assert lane["min_minutes_left"] == 120
+    assert s["max_alerts_per_session"] is None and params["notifications"]["max_live_per_day"] is None
+    assert lane["min_minutes_left"] == 15
     assert "sideways" in qualify.OFF_WORDS
 
 

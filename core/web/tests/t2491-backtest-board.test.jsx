@@ -66,6 +66,9 @@ describe('Paper: one row per family, numbers first', () => {
     expect(rows.map(r => [r.title, r.n, r.judgedText])).toEqual([['Intraday breakdown', 59, '1 of 2 judgeable'], ['Breakout', 19, '0 of 2 judgeable']]);
     expect(rows[0].judged[0]).toMatchObject({split: 'Tuning period', hit: '57%', breakEven: '54%', tone: 'gain'});   // UI spec RP5
     expect(rows[0].judged[0].r).toMatch(/^\+?0\.23 R$/);
+    // the all-trades total of a type, rule versions together, beside its cells
+    const total = familyScoreRows({...LIVE, families: [{family: LIVE.cells[0].family, status: 'OK', n: 40, min_n: 30, hit_rate: 0.5, expectancy_r: {mean: -0.1}}]});
+    expect(total[0].all).toMatchObject({n: 40, judged: true, hit: '50%'});
     expect(rows[0].cells[0].testId).toBe('ledger-cell-intraday-breakdown-r1');
   });
   // T-2507 (design 8.2): "Target 1 first" says what it measures; "Scores built" left (its time is the KPIs' age)
