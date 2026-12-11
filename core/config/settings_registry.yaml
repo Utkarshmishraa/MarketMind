@@ -8847,6 +8847,7 @@ settings:
       - NEW_IDEA
       - ACTIVATED
       - READY_TO_TAKE
+      - STOCK_WATCH
     system:
       events:
       - SERVICE_DOWN

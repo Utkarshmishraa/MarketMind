@@ -85,6 +85,7 @@
       // states its status in plain words. everyEvent: not about a held trade, never silenced by flood or the quiet window,
       // no rate cap (when many arrive they are said as one line, alert-voice.js; every row stays listed), kept until Seen. Decision support only.
       NEW_IDEA:           {severity: 'warn',     sound: 'chime',    banner: true,  hold: true,  everyEvent: true, label: 'New idea'},
+      STOCK_WATCH:        {severity: 'warn',     sound: 'consider', banner: true,  hold: true,  everyEvent: true, label: 'Stock to watch'},
       ENTRY_REACHED:      {severity: 'warn',     sound: 'rise',     banner: true,  hold: true,  everyEvent: true, label: 'Entry reached'},
       READY_VERIFIED:     {severity: 'good',     sound: 'double',   banner: true,  hold: true,  everyEvent: true, label: 'Ready, verified'},
       // T-1041 (approve-to-track AT-7): your buy of a tracked idea was linked. Quiet ACTION: shown, no sound, no banner.
@@ -122,7 +123,7 @@
       STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT', LIQUIDITY_WORSENED: 'HARD_TO_EXIT',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN', CAPTURE_LOSS: 'CAPTURE_LOSS', BACKUP_DRIVE_MISSING: 'BACKUP_DRIVE_MISSING',
       NEWS_SOURCE_SILENT: 'NEWS_SOURCE_SILENT',   // T-3738
-      IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
+      STOCK_WATCH: 'STOCK_WATCH', IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },
   };
   // Per-alert-type wording for stop-related events that share the STOP_HIT effect. The exit is the user's own plan, never an instruction.

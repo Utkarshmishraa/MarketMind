@@ -157,7 +157,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
                 or (t.root, t.side, t.source) not in waiting]
     scfg = shock_read.settings(deps.params)   # T-3704: a breakout / breakdown in any F&O stock (option_lane.shock)
     if scfg is not None and deps.shock is not None:
-        triggers += [t for t in await shock_read.lane_triggers(deps, scfg, rows, day, at, win, done, _bars_of)
+        triggers += [t for t in await shock_read.lane_triggers(deps, scfg, day, at, win, done, _bars_of)
                      if t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting]
     ecfg = expansion_read.settings(deps.params)   # owner 16 Nov 2026: index breakout / breakdown on its own trend
     triggers += await expansion_read.lane_triggers(deps, ecfg, cfg["index_roots"], day, at, win, done, triggers, waiting)

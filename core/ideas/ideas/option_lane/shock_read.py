@@ -22,14 +22,14 @@ def settings(params: dict) -> dict | None:
         return None
 
 
-async def lane_triggers(deps: LaneDeps, scfg: dict, rows: list, day: date, at: datetime, win, done: dict,
+async def lane_triggers(deps: LaneDeps, scfg: dict, day: date, at: datetime, win, done: dict,
                         read) -> list:
-    """T-3704: this close's shock triggers (shock.triggers) from the scanner's shocks of the session. A stock and side
-    an evening-list or index row already watches is that row's: no second trigger. Only the shocked names' 1-minute
+    """T-3704: this close's shock triggers (shock.triggers) from the scanner's shocks of the session, whether or not a
+    level row watches the same stock (owner 11 Dec 2026: every F&O stock has a level row, and a shock is its own event;
+    two alerts on one contract join, option_lane/agree.py). Only the shocked names' 1-minute
     bars are read (the band-freeze test) by ``read`` (runner._bars_of: the lane's own bar path; a series that cannot
     be read is left out, so it is never held on it)."""
-    have = {(r.root, r.side) for r in rows}
-    seen = {k: v for k, v in (deps.shock(day) or {}).items() if v and k not in have}
+    seen = {k: v for k, v in (deps.shock(day) or {}).items() if v}
     if not seen:
         return []
     minutes = await read(deps, sorted({v[0].token for v in seen.values()}), win.opened)
