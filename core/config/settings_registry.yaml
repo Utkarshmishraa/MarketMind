@@ -4906,7 +4906,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_MEMORY_MB
-  default: 12288
+  default: 16384
   label: WSL VM memory
   meaning: The one WSL VM size, day and night (%USERPROFILE%\.wslconfig memory=).
   unit: MB
@@ -4924,7 +4924,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: WSL_VM_CPUS
-  default: 16
+  default: 20
   label: WSL VM CPUs
   meaning: The one WSL VM processors= value, day and night.
   unit: CPUs
@@ -6095,7 +6095,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_OFF_MARKET
-  default: '16'
+  default: '20'
   label: Jobs service CPUs off-market when no heavy job runs
   meaning: T-3134. The jobs container's CPU limit outside market hours. The host watchdog applies it with docker update, without a restart (the OFF_IDLE profile; a heavy job gets JOBS_CPUS_HEAVY).
   unit: CPUs
@@ -6129,7 +6129,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_CPUS_HEAVY
-  default: '16'
+  default: '20'
   label: Jobs service CPUs while a heavy job runs off-market
   meaning: 'Owner 14 Nov 2026 night (the config of the 14 Nov rebuild). The OFF_HEAVY profile''s CPU limit, set by the host watchdog while a JOBS_HEAVY_JOBS job runs or is due off-market.'
   unit: CPUs
@@ -6146,7 +6146,7 @@ settings:
     kind: conf
     file: deploy/ops.conf
     key: JOBS_MEMORY_HEAVY_MB
-  default: '7808'
+  default: '10240'
   label: Jobs service memory while a heavy job runs off-market
   meaning: 'Owner 14 Nov 2026 night. The OFF_HEAVY profile''s memory limit (no swap); 12 backtest workers fit it below the rebuild''s 92 % stop, and it plus the live limits and the Docker reserve fit WSL_VM_NIGHT_MEMORY_MB (tests/ops/test_memory_budget.py); granted only while the WSL VM is at that night size (T-3804).'
   unit: MB
