@@ -149,16 +149,17 @@ def test_pages_that_are_not_market_news_are_left_out_and_counted(conn):
     assert set(titles(body)) == {"Cabinet approves a storage scheme", "ITC visits a farmhouse with his son", "A quiet walk in the hills"}
 
 
-def test_a_new_report_is_seen_at_once_and_a_run_keeps_only_the_default_window_ready(conn, monkeypatch):
+def test_a_new_report_is_seen_at_once_and_a_run_warms_home_and_news_windows(conn, monkeypatch):
     put(conn, [report("First story of the day here", "A", 2)])
     assert store.page(conn, region="ALL", now=NOW)["total"] == 1
     store.page(conn, region="ALL", window_hours=720, now=NOW)
     put(conn, [report("Second story of the day there", "B", 1)])
     assert store.page(conn, region="ALL", now=NOW)["total"] == 2
     store.warm_default_window(conn, NOW)
-    assert [k[1] for k in store._WINDOWS] == [store.DEFAULT_WINDOW_HOURS]
+    assert {k[1] for k in store._WINDOWS} == {store.HOME_WINDOW_HOURS, store.DEFAULT_WINDOW_HOURS}
     monkeypatch.setattr(grouping, "group_stories", lambda stories: pytest.fail("the window was ready"))
     store.page(conn, region="ALL", now=NOW)
+    store.page(conn, region="ALL", window_hours=store.HOME_WINDOW_HOURS, now=NOW)
 
 
 def test_an_old_page_stays_a_valid_contract_and_a_stored_row_never_holds_a_report(conn):

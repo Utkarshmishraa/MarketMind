@@ -96,14 +96,18 @@ export function StopFigure({row}) {
 // broker_gtt_for: AVAILABLE, NO_MATCHING_ACTIVE_EXIT, UNAVAILABLE), through the one display-name map (gttWords). A read
 // that did not answer (UNAVAILABLE) is a read state, not a GTT state: "GTT not read".
 const triggerList = triggers => (Array.isArray(triggers) && triggers.length ? ` · triggers ${triggers.map(t => price(t?.trigger ?? t)).join(', ')}` : '');
+/** Kite answered and holds no exit trigger for this position (status NO_MATCHING_ACTIVE_EXIT). A read that did not answer
+ *  is not "no stop". The one rule of the Trades chip and Home's warning. */
+export const noStopAtKite = gtt => Boolean(gtt) && String(gtt.status || '').toUpperCase() !== 'UNAVAILABLE'
+  && !(Array.isArray(gtt.triggers) && gtt.triggers.length);
+
 /** The broker GTT chip: {key, text, tone, help}. */
 export function gttChip(gtt) {
   if (!gtt) return {key: 'gtt', text: 'No GTT', tone: 'info', help: 'No broker GTT is set for this position.'};
   const status = String(gtt.status || '').toUpperCase();
   if (status === 'UNAVAILABLE') return {key: 'gtt', text: 'GTT not read', tone: 'act', help: 'Kite GTTs could not be read just now.'};
-  const set = Array.isArray(gtt.triggers) && gtt.triggers.length > 0;
   // owner 11 Dec 2026: a position with no stop at the broker stands out; the stop shown on the card is watched here only
-  if (!set) return {key: 'gtt', text: 'No GTT at Kite', tone: 'act', help: `${gttWords('no_matching_active_exit')}. The stop shown here is watched by this app, which places no order.`};
+  if (noStopAtKite(gtt)) return {key: 'gtt', text: 'No GTT at Kite', tone: 'act', help: `${gttWords('no_matching_active_exit')}. The stop shown here is watched by this app, which places no order.`};
   return {key: 'gtt', text: 'Kite GTT set', tone: 'ok', help: `${gttWords('matching_active_exit')}${triggerList(gtt.triggers)}`};
 }
 

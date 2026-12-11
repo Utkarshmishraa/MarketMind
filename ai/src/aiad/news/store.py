@@ -488,6 +488,7 @@ def symbol_counts(conn: sqlite3.Connection, *, window_hours: int = 24, now: date
 _WINDOWS: dict[tuple[str, int], tuple[tuple, float, list[tuple[dict, list[dict]]]]] = {}
 _WINDOW_BUILD = threading.Lock()
 DEFAULT_WINDOW_HOURS = 72
+HOME_WINDOW_HOURS = 24   # Home's first news read; warm it with the News page's default after each collection run.
 
 
 def _window_groups(conn: sqlite3.Connection, hours: int, now: datetime) -> list[tuple[dict, list[dict]]]:
@@ -551,12 +552,14 @@ def _visible_news(window: list, owner: bool) -> tuple[list, list]:
 
 
 def warm_default_window(conn: sqlite3.Connection, now: datetime) -> None:
-    """After a news run: the page's default window is ready before the next read; the other windows are let go."""
-    for key in [k for k in _WINDOWS if k[0] == str(db_path()) and k[1] != DEFAULT_WINDOW_HOURS]:
+    """After a news run: Home's 24-hour window and News's 72-hour default are ready; other windows are let go."""
+    hot_windows = (HOME_WINDOW_HOURS, DEFAULT_WINDOW_HOURS)
+    for key in [k for k in _WINDOWS if k[0] == str(db_path()) and k[1] not in hot_windows]:
         del _WINDOWS[key]
     with _VISIBLE_LOCK:
         _VISIBLE.clear()   # the old windows' groups are let go with them
-    _window_groups(conn, DEFAULT_WINDOW_HOURS, now)
+    for hours in hot_windows:
+        _window_groups(conn, hours, now)
 
 
 STORY_SEARCH_HOURS = 96   # a report's story is found among the reports this close to it (grouping joins within 48 h)

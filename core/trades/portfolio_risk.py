@@ -36,6 +36,7 @@ import asyncio
 import logging
 import os
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -615,14 +616,24 @@ class PortfolioRisk:
                    "leg_ids": [leg["leg_ref"] for leg in s["legs"] if leg["ref_kind"] == "PERSONAL_LEG"]}
                   for s in view.get("strategies") or [] if s.get("legs_state") == "OPEN"]
         roots = sorted({underlying_name(p) for p in positions} - {""})
-        closes = self.closes_for(sorted(set(roots) | {REFERENCE}), today) if roots else {}
-        sectors = self.sectors_for(roots, today) if roots else {}
-        margins = self.margins_for(positions) if positions else {}
+        closes, sectors, margins = {}, {}, {}
+        events, fallbacks = None, {}
+        if roots:
+            # These reads do not depend on one another. The old route waited for daily closes,
+            # the sector list, margin, event risk, and last-close fallbacks in sequence.
+            with ThreadPoolExecutor(max_workers=5, thread_name_prefix="portfolio-risk") as pool:
+                close_read = pool.submit(self.closes_for, sorted(set(roots) | {REFERENCE}), today)
+                sector_read = pool.submit(self.sectors_for, roots, today)
+                margin_read = pool.submit(self.margins_for, positions) if positions else None
+                event_read = pool.submit(self.event_inputs, positions, roots, now)
+                fallback_read = pool.submit(self.fallbacks, positions, roots, now)
+                closes, sectors = close_read.result(), sector_read.result()
+                margins = margin_read.result() if margin_read is not None else {}
+                events, fallbacks = event_read.result(), fallback_read.result()
         legs = {str(p.get("id")) for p in positions}
         groups = [g for g in groups if accounts is None or any(str(i) in legs for i in g["leg_ids"])]
         out = assess(positions, groups, now, closes=closes, sectors=sectors, margins=margins,
-                     sessions=correlation_sessions(), event_inputs=self.event_inputs(positions, roots, now),
-                     fallbacks=self.fallbacks(positions, roots, now))
+                     sessions=correlation_sessions(), event_inputs=events, fallbacks=fallbacks)
         if accounts is not None:
             out["accounts"] = [account_meta(a) for a in accounts]
         return out

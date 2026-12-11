@@ -171,6 +171,21 @@ def test_the_post_market_review_is_stored_after_the_close_once_and_replaced_only
         assert conn.execute("SELECT COUNT(*) FROM day_scores").fetchone()[0] == 1
 
 
+def test_post_market_route_reads_the_kept_review_instead_of_rebuilding_closed_trades(setup):
+    tracker, _ = trade_day(setup)
+    engine = DayScore(tracker)
+    assert engine.store_post_market(ist(16, 30)) == 1
+
+    def fail_build(*_args, **_kwargs):
+        raise AssertionError("a kept post-market review should serve the route")
+
+    engine.build = fail_build
+    app = FastAPI()
+    app.include_router(day_score.day_score_router(engine))
+    got = TestClient(app).get(day_score.ROUTE, params={"date": DAY.isoformat(), "account": "a"}).json()
+    assert got["accounts"][0]["post_market"]["counts"]["trades"] == 1
+
+
 def test_the_route_is_read_only_and_refuses_bad_choices(setup):
     tracker, _ = trade_day(setup)
     app = FastAPI()

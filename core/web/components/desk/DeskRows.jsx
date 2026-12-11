@@ -19,6 +19,23 @@ export const rowUnderlying = row => moodSymbol(row.underlying || row.case?.chart
 const UNREAD = Object.freeze({});   // a failed mood read: the row shows 'not available'
 const moodOf = (moods, row) => moods[rowUnderlying(row)] || (moods.failed && rowUnderlying(row) ? UNREAD : null);
 
+/** A review of a stock you hold (desk_view.py); a past day's idea reviews are 'review' too, in group 'idea'. */
+export const isHoldingReview = row => row.kind === 'review' && row.group === 'stock';
+
+export function HoldingReviewsGroup({rows, now, selected, onSelect, moods}) {
+  if (!rows.length) return null;
+  return <li data-testid="holding-reviews-group"><details open={rows.some(r => r.key === selected) || undefined}>
+    <summary className={styles.dim}>{rows.length} holding review{rows.length === 1 ? '' : 's'}</summary>
+    <ul className={styles.rows}>{rows.map(row => <DeskRow key={row.key} row={row} now={now} selected={selected === row.key}
+      onSelect={onSelect} mood={moodOf(moods, row)} />)}</ul>
+  </details></li>;
+}
+
+export function PaperResultsLink() {
+  return <p className={styles.dim} data-testid="desk-paper-results-link">Paper results for ideas held to paper:{' '}
+    <a href="/research?tab=paper&view=day-review">See the day’s option outcomes and reasons ›</a></p>;
+}
+
 function RowMood({view: v}) {
   return v ? <Chip tone={v.chip.tone} title={v.chip.title} data-mood-chip="">{v.chip.text}</Chip> : <MoodBadge mood={null} unavailable />;
 }
@@ -85,7 +102,10 @@ function Band({band, now, selected, onSelect, since, moods = {}, silence = null}
   // T-3927: Info (the session's log) draws a first page, newest first, and grows with "Show more"
   const [pages, setPages] = useState(1);
   const page = band.id === 'info' ? bandPage(band.rows, pages, selected) : {rows: band.rows, more: 0};
-  const rowsOf = list => groupByReason(list).map(g => (g.folded
+  const rowsOf = list => {
+    const holdingReviews = band.id === 'info' ? list.filter(isHoldingReview) : [];
+    const visible = holdingReviews.length ? list.filter(row => !isHoldingReview(row)) : list;
+    const grouped = groupByReason(visible).map(g => (g.folded
         // T-3381: the unproven-type rows under one closed line; each is still alerted, counted and one tap away
         ? <li key={`fold:${g.reason}`} data-testid="desk-fold-group"><details open={g.rows.some(r => r.key === selected) || undefined}>
           <summary className={styles.dim} data-testid="desk-fold-summary">{g.rows.length} · {g.reason}</summary>
@@ -94,6 +114,9 @@ function Band({band, now, selected, onSelect, since, moods = {}, silence = null}
         ? <li key={`why:${g.reason}`} data-testid="desk-reason-group"><p className={styles.dim}>{groupHead(g)}</p>
           <ul className={styles.rows}>{g.rows.map(r => <DeskRow key={r.key} row={r} now={now} selected={selected === r.key} onSelect={onSelect} mood={moodOf(moods, r)} />)}</ul></li>
         : <DeskRow key={g.rows[0].key} row={g.rows[0]} now={now} selected={selected === g.rows[0].key} onSelect={onSelect} mood={moodOf(moods, g.rows[0])} />));
+    return holdingReviews.length ? [...grouped, <HoldingReviewsGroup key="holding-reviews" rows={holdingReviews} now={now}
+      selected={selected} onSelect={onSelect} moods={moods} />] : grouped;
+  };
   return <SideSection title={band.title} open={open} onToggle={toggle} count={phrase ? null : count} foldCount={phrase ? count : undefined}
     extra={extra.length ? <>{extra}</> : null}
     testid={`desk-band-${band.id}`} rowsId={`desk-band-${band.id}-rows`} data-band={band.id}>

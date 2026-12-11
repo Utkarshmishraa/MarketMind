@@ -28,7 +28,7 @@ import {useShellSession} from '@/lib/shell-session';
 import IdeaCase from './case/IdeaCase';
 import {DeskHelp, DeskTour, TourChip, caseCardTitles, useDeskKeys, useDeskTour} from './case/DeskKeys';
 import {eventIdOf} from './case/case-model';
-import DeskRows, {rowUnderlying} from './DeskRows';
+import DeskRows, {PaperResultsLink, rowUnderlying} from './DeskRows';
 import ReplaySlider from './ReplaySlider';
 import TakeThis from './TakeThis';
 import WaitingActions from './WaitingActions';
@@ -328,6 +328,7 @@ export function DeskScreen({body, error = '', updatedAt = null, onRetry = null, 
   }, [selected]);
   const lines = partLines(body), next = scannerLine(body, now), ready = gettingReady(body, now), positionsRead = positionsLine(body);
   const head = <div className={styles.head}>
+    {live ? <PaperResultsLink /> : null}
     {error && body ? <p className={styles.warn} role="status" data-testid="desk-read-stale">{`Could not read Ideas just now; these rows are the last view read. ${lastGoodText(updatedAt)}`}</p> : null}
     {lines.map(l => <p key={l.key} className={styles.warn} role="alert" data-testid="desk-part-error">{l.text}</p>)}
     {!live && body?.day?.text ? <p className={styles.dim} data-testid="desk-day">{body.day.text}</p> : null}

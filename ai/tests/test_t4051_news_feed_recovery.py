@@ -9,7 +9,9 @@ from __future__ import annotations
 import email.message
 import logging
 import socket
+import threading
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -142,6 +144,38 @@ def test_at_most_two_reads_of_one_host_at_once(manners):
     gate.release()
     gate.release()
     assert manners.gate("news.google.com") is gate and collector.MAX_PER_HOST == 2
+
+
+def test_feeds_queued_on_a_host_stop_after_another_feed_is_rate_limited(manners):
+    sources = [{"id": f"google-{i}", "url": f"https://news.google.com/rss/{i}"} for i in range(6)]
+    gate = manners.gate("news.google.com")
+    gate.acquire()   # leave one of the two host slots for the feed that receives the 429
+    first_started = threading.Event()
+    release_first = threading.Event()
+    calls = []
+
+    def fetch(source, _timeout):
+        calls.append(source["id"])
+        first_started.set()
+        assert release_first.wait(2)
+        raise collector.http_error(429)
+
+    def read(source):
+        try:
+            collector.fetch_politely(fetch, source, 4, manners)
+        except collector.FeedError as exc:
+            return exc.kind
+
+    with ThreadPoolExecutor(max_workers=len(sources)) as pool:
+        first = pool.submit(read, sources[0])
+        assert first_started.wait(2)
+        queued = [pool.submit(read, source) for source in sources[1:]]
+        release_first.set()
+        assert first.result(timeout=2) == "RATE_LIMITED"
+        assert [future.result(timeout=2) for future in queued] == ["ON_HOLD"] * 5
+    gate.release()
+
+    assert calls == ["google-0"]
 
 
 # ---- the real reader's answers in words ----
