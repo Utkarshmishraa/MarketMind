@@ -91,7 +91,7 @@ IMPLEMENTATION_FILES = (
     "backtest/data/fo_list_monthly.json",   # T-2756: the monthly NSE F&O lists fo_member reads
     "backtest/data/fo_lots.json",   # T-3127: the dated NSE lots an exited F&O stock is scaled by
     "backtest/baseline.py",
-    "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py",
+    "backtest/outcomes.py", "backtest/selection/__init__.py", "backtest/selection/regime.py", "shared/contracts/daily_trend.py",
     "backtest/splits.py", "strategy_lab/stats.py",
     # audit 16 Nov 2026 (F4): the one bootstrap the certification interval, the baseline and the replay interval call
     "backtest/quant/__init__.py", "backtest/quant/resample.py", "backtest/quant/rng.py",

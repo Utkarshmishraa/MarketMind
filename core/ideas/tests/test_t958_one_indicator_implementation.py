@@ -179,8 +179,9 @@ def test_ideas_engine_reads_the_shared_module():
     from ideas.ideas import early_exit, equity
     from backtest.core import engine
     from backtest.selection import regime
+    from shared.contracts import daily_trend
     assert equity.ema is MI.ema and equity.rsi is MI.rsi and equity.macd is MI.macd
-    assert early_exit.ema is MI.ema and engine.ema is MI.ema and regime.ema is MI.ema and regime.adx is MI.adx   # T-2496: regime's own ADX deleted
+    assert early_exit.ema is MI.ema and engine.ema is MI.ema and regime.ema is MI.ema and daily_trend.adx is MI.adx   # T-2496: regime's own ADX deleted
     assert equity.atr is MI.atr and early_exit.session_vwap is MI.session_vwap   # T-4122: ideas/series.py deleted
     assert importlib.util.find_spec("ideas.ideas.series") is None
 

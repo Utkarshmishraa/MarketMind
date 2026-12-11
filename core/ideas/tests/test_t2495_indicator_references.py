@@ -178,9 +178,9 @@ def test_adx_exists_on_the_last_bar_of_exactly_two_periods():
 
 
 def test_replay_selection_has_no_adx_copy():
-    """T-2496: backtest/selection/regime.py's own ADX (proved equal here by T-2495) is deleted; the regime label uses
+    """T-2496: the regime label's own ADX (proved equal here by T-2495) is deleted; the regime label uses
     the shared ADX."""
-    from backtest.selection import regime as sel
+    from shared.contracts import daily_trend as sel
     assert sel.adx is MI.adx
 
 
