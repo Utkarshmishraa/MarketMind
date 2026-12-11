@@ -44,9 +44,10 @@ def test_a_file_without_the_block_holds_by_default(tmp_path):
     assert fs.edge_hold(fs.load(path), "MY_X", "Not graded") == fs.NO_EDGE_WORDS
 
 
-def test_the_shipped_file_has_the_rule_on_with_no_unmeasured_family():
+def test_the_shipped_file_lets_only_a_listed_family_alert():
     cfg = fs.load()
-    assert not cfg.problems and cfg.edge_on and cfg.edge_grades == {"Proven", "Small edge"} and cfg.edge_families == {}
+    assert not cfg.problems and cfg.edge_on and cfg.edge_grades == frozenset() and cfg.edge_families == {}
+    assert set(cfg.edge_symbols) == {"STAGED_BREAKOUT"}
 
 
 # -- the idea engine: edge rule and the daily cap -------------------------------------------------------------------------
@@ -129,7 +130,7 @@ def test_a_setup_that_lost_on_the_option_is_never_live():
         assert fs.edge_gate(family, "Small edge") == fs.OPTION_LOSS_WORDS
         assert fs.paper_reason(fs.load(), {}, family, "Proven") == fs.OPTION_LOSS_WORDS
     assert fs.option_result("MY_BANKNIFTY_BREAKDOWN_DEMA_15") > 0
-    assert fs.edge_gate("MY_BANKNIFTY_BREAKDOWN_DEMA_15", "Small edge") is None
+    assert fs.edge_gate("MY_BANKNIFTY_BREAKDOWN_DEMA_15", "Small edge") == fs.NO_EDGE_WORDS   # a grade alone is not live
     assert fs.option_result("INTRADAY_BREAKOUT") is None
 
 
