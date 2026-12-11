@@ -45,11 +45,11 @@ def ledger(tmp_path):
     return ledger
 
 
-def test_the_shipped_list_is_exactly_the_four_families_the_owner_named_each_with_its_basis():
+def test_the_shipped_list_is_exactly_the_families_the_owner_named_each_with_its_basis():
     cfg = fs.load()
-    assert not cfg.problems and set(cfg.owner) == FOUR
+    assert not cfg.problems and set(cfg.owner) == FOUR | {"MY_STRONG_RUNNING_TREND"}   # owner 11 Dec 2026: lost on recorded option quotes
     assert cfg.auto and cfg.since == "2026-11-09"
-    assert all(v["decided"].startswith("owner, 19 Nov 2026") and v["basis"] for v in cfg.owner.values())
+    assert all(v["decided"].startswith(("owner, 19 Nov 2026", "owner, 11 Dec 2026")) and v["basis"] for v in cfg.owner.values())
 
 
 def test_the_automatic_rule_needs_the_sample_and_an_interval_wholly_below_zero(proof):

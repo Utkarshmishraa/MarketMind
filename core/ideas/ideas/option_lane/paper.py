@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ideas import family_standing
 from ideas.ideas import paper_only
 from ideas.ideas.option_lane import watch
 from ideas.ideas.option_lane.check import Verdict
@@ -37,15 +38,18 @@ def mark(decisions: list, scfg: dict | None, ecfg: dict | None, families: frozen
     (:func:`counter_trend`), turned PAPER."""
     paper = watch.paper_sources((watch.SHOCK, scfg), (watch.INDEX_EXPANSION, ecfg))
     return [(replace(d, state=PAPER) if d.state == "ALERTED" and (d.trigger.source in paper or d.trigger.family in families
+                                                                  or (d.trigger.family, d.trigger.root) in families
                                                                   or counter_trend(d))
              else d, s) for d, s in decisions]
 
 
 def without_edge(decisions, gate) -> frozenset:
-    """The families of the ALERTED ``decisions`` (Decision objects) that ``gate`` (LaneDeps.edge_gate: family, grade -> why not, or None)
-    holds to paper because they have no edge yet (owner 9 Dec 2026). Pure; no gate: none."""
+    """The (family, symbol) of the ALERTED ``decisions`` (Decision objects) that ``gate`` (LaneDeps.edge_gate: family, grade -> why not,
+    or None) holds to paper because they have no edge yet (owner 9 Dec 2026). A family cleared on that symbol is not held
+    (family_standing.cleared_on, owner 11 Dec 2026). No gate: none."""
     return frozenset() if gate is None else frozenset(
-        d.trigger.family for d in decisions if d.state == "ALERTED" and gate(d.trigger.family, d.trigger.grade))
+        (d.trigger.family, d.trigger.root) for d in decisions if d.state == "ALERTED" and gate(d.trigger.family, d.trigger.grade)
+        and not family_standing.cleared_on(d.trigger.family, d.trigger.root))
 
 
 def silence(idea, facts: dict, lines: list) -> str:

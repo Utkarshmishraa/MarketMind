@@ -131,3 +131,13 @@ def test_a_setup_that_lost_on_the_option_is_never_live():
     assert fs.option_result("MY_BANKNIFTY_BREAKDOWN_DEMA_15") > 0
     assert fs.edge_gate("MY_BANKNIFTY_BREAKDOWN_DEMA_15", "Small edge") is None
     assert fs.option_result("INTRADAY_BREAKOUT") is None
+
+
+def test_a_family_cleared_on_some_symbols_is_live_there_only():
+    """Owner 11 Dec 2026: the staged index call alerts on the three indexes it paid on, stocks stay paper."""
+    from types import SimpleNamespace as NS
+    from ideas import family_standing as fs
+    from ideas.ideas.option_lane import paper
+    ds = [NS(state="ALERTED", trigger=NS(family="STAGED_BREAKOUT", grade="", root=s)) for s in ("NIFTY", "RELIANCE", "MIDCPNIFTY")]
+    assert paper.without_edge(ds, fs.edge_gate) == {("STAGED_BREAKOUT", "RELIANCE"), ("STAGED_BREAKOUT", "MIDCPNIFTY")}
+    assert fs.edge_gate("STAGED_BREAKOUT", "") == fs.NO_EDGE_WORDS

@@ -67,6 +67,7 @@ class Config:
     edge_on: bool = True
     edge_grades: frozenset = frozenset({"Proven", "Small edge"})
     edge_families: dict = field(default_factory=dict)
+    edge_symbols: dict = field(default_factory=dict)   # family -> frozenset of the only symbols it is cleared on
 
 
 def _parse(raw: dict) -> Config:
@@ -85,13 +86,16 @@ def _parse(raw: dict) -> Config:
         owner[family] = {"decided": str(item["decided"]), "after": after, "basis": str(item.get("basis") or "")}
     edge = raw.get("live_edge") or {}
     grades = frozenset(str(g) for g in edge.get("grades", ("Proven", "Small edge")))
-    families = {}
+    families, symbols = {}, {}
     for item in edge.get("families") or []:
         family = str(item["family"]).strip()
         if not family or family in families:
             raise ValueError(f"live_edge: family {family!r} is empty or listed twice")
-        families[family] = str(item.get("basis") or "")
-    return Config(auto.get("enabled") is True, since, owner, (), edge.get("enabled") is not False, grades, families)
+        if item.get("symbols"):   # cleared on these symbols only; everywhere else the family still needs its edge
+            symbols[family] = frozenset(str(s).upper() for s in item["symbols"])
+        else:
+            families[family] = str(item.get("basis") or "")
+    return Config(auto.get("enabled") is True, since, owner, (), edge.get("enabled") is not False, grades, families, symbols)
 
 
 def load(path: Path | str | None = None) -> Config:
@@ -140,6 +144,12 @@ def edge_hold(cfg: Config, family: str, grade: str | None, option_r: float | Non
 def edge_gate(family: str, grade: str | None) -> str | None:
     """``edge_hold`` on the shipped config: the one callable the live lane (LaneDeps.edge_gate) and the idea engine's commit pass use."""
     return edge_hold(load(), family, grade, option_result(family))
+
+
+def cleared_on(family: str, symbol: str | None, cfg: Config | None = None) -> bool:
+    """Whether ``family`` is listed as cleared on exactly this ``symbol`` (live_edge.families ``symbols``). Fails closed."""
+    cfg = cfg or load()
+    return not cfg.problems and str(symbol or "").upper() in cfg.edge_symbols.get(family, ())
 
 
 PAPER_WORDS = {OWNER: "You moved it to paper after it lost on its record",
