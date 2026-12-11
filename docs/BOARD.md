@@ -5,14 +5,14 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 11 Dec 2026 18:17 IST (after `d91593f46`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 11 Dec 2026 18:31 IST (after `3e0f0cf05`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 1 | 1 | 21 | 5 |
+| Claude | 1 | 1 | 1 | 23 | 5 |
 | Codex |  | 14 |  | 30 | 4 |
 | User |  |  |  | 2 |  |
-| **All (79)** | **1** | **15** | **1** | **53** | **9** |
+| **All (81)** | **1** | **15** | **1** | **55** | **9** |
 
 **In Progress:** T-4386 (Claude)
 
@@ -25,7 +25,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | ID | Task | Owner | Status | Scope / acceptance |
 |---|---|---|---|---|
 | T-4385 | P0 · Ideas page promises alerts that will not come | Claude | DONE; live 09:50 11 Dec on 2ae9874d: Ideas names the paper side and the NIFTY trend hold | 'What would change it' says a NIFTY level close 'starts an option alert', but the level-break setups are paper. core/ideas/desk_view_silence.py. Done when the line says alert only for a setup and symbol that can alert, otherwise 'recorded on paper'. Test: core/ideas/tests/test_t4086_silence_index_levels.py. |
-| T-4386 | P0 · One scorecard for every call on real option prices | Claude | IN PROGRESS; 11 Dec first figures from the paper ledger (3,881 option ideas since 22 Oct: 29% won, -Rs 728 a trade a lot) and the channel study; no page yet, Arjun needs the export, market state is missing on 2,732 of 3,881 rows | Ours, Liquide and Arjun, winners and losers, rupees per lot after costs, by setup, symbol and market state (rising, falling, sideways). Reuse the paper ledger and the channel study; Arjun from a chat export file, no bot. Done when each source has one comparable line. |
+| T-4386 | P0 · One scorecard for every call on real option prices | Claude | IN PROGRESS; 11 Dec first figures from the paper ledger (3,881 option ideas since 22 Oct: 29% won, -Rs 728 a trade a lot) and the channel study; no page yet, Arjun needs the export, market state is missing on 2,732 of 3,881 rows | Ours, Liquide and Arjun, winners and losers, rupees per lot after costs, by setup, symbol and market state (rising, falling, sideways). Reuse the paper ledger and the channel study; Arjun from a chat export file, no bot. Done when each source has one comparable line. 11 Dec audit checked on the ledger: totals match (97 closed, -1,345, +1.94R). Scorecard must show three views: every row; one per contract (11 Dec: +1,959 over 81 contracts; only 2 rows were exact duplicates); within a stated capital (11 Dec options: 39 open at once, 6.6 lakh premium at peak, 1 lot each). Include open positions. Target-hit rows booked at the first bid below the target (FINNIFTY 750.35 level, 730.75 fill) must be counted apart from fills at the target. |
 | T-4387 | P0 · Decide live or paper from the option record (owner decision first) | Claude | DONE; 5b187b02f | Grades today measure the index move, so 'Small edge' setups can lose on the option. Proposed: alert after 30 closed trades over 10 days positive, back to paper when negative; Research shows why a setup is paper. Replay the proposal before changing core/ideas/family_standing.py. Owner 11 Dec: only staged. live_edge.grades is empty, so only the staged index call (NIFTY, BANKNIFTY, SENSEX) can alert. Live check 15:00 IST: 22 setups all held, Research shows 0 live of 20 setups, status error null. |
 | T-4388 | P1 · Checklist on every idea card | Claude | TODO | Direction check, NIFTY trend, the setup's option record, spread, rupees lost at the stop for one lot. Done when all five show on each takeable idea, 'not known' where unmeasured. 11 Dec: needs server fields first (direction check, NIFTY trend, option record, spread); Codex's screen-only version read fields that are not sent and was not taken. |
 | T-4389 | P1 · Daily 'held back today and what happened' | Codex | TODO | Every idea held to paper with its reason and later result on the option, so a case like the 10 Dec NIFTY 25900 put is visible the same day. Information only, never an alert. 11 Dec: still to build. Codex's extra link was not taken (a link is not the view and the page is at its size limit). |
@@ -103,6 +103,8 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4461 | P2 · [perf] api market-data /api/oi/analytics/{symbol} over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read market-data /api/oi/analytics/{symbol} 635.564 ms against its budget 500.0 ms (in-app timing, over budget for 16 min, 11 Dec 17:25 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4462 | P2 · [perf] api broker /news over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read broker /news 1528.143 ms against its budget 500.0 ms (in-app timing, over budget for 19 min, 11 Dec 17:35 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4463 | P2 · S3 · Option models use a stale 91-day bill rate | Claude | TODO | Where: option IV/pricing input exposed as GET /api/market-data/options/chain/NIFTY (and shared option pricing). Live API reports iv_basis.risk_free_rate=0.0552, sourced from the checked-in core/config/market_rates.yaml value 5.5199% (about 5.52%), which is dated to 30 Sep 2026; its own configured refresh threshold is a 25 bp change. Evidence: RBI, “91-Day, 182-Day and 364-Day T-Bill Auction Result: Cut-off,” https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64155, retrieved 11 Dec 2026; 9 Dec 2026 91-day auction implies 6.1449%, 62.50 bp above the configured input. A recomputation at the observed ATM quote changed NIFTY CE IV from 12.7206% to 12.7217% and PE IV from 12.6898% to 12.6905%; no direct money impact was demonstrated. Lead CONFIRMED: this pricing input is materially older/lower than the latest official 91-day auction value. Do not present this as a proven trading loss. Done when the chosen risk-free benchmark is kept current under the existing refresh policy, its source/as-of is surfaced with the model result, and a regression test verifies the live response and IV calculation against a dated rate. |
+| T-4464 | P1 · S1 · Cash stock ideas lose: the target is half the risk | Claude | TODO | Measured on the 11 Dec paper ledger (GET /api/ideas/paper-today): 17 cash ideas closed -23,418 and 62 still open -66,944 after costs (all 62 open rows are cash Flash ideas; the carried ones -68,000). All 79 cash rows with levels have target 1 below the risk, median 0.53x (config ideas.yaml flash: target_atr 0.75, stop_atr 1.5, comment: needs >67% hit rate). Stock pullback: average win +0.51R, average loss -1.08R. They are held to paper by the live-edge rule. Do: replay other target / stop / holding shapes over many sessions (not tuned to 11 Dec), include open positions in every result, and show the open figure wherever the closed day result is shown. Done when: a replay-tested shape beats the current one out of sample, or the finding is that none does. |
+| T-4465 | P1 · S1 · Why every index put idea lost on 11 Dec (replay) | Claude | TODO | Audit claim, to reproduce from the ledger: 10 index PE ideas (index breakdown, BANKNIFTY Supertrend trial, bearish consolidation breakdown, staged breakdown) all lost, about -35,581, while 4 index call breakouts made +37,378 (those 4 verified: entries 11:30-11:45, one market move). Replay with only what was known at each signal time: trend and level state, first point of failure, whether an opposite call idea was live. Check on other up, down and flat days before changing any rule. All were paper. |
 <!-- dates:start -->
 ## When each ticket changed status
 
@@ -189,4 +191,6 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4461 | 2026-12-11 |  |  |  |
 | T-4462 | 2026-12-11 |  |  |  |
 | T-4463 | 2026-12-11 |  |  |  |
+| T-4464 | 2026-12-11 |  |  |  |
+| T-4465 | 2026-12-11 |  |  |  |
 <!-- dates:end -->

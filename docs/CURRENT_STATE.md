@@ -26,7 +26,7 @@
 - 11 Dec 09:48 IST · `2ae9874d` · deployed (ideas,web,jobs), check passed · T-4385, T-4406
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (22):
+**Open P0/P1 tickets** (24):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (todo): Checklist on every idea card
@@ -50,6 +50,8 @@
 - T-4446 P1 (todo): Review: Duplicate and irrelevant details across pages
 - T-4447 P1 (todo): Review: Backtest results: numbers, honesty and readability
 - T-4448 P1 (todo): Review: Code review of trades, market data and news (core/trades, core/market_data, ai/)
+- T-4464 P1 (todo): Cash stock ideas lose: the target is half the risk
+- T-4465 P1 (todo): Why every index put idea lost on 11 Dec (replay)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
