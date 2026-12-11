@@ -103,6 +103,7 @@ def test_data_folders_keep_their_names_so_no_data_moves():
                        "archive-outbox",
                        "secrets",   # T-1190: the service token folder
                        "telemetry",   # T-3415: the telemetry token folder (ai's log rows on ideas' intake only)
+                       "drishti",   # owner 11 Dec 2026: the Drishti key file folder (read-only into ai only)
                        "watchdog",   # T-1276: the host watchdog's status.json, read-only into ideas
                        "logs",   # T-3477: the host-written whole-day docker logs, read-only into ideas
                        "restart-requests",   # T-1519: ideas' owner restart request file for the host watchdog

@@ -455,7 +455,7 @@ gate_cache:
 # Measure again (the tool) before raising it; the rebuild heartbeat still records the real peak.
 parallel:
   workers: 0
-  max_workers: 12                       # T-3480: 12 x 768 MB + parent 1,024 MB = 83 % of the 12 GB jobs limit
+  max_workers: 10                       # T-3480: 10 x 768 MB + parent 1,024 MB = 85 % of the 10 GB jobs limit (11 Dec 2026: 12 workers took 100 % of it, past the rebuild's 92 % stop)
   worker_memory_mb: 768                 # MEASURED 656 MB peak a worker (backtest.tools.worker_memory, 13 Nov 2026) + margin
   memory_headroom_mb: 1024              # the parent's merge and the rejected-candidate stream
   vm_free_min_mb: 768

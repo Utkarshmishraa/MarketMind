@@ -29,6 +29,7 @@
   "kept_binds": [
     {"host_dir": "secrets", "why": "the machine's service token (secret)"},
     {"host_dir": "telemetry", "why": "T-3415: the telemetry token (secret): ai's own log rows on ideas' events intake, nothing else"},
+    {"host_dir": "drishti", "why": "owner 11 Dec 2026: the Drishti API key file (secret, DRISHTI_API_KEY=...), read-only into ai only"},
     {"host_dir": "aiad-client", "why": "core's ai client token (secret, written once by -Action aiad-token)"},
     {"host_dir": "server-state", "why": "only for the Kite env file .env.local (secret): mounted at /var/lib/core/server-kite; the server writes it with an atomic rename, which a single-file bind mount cannot take"},
     {"host_dir": "server-candles/config", "why": "market_config.json / universe: small, rarely written config"},
