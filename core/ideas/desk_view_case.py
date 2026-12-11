@@ -175,8 +175,12 @@ def level_case(root: str, high: float, low: float) -> dict:
     # T-4171 (live 19 Nov 2026: 'a MIDCPNIFTY candle' under the card 'Midcap NIFTY'): the index by the name its card has
     from shared.contracts.kite_names import INDEX_LABELS
     name = INDEX_LABELS.get(root, root)
-    return {"why": [f"A call (CE) alert fires when a {name} candle closes above {high:,.2f}, the last session's high.",
-                    f"A put (PE) alert fires when a {name} candle closes below {low:,.2f}, the last session's low."],
+    from ideas import family_standing
+    why = [f"A {word} alert can fire when a {name} candle closes {where} {level:,.2f}, the last session's {end}."
+           if family_standing.level_alerts(root, side) else
+           f"A {name} close {where} {level:,.2f}, the last session's {end}, is paper only: no {word} alert."
+           for side, word, where, level, end in (("CE", "call (CE)", "above", high, "high"), ("PE", "put (PE)", "below", low, "low"))]
+    return {"why": why,
             "levels": [x for x in (_level("ce", "CE above", high, "last session high"),
                                    _level("pe", "PE below", low, "last session low")) if x],
             "chart": {"symbol": root}}
@@ -184,6 +188,7 @@ def level_case(root: str, high: float, low: float) -> dict:
 
 def pick_case(symbol: str, live: dict, plain, extra: list[str] | None = None) -> dict:
     """A watch-list pick: its call, what each level alerts on, its grade; the levels with the price now."""
+    from ideas import family_standing
     triggers = [t for t in live.get("triggers") or [] if isinstance(t, dict) and _num(t.get("level"))]
     called = "PE" if str(live.get("call") or "").startswith("PE") else "CE"
     why = [plain(f"Setup: {live['call']}", 140)] if live.get("call") else []
@@ -193,8 +198,10 @@ def pick_case(symbol: str, live: dict, plain, extra: list[str] | None = None) ->
         where = "above" if side == "CE" else "below"
         level = _num(t.get("level"))
         crossed = str(t.get("state") or "").startswith("crossed")
-        why.append(plain(f"A {side} alert fires when {symbol} closes a candle {where} {level:,.2f}"
-                         + (" (already crossed)" if crossed else "."), 140))
+        said = (f"A {side} alert can fire when {symbol} closes a candle {where} {level:,.2f}"
+                if family_standing.level_alerts(symbol, side, live.get("grade")) else
+                f"{symbol} closing {where} {level:,.2f} is paper only: no {side} alert")
+        why.append(plain(said + (" (already crossed)" if crossed else "."), 140))
         levels.append(_level(f"level{i + 1}", f"{side} {where}", level, "crossed" if crossed else ""))
     why += [plain(x, 160) for x in (live.get("note"), live.get("word")) if x]
     if live.get("grade"):

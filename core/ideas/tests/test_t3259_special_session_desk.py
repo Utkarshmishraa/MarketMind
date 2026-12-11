@@ -53,7 +53,7 @@ def test_the_index_rows_on_the_ideas_page_carry_the_special_session_line():
     line = "Diwali Muhurat trading (a special session): the options lane runs, and an index option alert can fire."
     watch = {"levels": {"NIFTY": (25120.5, 24890.0)}, "live": {}, "special": line}
     rows = {r["key"]: r for r in desk_view.build(monitor_result(), {"version": "m1"}, None, watch)["rows"]}
-    assert rows["level:NIFTY"]["why"] == f"{line} {desk_view.INDEX_LEVEL_WHY}"
+    assert rows["level:NIFTY"]["why"] == f"{line} {desk_view.index_level_why('NIFTY')}"
     plain_day = {r["key"]: r for r in desk_view.build(monitor_result(), {"version": "m1"}, None,
                                                        {**watch, "special": None})["rows"]}
-    assert plain_day["level:NIFTY"]["why"] == desk_view.INDEX_LEVEL_WHY
+    assert plain_day["level:NIFTY"]["why"] == desk_view.index_level_why("NIFTY")

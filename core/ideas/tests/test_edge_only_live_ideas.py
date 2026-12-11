@@ -133,6 +133,12 @@ def test_a_setup_that_lost_on_the_option_is_never_live():
     assert fs.option_result("INTRADAY_BREAKOUT") is None
 
 
+def test_a_screen_promises_a_level_alert_only_where_one_can_come():
+    from ideas import family_standing as fs
+    assert fs.level_alerts("NIFTY", "CE") and fs.level_alerts("SENSEX", "CE")
+    assert not fs.level_alerts("NIFTY", "PE") and not fs.level_alerts("MIDCPNIFTY", "CE") and not fs.level_alerts("ITC", "CE")
+
+
 def test_a_family_cleared_on_some_symbols_is_live_there_only():
     """Owner 11 Dec 2026: the staged index call alerts on the three indexes it paid on, stocks stay paper."""
     from types import SimpleNamespace as NS

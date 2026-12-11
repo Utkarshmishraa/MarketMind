@@ -31,7 +31,7 @@ def test_an_untested_pick_says_what_that_means_once_in_its_case():
     why = row["case"]["why"]
     assert desk_view_case.UNTESTED_LINE in why and "Backtest grade: Not tested" not in why
     assert sum(w.startswith("Waits for") for w in why) == 1
-    assert "A CE alert fires when ITC closes a candle above 296.15." in why
+    assert "ITC closing above 296.15 is paper only: no CE alert." in why
     tested = desk_view.next_pick_row("ITC", {**live, "grade": "Paper proven"}, "Waits for Tue 17 Nov open")
     assert {"name": "Grade", "value": "Paper proven"} in tested["numbers"]
 

@@ -72,6 +72,19 @@ def _price_lines(scanner: Any) -> list[str]:
     return [text for _d, text in sorted(near, key=lambda x: x[0])[:PRICE_SHOWN]]
 
 
+def _level_words(root: str, high: str, low: str) -> str:
+    """What a close past each level really does: an alert only on a side that is not held to paper."""
+    from ideas import family_standing
+    call, put = family_standing.level_alerts(root, "CE"), family_standing.level_alerts(root, "PE")
+    if call and put:
+        return f"a candle closing above {high} or below {low} can start an option alert"
+    if call:
+        return f"a candle closing above {high} can start a call alert; below {low} is recorded on paper only"
+    if put:
+        return f"a candle closing below {low} can start a put alert; above {high} is recorded on paper only"
+    return f"a candle closing above {high} or below {low} is recorded on paper only, no alert"
+
+
 def _level_lines(rows: list[dict]) -> list[str]:
     """T-4086 (3): the indices the options lane watches, each with the two levels a candle must close past before an option
     alert can fire (the Watch rows' own numbers: the last session's high above, its low below), in the rows' order."""
@@ -85,7 +98,7 @@ def _level_lines(rows: list[dict]) -> list[str]:
         if not high or not low:
             continue   # no levels stored: the row says so itself; nothing is invented here
         name = INDEX_LABELS.get(str(row.get("label")), str(row.get("label") or ""))
-        out.append(f"{name}: a candle closing above {high} or below {low} starts an option alert")
+        out.append(f"{name}: {_level_words(str(row.get('label')), high, low)}")
         if len(out) == LEVELS_SHOWN:
             break
     return out

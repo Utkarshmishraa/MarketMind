@@ -519,7 +519,17 @@ def strategy_row(alert: dict, card: dict, seen: bool) -> dict:
     return desk_view_kinds.classify(row, plain=plain, underlying=symbol or idea.get("underlying") or "", side=side)
 
 
-INDEX_LEVEL_WHY = "An option alert fires when a candle closes above the high or below the low of the last session."
+def index_level_why(root: str) -> str:
+    """What a close past the index's last-session high or low does today (family_standing.level_alerts)."""
+    from ideas import family_standing
+    call, put = family_standing.level_alerts(root, "CE"), family_standing.level_alerts(root, "PE")
+    if call and put:
+        return "An option alert can fire when a candle closes above the high or below the low of the last session."
+    if call:
+        return "A call alert can fire on a close above the last session's high. A close below its low is paper only."
+    if put:
+        return "A put alert can fire on a close below the last session's low. A close above its high is paper only."
+    return "A close past the last session's high or low is recorded on paper only: no alert."
 
 
 def index_level_row(root: str, high: float, low: float, waits: str | None = None, special: str | None = None) -> dict:
@@ -529,7 +539,7 @@ def index_level_row(root: str, high: float, low: float, waits: str | None = None
     from ideas import desk_view_case
     return {"key": f"level:{root}", "band": WATCH, "group": "index_level", "label": root, "status": waits or "Watch",
             "numbers": _numbers(("CE above", price(high)), ("PE below", price(low))),
-            "why": f"{plain(special)} {INDEX_LEVEL_WHY}" if special else INDEX_LEVEL_WHY,
+            "why": f"{plain(special)} {index_level_why(root)}" if special else index_level_why(root),
             "at": None, "kind": "level", "case": desk_view_case.level_case(root, high, low)}
 
 
