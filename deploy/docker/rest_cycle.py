@@ -94,7 +94,7 @@ START_DESIRED = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "
 DEPLOY_LOCK_MAX_MINUTES = 120   # deploy/ops.conf DEPLOY_LOCK_MAX_MINUTES when unset: a lock held longer reads as stale
 APP_SERVICES = tuple(s["name"] for s in SERVICES if s.get("project") != "feed")
 START_ARGV = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
-              "start", "-NoWait"]
+              "start", "-NoWait", "-Auto"]   # -Auto: the watchdog's own start never says "the owner wants it up"
 NIGHTLY = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"), "nightly"]
 
 
@@ -1765,7 +1765,7 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.say(f"stack start FAILED: {line}")
         return 1
     clear_marker(state_dir, RESTING_FILE)
-    if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
+    if session:   # the owner's own start (never --auto): no automatic rest for the newest closed session's chain
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
     # T-2442 (30 Oct: the morning start undid a web hotfix): what runs is the desired-stack record, per service, never
     # last-good.txt for every service (that is only the fallback while no record exists)
@@ -1886,6 +1886,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     s = sub.add_parser("start")
     s.add_argument("--no-wait", action="store_true", help="do not wait for the Kite login")
     s.add_argument("--login-wait-minutes", type=float, default=180)
+    s.add_argument("--auto", action="store_true", help="the watchdog's own start: the night rest stays on")
     sub.add_parser("engine", help="start Docker Desktop if its engine does not answer (Compact-Disks.ps1)")
     sub.add_parser("engine-restart", help="restart a frozen Docker engine, then start the stack (the watchdog)")
     args = ap.parse_args(argv)
@@ -1907,7 +1908,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
         session = args.session or (newest.isoformat() if newest else now.date().isoformat())
         return do_collector_rest(Host(), session, freeze_held=held, conf=conf, schedule=schedule)
     return do_start(Host(), wait_login=not args.no_wait, login_wait_minutes=args.login_wait_minutes,
-                    session=newest.isoformat() if newest else None)
+                    session=newest.isoformat() if newest and not args.auto else None)
 
 
 if __name__ == "__main__":   # pragma: no cover

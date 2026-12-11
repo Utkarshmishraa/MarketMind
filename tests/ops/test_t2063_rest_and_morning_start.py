@@ -606,3 +606,14 @@ def test_t2409_a_container_starting_after_a_deploy_is_not_a_stack_that_is_down(t
     gone = [r for r in rows if r["service"] != "web"]
     assert rc.start_step({}, {}, at(MON, 14, 44).timestamp(), window=_window(MON, "14:44"), rested=None, rows=gone,
                          maintenance=False, dry_run=True, launch=launched.append, state_dir=tmp_path)["action"] == "start"
+
+
+def test_only_the_owners_start_keeps_the_stack_up_overnight(monkeypatch):
+    # 11 Dec 2026: the watchdog's automatic start after a close marked the session "kept up by the owner", so the night
+    # rest never ran. Only a start without --auto passes the closed session that writes that mark.
+    seen = []
+    monkeypatch.setattr(rc, "do_start", lambda host, **kw: seen.append(kw["session"]) or 0)
+    assert rc.main(["start", "--no-wait", "--auto"]) == 0 and rc.main(["start", "--no-wait"]) == 0
+    assert seen[0] is None and seen[1]
+    assert "-Auto" in rc.START_ARGV
+

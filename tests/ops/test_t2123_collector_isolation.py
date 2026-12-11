@@ -262,7 +262,7 @@ def test_the_morning_start_is_idempotent_logs_each_action_retries_with_back_off_
     down = []   # nothing runs (the night rest removed the containers)
     d = rc.start_step(state, new, T0, window=window(), rested="2026-10-28", rows=down, maintenance=False,
                       dry_run=False, launch=launched.append, state_dir=tmp_path)
-    assert d["action"] == "start" and launched == [rc.START_ARGV] and rc.START_ARGV[-2:] == ["start", "-NoWait"]
+    assert d["action"] == "start" and launched == [rc.START_ARGV] and rc.START_ARGV[-3:] == ["start", "-NoWait", "-Auto"]
     state = new; new = {}
     d = rc.start_step(state, new, T0 + 60, window=window("08:06"), rested="2026-10-28", rows=down, maintenance=False,
                       dry_run=False, launch=launched.append, state_dir=tmp_path)

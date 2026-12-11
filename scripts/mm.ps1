@@ -1029,7 +1029,7 @@ switch ($Command) {
         if (-not (Test-Path -LiteralPath $py)) { $py = 'python' }
         $a = @((Join-Path $repo 'deploy\docker\rest_cycle.py'))
         if ($Command -in @('rest', 'rest-collector')) { $a += $Command; if ($Rest) { $a += $Rest[0] } }
-        else { $a += 'start'; if ($Rest -contains '-NoWait') { $a += '--no-wait' } }
+        else { $a += 'start'; if ($Rest -contains '-NoWait') { $a += '--no-wait' }; if ($Rest -contains '-Auto') { $a += '--auto' } }
         & $py @a | Out-Host
         exit $LASTEXITCODE
     }
