@@ -20,7 +20,8 @@ from backtest.core import load_config
 from backtest.core import data as bt_data
 from backtest.core import engine, gate_store, stats
 from backtest.selection import load_config as selection_config
-from backtest.selection.regime import atr_percentile, before, own_trend_sign
+from backtest.selection.regime import atr_percentile, own_trend_sign
+from shared.contracts.daily_trend import before
 
 CONFIG = load_config()
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"

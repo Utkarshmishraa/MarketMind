@@ -1808,7 +1808,8 @@ class RegimeContext:
 
     def __init__(self, ctx: "Context") -> None:
         from backtest.selection import load_config as selection_config
-        from backtest.selection.regime import atr_percentile_by_bar, before, trend, vix_state
+        from backtest.selection.regime import atr_percentile_by_bar, vix_state
+        from shared.contracts.daily_trend import before, trend
         self._before, self._trend, self._vix_state, self._atr_pct = before, trend, vix_state, atr_percentile_by_bar
         self.ctx, self.cache = ctx, ctx.cache
         self.selection = selection_config()
@@ -1932,7 +1933,7 @@ def regime_labeller(ctx: Context) -> Callable[[date], str | None]:
         return lambda session: None
     try:
         from backtest.selection import load_config as selection_config
-        from backtest.selection.regime import before, trend
+        from shared.contracts.daily_trend import before, trend
         config = selection_config()
         bench = ctx.cache.daily(stats.get("regime_benchmark", "NIFTY 50"))
     except Exception:

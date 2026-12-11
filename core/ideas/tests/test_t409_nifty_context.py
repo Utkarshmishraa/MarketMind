@@ -113,7 +113,7 @@ def test_atr_levels_use_the_config_rate_and_the_schedule_expiry_instant():
     stop, targets, vol, invalidation = atr_levels(120.0, 25050.0, contract, at, 30.0, params)
     expiry_at = contract.expiry_at()
     years = (expiry_at - at).total_seconds() / (365 * 86400)
-    assert vol == round(implied_vol(120.0, 25050.0, 25100.0, years, 0.0552, "CE"), 4)     # old: 0.065
+    assert vol == round(implied_vol(120.0, 25050.0, 25100.0, years, 0.0614, "CE"), 4)     # old: 0.065
     old_stop, old_vol = _old_atr_levels(120.0, 25050.0, contract, at, 30.0, params)
     assert vol != old_vol
 

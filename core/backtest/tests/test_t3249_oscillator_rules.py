@@ -292,7 +292,7 @@ def _cell_data():
 
 def test_the_market_type_is_the_backtests_regime_label_and_reads_no_later_bar():
     from backtest.selection import load_config
-    from backtest.selection.regime import before, trend
+    from shared.contracts.daily_trend import before, trend
     data = _cell_data()
     nifty = data.bars["NIFTY 50"]
     seen = set()

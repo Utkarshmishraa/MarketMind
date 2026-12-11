@@ -63,7 +63,7 @@ features:
   recent_volume_minutes: 5        # recent_volume_ratio = mean of last N 1-minute volumes / earlier session mean
   sector_min_peers: 3             # sector relative strength needs at least this many peers with data
   breadth_min_symbols: 20         # intraday breadth needs this many symbols with data at the minute, else daily
-  risk_free_rate: 0.0552          # IV inversion; = config/market_rates.yaml (same as config/ideas.yaml options.risk_free_rate)
+  risk_free_rate: 0.0614          # IV inversion; = config/market_rates.yaml (same as config/ideas.yaml options.risk_free_rate)
 
 regime:
   # Trend/range from daily NIFTY bars as of the previous close (never the signal day's own bar).

@@ -40,7 +40,7 @@ def _daily(closes: list[float], start: date = date(2023, 1, 2)) -> list:
 
 def test_market_of_is_the_backtest_regime_label_as_of_the_previous_close():
     from backtest.selection import load_config
-    from backtest.selection.regime import before, trend
+    from shared.contracts.daily_trend import before, trend
     bars = _daily([100 * 1.004 ** i for i in range(160)] + [100 * 1.004 ** 160 * 0.996 ** i for i in range(160)])
     got = rr.market_of(bars)
     config = load_config()

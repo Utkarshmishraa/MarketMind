@@ -99,7 +99,7 @@ options:                      # D-001 (T-2348): the default plan is flat by the 
   # of 16 Nov 2026 (28 paper rows: 26 at 17.5-18.1 %, then 21.1 and 23.5 %).
   max_risk_pct: 35.0
   targets_r: [1.0, 1.5, 2.33]
-  risk_free_rate: 0.0552      # = config/market_rates.yaml (RBI 91-day T-bill cut-off 5.5199 %, 30 Sep 2026)
+  risk_free_rate: 0.0614      # = config/market_rates.yaml (RBI 91-day T-bill cut-off 6.1449 %, 9 Dec 2026)
   # Expiry exit (T-1610, replaces exit_days_before_expiry 7 calendar days, which closed a current-month idea at its next
   # bar): in the expiry week (E-4 on) an idea is not carried; it exits at that session's F&O close (FO.close, the last
   # 5-minute bar ending by it), because a carried ITM long pays delivery margin from E-4 and 25 % of contract value on

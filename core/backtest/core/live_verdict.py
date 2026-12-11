@@ -326,7 +326,8 @@ def s1_direction(bars_before: list, params: dict) -> int | None:
 def regime_for(session: date, nifty: list, vix: list, own: list, side: str, selection: dict, library: dict,
                family: str | None, calendar=None, gate_cache: dict | None = None) -> dict:
     """Today's regime cell inputs, strictly from bars before ``session`` (backtest.selection.regime)."""
-    from backtest.selection.regime import atr_percentile, before, trend, vix_state
+    from backtest.selection.regime import atr_percentile, vix_state
+    from shared.contracts.daily_trend import before, trend
     cfg = selection["regime"]
     prev = previous_session(session, calendar)
     codes: list[str] = []

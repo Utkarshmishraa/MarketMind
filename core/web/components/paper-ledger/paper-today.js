@@ -17,6 +17,7 @@ const price = v => (isNum(v) ? exactMoney(v) : 'Not available');
 const plusMoney = v => sentenceMoney(v, {sign: true});
 const SIDE = {BUY: 'Buy', SELL: 'Sell'};
 const PRICE_WORD = {BID: 'bid', ASK: 'ask', LAST_TRADE: 'last trade', LAST_BAR: 'last bar'};
+const ENTRY_BASIS_WORD = {TAPE: 'Recorded quote tape', LANE_ASK: 'Live ask at the alert', ALERT_QUOTE: 'Alert quote', CARD: 'Signal/card price', FALLBACK: 'Fallback card price'};
 
 /** Why a closed paper trade ended, in plain words. */
 export function exitReason(type) {
@@ -91,6 +92,7 @@ function rowView(row, inSession, names = {}, session = null) {
     const note = row.exit && row.result?.exit_note ? row.result.exit_note : null;
     const filled = note ? row.result.exit_price : row.exit?.price;
     return {...base, ...cells(row.result), exitPrice: row.exit ? price(filled) : '—', stop: price(row.initial_stop ?? row.stop),
+      pnlEntrySource: ENTRY_BASIS_WORD[String(row.result?.fill_basis || '').toUpperCase()] || 'Not recorded',
       exitNote: note ? `Level ${price(row.exit.price)}: ${note}` : null,
       exit: row.exit ? `${price(filled)} at ${clockOf(row.exit.at)}` : 'Not available',
       reason: row.exit ? exitReason(row.exit.type) : 'Closed', result: res.text, tone: res.tone, costs: res.costs, status: 'Closed'};

@@ -22,7 +22,7 @@ round trip, the registry's costs). Every cross is a trade (overlapping trades al
 whose bars run out is OPEN (no outcome).
 
 Market type at signal time: the backtest's own regime label (``backtest.core.engine.regime_labeller``: NIFTY's daily trend as of the previous
-close, ``backtest.selection.regime.trend``, the gate cells' TREND_UP / RANGE / TREND_DOWN), read through ``RuleInput.market_type``. A signal on a
+close, ``shared.contracts.daily_trend.trend``, the gate cells' TREND_UP / RANGE / TREND_DOWN), read through ``RuleInput.market_type``. A signal on a
 day without a label (the classifier's warm-up) is not scored.
 
 FAST variants (T-3249 follow-up, owner 8 Nov 2026: "Let's give them the tuning they need for fast detection"): rows with a ``baseline`` (the

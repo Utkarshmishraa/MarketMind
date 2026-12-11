@@ -73,3 +73,16 @@ live_edge:
     - family: STAGED_BREAKOUT
       symbols: [NIFTY, BANKNIFTY, SENSEX]
       basis: "index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot"
+    # Owner 11 Dec 2026 ("whichever is working in whichever conditions should be able to generate ideas in live sessions").
+    # MEASURED, research library of 10 Dec 2026, 221 rules split by NIFTY's trend as of the previous close, move of the index
+    # itself after costs, history since 2018; kept only rows graded Small edge with 30+ signals, mean above zero, t 2 or more
+    # in that market, and no recorded loss on the option. NOT PROVEN on options: paper option record 4, 1 and 2 trades.
+    - family: MY_LATE_DAY_INDEX_CALLS
+      markets: [up, sideways]
+      basis: "index move up +0.17 % on 767 (t 5.4), sideways +0.18 % on 891 (t 4.5); option not measured"
+    - family: MY_BANKNIFTY_BREAKDOWN_DEMA_15
+      markets: [up, sideways]
+      basis: "index move up +0.27 % on 58 (t 2.6), sideways +0.16 % on 70 (t 2.8); option +0.18 R after modelled decay"
+    - family: MY_INDEX_EMA_9_20_45_BREAKOUT
+      markets: [down]
+      basis: "index move down +0.32 % on 83 (t 2.9); option not measured"

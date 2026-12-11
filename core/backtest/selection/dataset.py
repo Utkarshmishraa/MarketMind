@@ -22,7 +22,8 @@ from backtest.selection import data_root
 from backtest.selection.features import (Signal, UniverseSession, idea_features, known_bars, option_features,
                                            prev_context, price_features, relative_strength)
 from backtest.selection.news_features import NewsFeatures
-from backtest.selection.regime import before, daily_breadth, own_trend_sign, session_regime
+from backtest.selection.regime import daily_breadth, own_trend_sign, session_regime
+from shared.contracts.daily_trend import before
 
 LABELLED = {"T1_BEFORE_STOP": 1, "STOP_FIRST": 0, "NEITHER": 0}
 MINUTE_STORE = "minute_history/minute"   # under the replay data root (shared.data_dirs.minute_history_dir's layout)
