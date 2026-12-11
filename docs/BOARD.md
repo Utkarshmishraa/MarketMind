@@ -5,20 +5,20 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 11 Dec 2026 09:48 IST (after `2ae9874d9`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 11 Dec 2026 15:01 IST (after `5b187b02f`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 3 |  | 2 | 12 | 2 |
+| Claude | 3 |  | 1 | 32 | 3 |
 | Codex |  |  |  |  | 2 |
 | User |  |  |  | 2 |  |
-| **All (23)** | **3** | **0** | **2** | **14** | **4** |
+| **All (43)** | **3** | **0** | **1** | **34** | **5** |
 
 **In Progress:** T-4386 (Claude), T-4391 (Claude), T-4393 (Claude)
 
 **In Review:** none
 
-**Blocked:** T-4387 (Claude), T-4395 (Claude)
+**Blocked:** T-4395 (Claude)
 <!-- status:end -->
 
 ## Tickets
@@ -26,7 +26,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 |---|---|---|---|---|
 | T-4385 | P0 · Ideas page promises alerts that will not come | Claude | DONE; live 09:50 11 Dec on 2ae9874d: Ideas names the paper side and the NIFTY trend hold | 'What would change it' says a NIFTY level close 'starts an option alert', but the level-break setups are paper. core/ideas/desk_view_silence.py. Done when the line says alert only for a setup and symbol that can alert, otherwise 'recorded on paper'. Test: core/ideas/tests/test_t4086_silence_index_levels.py. |
 | T-4386 | P0 · One scorecard for every call on real option prices | Claude | IN PROGRESS; 11 Dec first figures from the paper ledger (3,881 option ideas since 22 Oct: 29% won, -Rs 728 a trade a lot) and the channel study; no page yet, Arjun needs the export, market state is missing on 2,732 of 3,881 rows | Ours, Liquide and Arjun, winners and losers, rupees per lot after costs, by setup, symbol and market state (rising, falling, sideways). Reuse the paper ledger and the channel study; Arjun from a chat export file, no bot. Done when each source has one comparable line. |
-| T-4387 | P0 · Decide live or paper from the option record (owner decision first) | Claude | BLOCKED: owner decision. 11 Dec replay: '30 trades, 10 days, last 30 positive' alerted 427 and lost Rs 3.4 lakh; 'also positive without its best 3 days' alerted 5 (+Rs 10,559) and leaves only the staged index call live (group chosen with hindsight) | Grades today measure the index move, so 'Small edge' setups can lose on the option. Proposed: alert after 30 closed trades over 10 days positive, back to paper when negative; Research shows why a setup is paper. Replay the proposal before changing core/ideas/family_standing.py. |
+| T-4387 | P0 · Decide live or paper from the option record (owner decision first) | Claude | DONE; 5b187b02f | Grades today measure the index move, so 'Small edge' setups can lose on the option. Proposed: alert after 30 closed trades over 10 days positive, back to paper when negative; Research shows why a setup is paper. Replay the proposal before changing core/ideas/family_standing.py. Owner 11 Dec: only staged. live_edge.grades is empty, so only the staged index call (NIFTY, BANKNIFTY, SENSEX) can alert. Live check 15:00 IST: 22 setups all held, Research shows 0 live of 20 setups, status error null. |
 | T-4388 | P1 · Checklist on every idea card | Claude | TODO | Direction check, NIFTY trend, the setup's option record, spread, rupees lost at the stop for one lot. Done when all five show on each takeable idea, 'not known' where unmeasured. |
 | T-4389 | P1 · Daily 'held back today and what happened' | Claude | TODO | Every idea held to paper with its reason and later result on the option, so a case like the 10 Dec NIFTY 25900 put is visible the same day. Information only, never an alert. |
 | T-4390 | P1 · Research early momentum signs | Claude | TODO | 10 Dec review: an index breakdown alone does not predict a put day; only agreeing direction checks were slightly positive in both halves. Test breadth, VWAP, opening range, option OI change on held-out sessions; ship nothing that fails. |
@@ -46,7 +46,27 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4404 | P3 - Retire orphaned channel-ideas presentation model | Codex | DONE; module removed, deployed in 2ae9874d | Follow-up caller audit corrected initial impact: channel-ideas-model.js has no imports/callers in tracked code; raw-time formatter and obsolete AI label are dead code, not live UI defects. Delete core/web/components/desk/channel-ideas-model.js rather than repair unused behavior. Acceptance: no caller references; module removed; existing screen source tests pass. Tests: t4299-ideas-phone-first-screen Vitest test; tracked caller search; mm guards and impact. Claude peer review and merge requested. Isolated checkout D:/workspace/MarketMind-codex-channel-time based on 154193e62 because original Git metadata is read-only. WSL currently denies access. Prepared one-file deletion on branch codex/channel-time-20261211 in D:/workspace/MarketMind-codex-channel-time, base 154193e62. Independent peer review: ced7a45a5 removed card/tests; no tracked direct or dynamic callers remain. Static checks PASS: diff whitespace, no remaining exported-name callers, Desk directory scan invariant. Commit attempt failed exit 1; no hook bypass. WSL guards explicitly failed E_ACCESSDENIED (and would inspect only base while uncommitted); Vitest, guards, impact and cleanup are NOT passed. Claude: review staged deletion, run required tests/guards/precheck, commit and merge through normal lead workflow. Nothing deployed. |
 | T-4405 | P2 - Remove misleading AI attribution from channel evidence | Claude | SUPERSEDED | SUPERSEDED by T-4404. Caller audit confirmed the obsolete AI label is in an orphaned module, so no live UI defect is established. Remove the unused model with T-4404 instead of changing its labels. |
 | T-4406 | P1 - S1 - Family eligibility cache misses committed WAL changes | Codex | DONE; deployed in 2ae9874d 11 Dec, external-writer test passes, ideas log clean; no live demotion seen yet | Independent review reproduced on isolated SQLite WAL database: after priming paper_families and committing an external demotion without checkpoint, main database mtime stays unchanged, states sees F, cached paper_families remains empty. core/ideas/family_standing.py caches paper_families and views on main-file mtime; refresh clears only its own process. Live option lane reads this eligibility. Scope: family_standing.py and tests/test_family_standing.py. Acceptance: external committed demotions AND promotions refresh eligibility and display without requiring checkpoint; keep connections open in regression. Trading/eligibility owner Claude; Codex peer review requested. Coordinate with T-4387, but cache correctness is independent of promotion-policy choice. Test: `WSL targeted core/ideas/tests/test_family_standing.py with external WAL writer regression; architecture guards and impact precheck`. Owner 11 Dec: Claude resting; Codex takes over fixes. Isolated worktree D:/workspace/MarketMind-t4406, base 154193e62; targeted correctness fix only, no promotion-policy change. Independent review required. |
-| T-4407 | P2 · [perf] read news over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read news 503 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 09:20 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4407 | P2 · [perf] read news over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read news 503 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 09:20 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 11:21 IST: 778 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 11 Dec 13:22 IST: 692 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4408 | P2 · [perf] read portfolio-risk over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read portfolio-risk 568 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 10:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 14:23 IST: 722 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4409 | P2 · [perf] read NIFTYNXT50 over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read NIFTYNXT50 727 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 10:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 12:22 IST: 1592 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4410 | P2 · [perf] read strategy-workbench over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read strategy-workbench 680 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 10:51 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 12:52 IST: 806 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). Still over budget 11 Dec 14:53 IST: 946 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4411 | P2 · [perf] api ideas /api/ideas/mood/indices over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read ideas /api/ideas/mood/indices 660.994 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 11 Dec 11:16 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:18 IST: 1651.398 ms against its budget 500.0 ms (in-app timing, over budget for 17 min). |
+| T-4412 | P2 · [perf] read SENSEX over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read SENSEX 756 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 11:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:22 IST: 1184 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4413 | P2 · [perf] read NIFTYFPI over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read NIFTYFPI 755 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 11:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:22 IST: 977 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4414 | P2 · [perf] read BANKEX over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read BANKEX 774 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 11:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:22 IST: 905 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4415 | P2 · [perf] read NIFTY over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read NIFTY 762 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 11:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:22 IST: 1191 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4416 | P2 · [perf] read BANKNIFTY over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read BANKNIFTY 774 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 11:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:22 IST: 1084 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4417 | P2 · [perf] read SENSEX50 over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read SENSEX50 1001 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 11:21 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. Still over budget 11 Dec 13:22 IST: 1171 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row). |
+| T-4418 | P2 · [perf] api market-data /api/signals/decision/{symbol} over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read market-data /api/signals/decision/{symbol} 887.35 ms against its budget 500.0 ms (in-app timing, over budget for 15 min, 11 Dec 11:52 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4419 | P2 · [perf] read FINNIFTY over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read FINNIFTY 573 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 12:52 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4420 | P2 · [perf] read MIDCPNIFTY over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read MIDCPNIFTY 616 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 12:52 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4421 | P2 · [perf] api trades /api/trades/personal/strategy-workbench over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read trades /api/trades/personal/strategy-workbench 421.323 ms against its budget 300.0 ms (in-app timing, over budget for 16 min, 11 Dec 13:23 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4422 | P2 · [perf] api ideas /api/ideas/event-risk over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read ideas /api/ideas/event-risk 545.93 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 11 Dec 13:28 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4423 | P2 · [perf] api trades /api/trades/personal/portfolio-risk over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read trades /api/trades/personal/portfolio-risk 400.897 ms against its budget 300.0 ms (in-app timing, over budget for 17 min, 11 Dec 13:33 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4424 | P2 · [perf] read indices over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read indices 695 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 13:53 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4425 | P2 · [perf] api market-data /api/market/option-context/{symbol} over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read market-data /api/market/option-context/{symbol} 645.658 ms against its budget 500.0 ms (in-app timing, over budget for 18 min, 11 Dec 14:09 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4426 | P2 · [perf] api market-data /api/market/option-quotes over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: API read market-data /api/market/option-quotes 738.426 ms against its budget 500.0 ms (in-app timing, over budget for 18 min, 11 Dec 14:19 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
+| T-4427 | P2 · [perf] read day-score over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read day-score 1220 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 14:23 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 <!-- dates:start -->
 ## When each ticket changed status
 
@@ -56,7 +76,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 |---|---|---|---|---|
 | T-4385 | 2026-12-11 |  | 2026-12-11 | 2026-12-11 |
 | T-4386 | 2026-12-11 | 2026-12-11 |  |  |
-| T-4387 | 2026-12-11 |  |  |  |
+| T-4387 | 2026-12-11 |  |  | 2026-12-11 |
 | T-4388 | 2026-12-11 |  |  |  |
 | T-4389 | 2026-12-11 |  |  |  |
 | T-4390 | 2026-12-11 |  |  |  |
@@ -77,4 +97,24 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4405 | 2026-12-11 |  |  | 2026-12-11 |
 | T-4406 | 2026-12-11 | 2026-12-11 | 2026-12-11 | 2026-12-11 |
 | T-4407 | 2026-12-11 |  |  |  |
+| T-4408 | 2026-12-11 |  |  |  |
+| T-4409 | 2026-12-11 |  |  |  |
+| T-4410 | 2026-12-11 |  |  |  |
+| T-4411 | 2026-12-11 |  |  |  |
+| T-4412 | 2026-12-11 |  |  |  |
+| T-4413 | 2026-12-11 |  |  |  |
+| T-4414 | 2026-12-11 |  |  |  |
+| T-4415 | 2026-12-11 |  |  |  |
+| T-4416 | 2026-12-11 |  |  |  |
+| T-4417 | 2026-12-11 |  |  |  |
+| T-4418 | 2026-12-11 |  |  |  |
+| T-4419 | 2026-12-11 |  |  |  |
+| T-4420 | 2026-12-11 |  |  |  |
+| T-4421 | 2026-12-11 |  |  |  |
+| T-4422 | 2026-12-11 |  |  |  |
+| T-4423 | 2026-12-11 |  |  |  |
+| T-4424 | 2026-12-11 |  |  |  |
+| T-4425 | 2026-12-11 |  |  |  |
+| T-4426 | 2026-12-11 |  |  |  |
+| T-4427 | 2026-12-11 |  |  |  |
 <!-- dates:end -->
