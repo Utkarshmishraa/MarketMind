@@ -8,31 +8,30 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| ai | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
 | broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `00c4078b` | 11 Dec 15:59 IST | deploy/gate of 00c4078b, check passed |
+| ideas | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
 | jobs | `00c4078b` | 11 Dec 15:59 IST | deploy/gate of 00c4078b, check passed |
 | market-data | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
-| trades | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
-| web | `83ed1638` | 11 Dec 16:05 IST | deploy/gate of 83ed1638, check passed |
+| trades | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
+| web | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 11 Dec 16:55 IST · `3bc8a7a6` · deployed (web,ideas,trades,ai), check passed · T-4391, T-4393, T-4399, T-4402, T-4407, T-4408, T-4427
 - 11 Dec 16:05 IST · `83ed1638` · deployed (web), check passed · web at 83ed1638; no ticket names this commit
 - 11 Dec 15:59 IST · `00c4078b` · deployed (ideas,jobs), check passed · ideas,jobs at 00c4078b; no ticket names this commit
 - 11 Dec 15:00 IST · `5b187b02` · deployed (ideas,jobs), check passed · T-4387
 - 11 Dec 09:48 IST · `2ae9874d` · deployed (ideas,web,jobs), check passed · T-4385, T-4406
-- 11 Dec 09:16 IST · `77e878e8` · deployed, check passed · T-4403
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (8):
+**Open P0/P1 tickets** (7):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (todo): Checklist on every idea card
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
-- T-4391 P1 (in progress): A position with no stop order at Kite must stand out
 - T-4393 P1 (in review): Failed jobs and a broker permission error
 - T-4395 P1 (blocked): 2027 market holiday list: alerts blocked from 1 January
 - T-4400 P1 (todo): Send an export of Arjun's chat
