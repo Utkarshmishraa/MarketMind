@@ -66,13 +66,10 @@ live_edge:
   # not. MEASURED then: no put setup graded Proven, and none of 13 put groups on the paper ledger passed the proof rule.
   grades: ["Proven"]
   families:
-    # Owner 11 Dec 2026 ("good ideas I can trade now ... I trust the setup that sometimes works from Liquide"): the staged index
-    # call (break of the level, entry on the option's pullback high). MEASURED, paper ledger on recorded option quotes, 22 Oct -
-    # 9 Dec 2026, all index symbols: 36 closed on 19 sessions, 56 % reached target 1, +1,957 per lot after costs; 95 % range -156 to
-    # +4,095, and the best 3 days make most of it: NOT PROVEN. Picked after the result; FINNIFTY (1) and MIDCPNIFTY (lost) left out.
-    - family: STAGED_BREAKOUT
-      symbols: [NIFTY, BANKNIFTY, SENSEX]
-      basis: "index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot"
+    # The staged index call was listed here on 36 paper trades. Studied again the same night (owner: "only the study where our
+    # strategies are showing edge must go live"), 3,817 closed quoted option paper trades over 36 sessions: on index symbols
+    # +0.20 R but -744 per lot on 52, t 0.7. No edge: removed, recorded on paper. NO family passed on options (mean above zero,
+    # t 2 or more, both halves positive); the three below rest on the index's own move only.
     # Owner 11 Dec 2026 ("whichever is working in whichever conditions should be able to generate ideas in live sessions").
     # MEASURED, research library of 10 Dec 2026, 221 rules split by NIFTY's trend as of the previous close, move of the index
     # itself after costs, history since 2018; kept only rows graded Small edge with 30+ signals, mean above zero, t 2 or more

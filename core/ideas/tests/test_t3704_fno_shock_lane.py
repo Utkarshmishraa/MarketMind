@@ -292,3 +292,30 @@ def test_switched_off_the_lane_is_exactly_as_before(store):
     deps.params = {**deps.params, "option_lane": {**deps.params["option_lane"],
                                                   "shock": {**deps.params["option_lane"]["shock"], "enabled": False}}}
     assert asyncio.run(runner.run_bar_close(_at(14, 35), deps)) == []
+
+
+def test_a_shock_held_to_paper_for_no_edge_still_tells_the_owner_as_a_watch_notice_never_a_buy_call(store):
+    """Owner 11 Dec 2026 ("I want both ideas, index and stocks"): with no studied edge the shock is recorded on paper and
+    the owner gets one watch notice (sound and banner), its follow-ups under the same words, and no option to take."""
+    from ideas import alert_budget
+    from ideas.alerts import facts
+    from ideas.ideas import paper_only
+    seen = {("PAGEIND", "PE"): _detect(_candles(_minutes(CRASH + 5)))}
+    deps = _deps(store, _at(14, 35), seen, {})
+    deps.edge_gate = lambda family, grade: "no studied edge"
+    (result,) = asyncio.run(runner.run_bar_close(_at(14, 35), deps))
+    assert result.state == "PAPER" and result.idea_id
+    with store.connect() as conn:
+        silent = conn.execute("SELECT json_extract(payload_json, '$.silent_reasons') FROM ideas WHERE idea_id=?",
+                              (result.idea_id,)).fetchone()[0]
+    assert paper_only.WATCH_SILENT in silent
+    (paper_row,) = store.inbox.items(category="OPTION_IDEA")
+    assert facts.from_inbox(paper_row, None, _at(14, 35)) is None            # the paper idea itself raises nothing
+    (watch_row,) = store.inbox.items(category="STOCK_IDEA")
+    assert watch_row["payload"]["event_type"] == paper_only.WATCH_EVENT and watch_row["payload"]["idea_id"] == result.idea_id
+    assert watch_row["title"].startswith(paper_only.WATCH_LABEL) and "PAGEIND" in watch_row["title"]
+    assert "breaking down" in watch_row["title"] and not watch_row["payload"].get("contract")
+    cfg = alert_budget.load_config()
+    fact = facts.from_inbox(watch_row, cfg, _at(14, 35))
+    assert fact is not None and fact.severity == alert_budget.ACTION and not fact.entry
+

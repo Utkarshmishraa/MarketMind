@@ -121,7 +121,7 @@ def test_the_settings_fail_closed_and_can_be_switched_off():
 
 def test_no_count_limit_unless_configured_and_the_di_gap_tightens_adx():
     cfg = _cfg()
-    assert cfg["max_alerts_per_session"] == 10 and cfg["max_alerts_per_close"] is None   # owner 9 Dec 2026: 10 live a day, no per-close cap
+    assert cfg["max_alerts_per_session"] is None and cfg["max_alerts_per_close"] is None   # owner 11 Dec 2026: no count limit
     with pytest.raises(qualify.QualifyConfigError):
         qualify.settings(_params(min_di_gap=-1))
     bars, at = _trend(2.0), OPENED + timedelta(minutes=60)
@@ -223,12 +223,15 @@ def _inbox(store) -> list[dict]:
         return [dict(r) for r in conn.execute("SELECT symbol, status FROM notification_inbox")]
 
 
-def test_a_trigger_that_does_not_qualify_is_logged_with_its_reasons_never_quoted_never_on_the_desk(store, scored):
+def test_a_trigger_that_does_not_qualify_is_logged_and_kept_on_paper_never_on_the_desk(store, scored):
     lane = Lane(store, {"RELIANCE": 5}, {"RELIANCE": 1.0}, _params())
     scored.append(lane)
     (result,) = lane.run(10)
     assert result.state == "REFUSED" and result.check["failed_check"] == "qualification"
-    assert lane.read == [] and _inbox(store) == []
+    # owner 11 Dec 2026 ("everything must be recorded on paper"): its quote is read and it is scored as a silent idea
+    assert len(lane.read) == 1 and _inbox(store) == [] and result.entry is None
+    with store.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM ideas").fetchone()[0] == 1
     assert _log(store) == [{"symbol": "RELIANCE", "state": "REFUSED", "failed_check": "qualification",
                             "words": "Not alerted: 1 of 4 agree (min 3): test"}]
 

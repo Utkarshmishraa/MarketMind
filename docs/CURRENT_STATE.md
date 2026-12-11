@@ -11,25 +11,25 @@
 | ai | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
 | broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `784835d4` | 11 Dec 19:48 IST | deploy/gate of 784835d4, check passed |
-| jobs | `784835d4` | 11 Dec 19:48 IST | deploy/gate of 784835d4, check passed |
-| market-data | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
-| trades | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
-| web | `784835d4` | 11 Dec 19:48 IST | deploy/gate of 784835d4, check passed |
+| ideas | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
+| jobs | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
+| market-data | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
+| trades | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
+| web | `22c34b04` | 11 Dec 22:02 IST | deploy/gate of 22c34b04, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 11 Dec 19:48 IST · `784835d4` · deployed (ideas,web,jobs), check passed · ideas,web,jobs at 784835d4; no ticket names this commit
-- 11 Dec 18:48 IST · `a9c247f2` · deployed (jobs), check passed · jobs at a9c247f2; no ticket names this commit
-- 11 Dec 16:55 IST · `3bc8a7a6` · deployed (web,ideas,trades,ai), check passed · T-4391, T-4393, T-4399, T-4402, T-4407, T-4408, T-4427
-- 11 Dec 16:05 IST · `83ed1638` · deployed (web), check passed · web at 83ed1638; no ticket names this commit
-- 11 Dec 15:59 IST · `00c4078b` · deployed (ideas,jobs), check passed · ideas,jobs at 00c4078b; no ticket names this commit
+- 11 Dec 22:29 IST · `d7381511` · deployed (ideas,jobs), check passed · ideas,jobs at d7381511; no ticket names this commit
+- 11 Dec 22:03 IST · `22c34b04` · deployed (jobs), check passed · jobs at 22c34b04; no ticket names this commit
+- 11 Dec 22:02 IST · `22c34b04` · deployed (ideas,web), check passed · ideas,web at 22c34b04; no ticket names this commit
+- 11 Dec 21:18 IST · `928ed4c5` · deployed (ideas), check passed · ideas at 928ed4c5; no ticket names this commit
+- 11 Dec 20:06 IST · `4c6c4292` · deployed (ideas,market-data,jobs,trades), check passed · ideas,market-data,jobs,trades at 4c6c4292; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (24):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
-- T-4388 P1 (todo): Checklist on every idea card
+- T-4388 P1 (in review): Checklist on every idea card
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
 - T-4393 P1 (in review): Failed jobs and a broker permission error
@@ -50,7 +50,7 @@
 - T-4446 P1 (todo): Review: Duplicate and irrelevant details across pages
 - T-4447 P1 (todo): Review: Backtest results: numbers, honesty and readability
 - T-4448 P1 (todo): Review: Code review of trades, market data and news (core/trades, core/market_data, ai/)
-- T-4464 P1 (todo): Cash stock ideas lose: the target is half the risk
+- T-4464 P1 (in review): Cash stock ideas lose: the target is half the risk
 - T-4465 P1 (in review): Why every index put idea lost on 11 Dec (replay)
 
 **Waits on the owner** (2; the Development page's Needs you rule):

@@ -46,7 +46,7 @@ tiers:
   new_idea:                         # T-3092 (owner decision 6 Nov 2026, reversing T-2953): ACTION, sound and banner, whatever
     # you hold and whatever its verification: a new idea, its entry reached, Ready and verified.
     # The alert states the status in plain words; one per idea per event. Categories: idea_action.categories.
-    events: [IDEA, NEW_IDEA, ACTIVATED, READY_TO_TAKE]
+    events: [IDEA, NEW_IDEA, ACTIVATED, READY_TO_TAKE, STOCK_WATCH]   # STOCK_WATCH: owner 11 Dec 2026
   system:                           # T-2132: CRITICAL whatever you hold: the machine itself is failing (not a position)
     # T-2126 SERVICE_DOWN (the watchdog's service incidents, ideas/alerts/ops_facts.py) was tiered INFO here, so the
     # Dashboard's critical count and the tab-title counter missed a down service. Same Desk effect rule as critical.

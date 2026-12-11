@@ -313,7 +313,13 @@ def score(rows: list[dict], cfg: dict | None = None) -> dict:
         key = (r["family"], r["rule_version"], r["gate_verdict"], where.get(r["session"], "development"))
         groups.setdefault(key, []).append(r)
     cells = [{**dict(zip(CELL_KEYS, key)), **score_cell(group, cfg)} for key, group in sorted(groups.items())]
-    return {"cells": cells, "split": split, "excluded_non_live": excluded, "live_rows": len(live),
+    # owner 11 Dec 2026 ("why does it still say too few to judge"): the cells cut one idea type by rule version, check and
+    # period; ``families`` is the same scorer over ALL its live rows together (rule changes mixed, said on screen)
+    by_family: dict[str, list[dict]] = {}
+    for r in live:
+        by_family.setdefault(r["family"], []).append(r)
+    return {"cells": cells, "families": [{"family": f, **score_cell(g, cfg)} for f, g in sorted(by_family.items())],
+            "split": split, "excluded_non_live": excluded, "live_rows": len(live),
             "refused_paper": refused_summary(rows),
             "min_n": int(cfg["min_n"]), "min_n_source": "config/validation.yaml reporting.min_n",
             "multiple_comparisons": MULTIPLE_COMPARISONS}

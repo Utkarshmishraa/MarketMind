@@ -4,7 +4,7 @@
 import {Chip, useDrawer} from '@/components/ui';
 import {usePaperLedger} from '@/hooks/usePaperLedger';
 import {simulationLabel} from './model';
-import {familyScoreRows, judgedLabels} from './paper-board';
+import {familyScoreRows} from './paper-board';
 import own from '@/components/backtesting/BacktestScreens.module.css';
 
 const ROWS_IN_CARD = 6;
@@ -38,7 +38,7 @@ function FamilyCells({row, kind}) {
 function ScoreRows({rows, kind}) {
   const drawer = useDrawer();
   return <ul className={own.rows} data-testid="paper-ledger-cells">
-    <li className={`${own.head} ${own.prow}`} aria-hidden="true"><span>Idea type</span><span>Scored</span><span>Judgeable</span><span>After costs (judged)</span></li>
+    <li className={`${own.head} ${own.prow}`} aria-hidden="true"><span>Idea type</span><span>Scored</span><span>Judgeable</span><span>After costs, all trades</span></li>
     {rows.map(r => <li key={r.key}>
       <button type="button" className={`${own.row} ${own.prow}`} data-testid="paper-family-row" data-family={r.key}
         title={`${r.title}: ${r.n} trades scored, ${r.judgedText} · open its scores`}
@@ -47,8 +47,8 @@ function ScoreRows({rows, kind}) {
         <span className={own.num} aria-label={`${r.n} trades`}>{r.n}</span>
         <span className={own.num}>{r.judgedText}</span>
         <span className={own.chips}>{/* UI spec RP5: one unit in this column (R after costs); the hit rate, when shown, carries its own word */}
-          {r.judged.length ? judgedLabels(r.judged.slice(0, 3)).map(({cell: c, label}) => <span key={c.key} className={own.dim} data-testid="paper-family-judged">{label} <span className={own.fig} data-tone={c.tone}>{c.r || 'R not known'}</span>{c.hit ? ` · ${c.hit} hit target 1` : ''}</span>)
-          : <span className={own.dim}>too few to judge</span>}</span>
+          {r.all?.judged ? <span className={own.dim} data-testid="paper-family-judged"><span className={own.fig} data-tone={r.all.tone}>{r.all.r || 'R not known'}</span>{r.all.hit ? ` · ${r.all.hit} hit target 1` : ''}</span>
+          : <span className={own.dim}>too few to judge{r.min !== null ? ` (needs ${r.min})` : ''}</span>}</span>
       </button>
     </li>)}
   </ul>;

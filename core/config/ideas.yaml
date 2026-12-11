@@ -120,7 +120,7 @@ notifications:
   # Owner 9 Dec 2026 ("too many ideas, most hit the stop"): at most this many live ideas a session from the idea engine (policy.apply_notification_budget;
   # the options lane has its own, option_lane.qualification.max_alerts_per_session). MEASURED: 25-39 entries a day reached the Ideas page
   # on 1-9 Dec (idea_notify_log, shown), 27.7 % of lane alerts reached T1, 14.1 % T2 (631 closed, 20 sessions). Ideas past it stay as paper.
-  max_live_per_day: 10
+  max_live_per_day: null             # owner 11 Dec 2026: no daily limit
 
 # ATR-to-premium levels of an option position (ideas/ideas/option_levels.py): the personal rule levels of a held
 # option (ideas/ideas/levels.py). The stop is stop_atr x the daily ATR of underlying move priced with the entry's implied
@@ -233,6 +233,9 @@ option_lane:
   # watched on both sides at the previous session's high and low, list or not. Owner 13 Nov 2026: every index with listed
   # options, so their alerts reach Ideas; no edge was measured for these index rows on any index (grade "Not graded").
   index_roots: [NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, NIFTYNXT50, SENSEX, BANKEX]
+  # Owner 11 Dec 2026 ("keep tracking all the eligible stock of f&o"): every stock with a listed option is watched on both
+  # sides at the previous session's high and low, on the evening list or not (INDIGO rose through both on 11 Dec unwatched).
+  stock_levels: true
   pick_candle_minutes: 5            # a list or index row fires on the first 5-minute close beyond its level
   quote_max_age_s: 15               # (a) a readable live price: bid and ask, at most this old
   # (b) half the bid-ask spread, % of the middle. T-3514: 1.0 (was 1.5) = a full spread of at most 2 %, the approval's
@@ -250,7 +253,9 @@ option_lane:
   # (d) whole minutes left to the F&O close. Owner 9 Dec 2026 (fewer, better ideas): 120 (was 15) = no new lane alert after 13:30 (the F&O
   # close is 15:30; 120 is the check's largest allowed value). MEASURED, 631 closed lane alerts over 20 sessions, entries at 14:00-15:29: 69 alerts,
   # T1 reached by 3.3 % (15:00 hour) and 5.1 % (14:00 hour), -0.10 / -0.27 R; entries before 13:00: 15.7 a day, 35.1 % T1.
-  min_minutes_left: 120
+  # Owner 11 Dec 2026 ("if there is any other restriction remove it too"): 15 again (was 120 = no new alert after 13:30,
+  # which refused call signals on 47 stocks on 11 Dec). The 9 Dec measurement above stands: late entries rarely reach T1.
+  min_minutes_left: 15
   max_retry_closes: 2               # (a) a price that could not be read is tried again only while its candle is this
                                     # many 1-minute closes old; then it ends "Not alerted: price could not be read for 2 min"
   target_delay_s: 10                # the alert is due this long after the candle close
@@ -366,7 +371,7 @@ option_lane:
     # across closes; past it a qualified trigger is "Not alerted: today's limit ... is used up" and kept as a labelled paper idea. MEASURED:
     # 631 closed lane alerts over 20 sessions = 31.6 a session (234 on 9 Nov, 15-30 on most days); 27.7 % reached T1, 14.1 % T2, -0.152 R, PF 0.66.
     # 10 = the top of the owner's 5-10 range; a lower number is this one value.
-    max_alerts_per_session: 10
+    # owner 11 Dec 2026: no daily limit (max_alerts_per_session absent; was 10)
     timeframe_minutes: 15           # the qualification candles (closed 15-minute history, warm_days behind)
     warm_days: 10
     adx_period: 14
@@ -404,7 +409,7 @@ option_lane:
   # not judged. A refusal is written to the lane log only, never a Desk row. OFF until the owner switches it on.
   # UNCALIBRATED: values and replay evidence in local-data/reviews/2026-11-12-tuning.md (backtest.research.tuning).
   quality:
-    enabled: true                   # owner 12 Nov 2026: on (minimum premium and tick share; see tuning 12 Nov)
+    enabled: false                  # owner 11 Dec 2026: "no such limit on price, remove it" (was on: premium at least Rs 20, tick at most 0.25 %)
     min_premium: 20                 # recommended (tuning 12 Nov): dev stress -4k -> +69k, alerts a day 68 -> 41
     max_tick_pct: 0.25              # recommended: one tick at most 0.25 % of the premium (0.05 on Rs 20)
     max_half_spread_pct: null       # not recommended: no measurable effect on the recorded days (quotes mostly bar-priced)
@@ -419,7 +424,7 @@ option_lane:
   # SIMULATED: dev base +Rs 31,524 / stress +Rs 11,127; holdout +Rs 32,462 / +Rs 15,495; about 5.7 alerts a day).
   # owner 16 Nov 2026 ("index alerts no longer counted in the 3-open cap with stock alerts"): the cap counts and refuses
   # stock alerts only; an index alert (index_roots) never takes a slot and is never refused by it.
-  max_open_alerts: 3
+  max_open_alerts: null             # owner 11 Dec 2026: no open-alert limit (was 3)
   exit_plan: close
   # MM-MVP-001/003/012-019 (owner 11 Nov 2026): the scenario registry, the ONE source of every scenario's settings
   # (ideas/ideas/option_lane/scenarios/). Regime = the environment (NIFTY's state), scenario = the opportunity.
@@ -435,7 +440,7 @@ option_lane:
     strategy_id: OPTION_LANE
     baseline:
       strategy_id: OL-BASELINE-REGIME-ROUTER
-      config_hash: 6246531dfffb       # owner 16 Nov 2026: the router with the downtrend rule (was 225165d800cb)
+      config_hash: a68c44b8b1f9       # owner 11 Dec 2026: no daily alert limit (was 6246531dfffb, the router with the downtrend rule)
       mapping: {uptrend: B1, sideways: R, downtrend: D}   # owner 16 Nov 2026: D, the downtrend rule (was veto)
     regime_states: {lookback_bars: 6, max_changes: 2}   # 5-minute closes looked back for a regime change
     common:

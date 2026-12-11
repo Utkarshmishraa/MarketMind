@@ -65,6 +65,25 @@ def _mine_windows(settings, params: dict, day: date, graded: dict | None) -> tup
     return windows, grades
 
 
+PAPER_QUOTES_S = 4.0   # plumbing, no trading value: the longest the paper-only quotes may hold a close
+
+
+async def _no_quotes() -> dict:
+    return {}
+
+
+async def _paper_quotes(deps: LaneDeps, contracts: list) -> dict:
+    """Owner 11 Dec 2026 ("everything must be recorded on paper"): the quotes of signals that did not qualify, so each is
+    scored on paper beside the real alerts. Bounded, and a failed read never touches an alert: it stays unpriced."""
+    if not contracts:
+        return {}
+    try:
+        return await asyncio.wait_for(deps.quote_reader(contracts), PAPER_QUOTES_S)
+    except Exception as exc:   # noqa: BLE001
+        _log.warning("option_lane_paper_quotes_unread count=%s error=%s", len(contracts), type(exc).__name__)
+        return {}
+
+
 async def _bars_of(deps: LaneDeps, tokens: list[int], since: datetime) -> dict[int, list]:
     got = await asyncio.gather(*(deps.bars(t, "1m", since) for t in tokens), return_exceptions=True)
     out = {}
@@ -118,10 +137,11 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
     # stored day candles and every recorder read / write below run on a worker thread, awaited at once (same order)
     stages = st.Stages(deps.monotonic, wait_s=(deps.clock() - at.replace(second=0, microsecond=0)).total_seconds())
     listed_rows = await asyncio.to_thread(deps.watchlist, day)
-    prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"])
+    stocks = tuple(sorted(fire.listed_roots(deps.contracts, day) - set(deps.index_tokens))) if cfg["stock_levels"] else ()
+    prev = await asyncio.to_thread(deps.prev_levels, day, cfg["index_roots"] + stocks)
     if deps.bar_levels:
         prev = {**prev, **await read_bar_levels(deps, day, [r for r in cfg["index_roots"] if r not in prev])}
-    rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"])
+    rows = watch.build(listed_rows, day.isoformat(), deps.tokens, deps.index_tokens, prev, cfg["index_roots"], stocks)
     if cfg["scanner_feed"] and deps.scanner is not None:   # owner 12 Nov 2026, experimental: off = the baseline as before
         rows = watch.with_scanner(rows, deps.scanner(day))
     bars_of = await _bars_of(deps, sorted({r.token for r in rows}), win.opened) if rows else {}
@@ -137,7 +157,7 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
                 or (t.root, t.side, t.source) not in waiting]
     scfg = shock_read.settings(deps.params)   # T-3704: a breakout / breakdown in any F&O stock (option_lane.shock)
     if scfg is not None and deps.shock is not None:
-        triggers += [t for t in await shock_read.lane_triggers(deps, scfg, rows, day, at, win, done, _bars_of)
+        triggers += [t for t in await shock_read.lane_triggers(deps, scfg, day, at, win, done, _bars_of)
                      if t.trigger_id in deps.pending or (t.root, t.side, t.source) not in waiting]
     ecfg = expansion_read.settings(deps.params)   # owner 16 Nov 2026: index breakout / breakdown on its own trend
     triggers += await expansion_read.lane_triggers(deps, ecfg, cfg["index_roots"], day, at, win, done, triggers, waiting)
@@ -177,7 +197,9 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
               if c is not None and tid not in late and (qcfg is None or graded[tid].passed)]
     if deps.follow is not None:   # every contract the lane picked this close: its quotes are taped for the session
         deps.follow([contract_payload(c) for c, _ in chosen.values() if c is not None])
-    answers = await deps.quote_reader(wanted) if wanted else {}
+    refused = [contract_payload(c) for tid, (c, _) in chosen.items()
+               if c is not None and tid not in late and qcfg is not None and not graded[tid].passed]
+    answers, shadow = await asyncio.gather(deps.quote_reader(wanted) if wanted else _no_quotes(), _paper_quotes(deps, refused))
     stages.lap(st.QUOTES)
     asked_ok = lambda tid: tid not in late and (qcfg is None or graded[tid].passed)   # noqa: E731
     answers, read_at = await rereads.read_again(deps, wanted, answers, win.close, cfg,
@@ -189,7 +211,9 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
         now = deps.clock()
         q = graded.get(trigger.trigger_id)
         if q is not None and not q.passed:
-            refused = check.Verdict(False, q.failed, True, q.words, {qualify.QUALIFICATION: q.facts})
+            seen = shadow.get(contract.tradingsymbol.upper()) if contract is not None else None
+            priced = {} if seen is None else check.judge(seen, contract_payload(contract), now, win.close, cfg).facts
+            refused = check.Verdict(False, q.failed, True, q.words, {**priced, qualify.QUALIFICATION: q.facts})
             decision = record.Decision(trigger, record.REFUSED, q.words, now, 0.0, contract=contract, verdict=refused,
                                        strategy=strategy)
         elif trigger.trigger_id in missed:   # first seen too long after its candle: shown, never a late alert
@@ -256,7 +280,8 @@ async def _baseline_pass(at: datetime, deps: LaneDeps, day: date, win, cfg: dict
                                targets=())
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end,
                            hold_to_close=hold, stages={**stages.record(), "decisions": len(decisions)})
-        decision = refused_paper.mark(decision, deps.params, xcfg, was)   # T-4012: a refusal keeps its setup and levels
+        # T-4012: a refusal keeps its setup and levels (priced on a worker thread: the levels read the schedule file)
+        decision = await asyncio.to_thread(refused_paper.mark, decision, deps.params, xcfg, was)
         decision = replace(decision, audit=audit.baseline(decision, book, qcfg, choices.get(decision.trigger.trigger_id),
                                                           xcfg, win, exit_at))
         written = await asyncio.to_thread(deps.recorder.record, decision)

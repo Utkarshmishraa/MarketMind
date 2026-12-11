@@ -28,9 +28,9 @@ def cfg(**quality):
     return {**BASE, "quality": check.quality_settings({"enabled": True, **quality}) if quality else None}
 
 
-def test_on_in_the_shipped_config_by_owner_decision_and_absent_means_off():
-    # owner 12 Nov 2026: the quality filter is on (minimum premium Rs 20, one tick at most 0.25 % of the premium)
-    assert check.settings(load_params())["quality"] == {"min_premium": 20.0, "max_tick_pct": 0.25}
+def test_off_in_the_shipped_config_by_owner_decision_and_absent_means_off():
+    # owner 11 Dec 2026: no premium floor and no tick share limit
+    assert check.settings(load_params())["quality"] is None
     assert check.quality_settings(None) is None
     assert check.quality_settings({"enabled": False, "min_premium": 20}) is None
 

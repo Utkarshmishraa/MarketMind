@@ -95,11 +95,16 @@ def _run(store, minute: int, stopped: str | None = None):
 
     async def signals(_at):
         return []
-    deps = LaneDeps(params=_params(), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
+    deps = LaneDeps(params=_capped(_params()), tokens={"RELIANCE": 7}, contracts={"RELIANCE": CHAIN}, index_tokens={},
                     bars=bars, quote_reader=quotes, watchlist=lambda day: BODY, prev_levels=lambda day, roots: {},
                     signals=signals, clock=lambda: at + timedelta(seconds=3), monotonic=lambda: next(ticks) * 0.01,
                     recorder=record.StoreRecorder(store), mine=my_strategies.Settings())
     return asyncio.run(runner.run_bar_close(at, deps))
+
+
+def _capped(params: dict) -> dict:
+    """The cap's own mechanics: none is shipped (owner 11 Dec 2026)."""
+    return {**params, "option_lane": {**params["option_lane"], "max_open_alerts": 3}}
 
 
 def _rows(store, sql: str) -> list[dict]:
@@ -107,9 +112,9 @@ def _rows(store, sql: str) -> list[dict]:
         return [dict(r) for r in conn.execute(sql)]
 
 
-def test_the_shipped_config_holds_to_the_close_with_at_most_3_open_and_bad_values_fail_closed():
+def test_the_shipped_config_holds_to_the_close_with_no_open_cap_and_bad_values_fail_closed():
     cfg = check.settings(load_params())
-    assert (cfg["max_open_alerts"], cfg["exit_plan"]) == (3, check.EXIT_CLOSE)
+    assert (cfg["max_open_alerts"], cfg["exit_plan"]) == (None, check.EXIT_CLOSE)
     assert check.hold_settings({}) == (None, check.EXIT_PLAN)          # absent = no cap, the plan exit (as before)
     for bad in ({"max_open_alerts": 0}, {"max_open_alerts": 2.5}, {"max_open_alerts": True}, {"exit_plan": "15:30"}):
         with pytest.raises(check.LaneConfigError):

@@ -382,15 +382,15 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
 def test_the_live_config_is_the_frozen_baseline_and_each_baseline_row_carries_its_audit(store, judged):
     from ideas.ideas.option_lane.scenarios import registry
     p = load_params()
-    assert qualify.settings(p)["version"] == "6246531dfffb"   # owner 16 Nov 2026: the router with its downtrend rule
+    assert qualify.settings(p)["version"] == "a68c44b8b1f9"   # owner 16 Nov 2026: the router with its downtrend rule
     book = registry.load(p)
-    assert book.baseline == {"strategy_id": "OL-BASELINE-REGIME-ROUTER", "config_hash": "6246531dfffb",
-                             "live_hash": "6246531dfffb", "matches": True,
+    assert book.baseline == {"strategy_id": "OL-BASELINE-REGIME-ROUTER", "config_hash": "a68c44b8b1f9",
+                             "live_hash": "a68c44b8b1f9", "matches": True,
                              "mapping": {"uptrend": "B1", "sideways": "R", "downtrend": "D"}}
     _baseline(store, baseline_only(p), _five(4.0))
     (row,) = _log(store)
     audit = row["facts"]["audit"]
-    assert audit["strategy_id"] == "OL-BASELINE-REGIME-ROUTER" and audit["config_hash"] == "6246531dfffb"
+    assert audit["strategy_id"] == "OL-BASELINE-REGIME-ROUTER" and audit["config_hash"] == "a68c44b8b1f9"
     assert audit["scenario"]["id"] == "B1" and audit["maturity"] == "approved" and audit["scenario"]["label"] == ""
     assert audit["regime"]["state"] == "uptrend" and audit["regime"]["rule"].startswith("uptrend: 3 of")
     assert audit["contract"]["chosen"]["tradingsymbol"] == "RELIANCE26NOV1520CE"

@@ -142,7 +142,7 @@ def price_result(item: dict, price: float, costs_cfg: dict | None, base: dict | 
     lot = _num((item.get("contract") or {}).get("lot_size"))
     risk = abs(card - stop) if card is not None and stop is not None and card != stop else None
     out = {"gross_rupees": None, "gross_r": None, "costs_rupees": None, "net_rupees": None, "net_r": None,
-           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "exit_price": price, "exit_note": exit_note,
+           "cost_basis": NOT_MODELLED, "fill_basis": fill_basis, "entry_price": entry, "exit_price": price, "exit_note": exit_note,
            "reason": NO_ENTRY}
     if entry is None:
         return out

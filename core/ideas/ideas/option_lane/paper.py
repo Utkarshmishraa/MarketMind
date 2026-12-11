@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ideas import family_standing
+from ideas.ideas.lifecycle import stable_id
+from ideas.inbox import ALERT_ONLY
 from ideas.ideas import paper_only
 from ideas.ideas.option_lane import watch
 from ideas.ideas.option_lane.check import Verdict
@@ -52,10 +54,10 @@ def without_edge(decisions, gate) -> frozenset:
         and not family_standing.cleared_on(d.trigger.family, d.trigger.root))
 
 
-def silence(idea, facts: dict, lines: list) -> str:
+def silence(idea, facts: dict, lines: list, watched: bool = False) -> str:
     """Make a PAPER decision's idea silent and its Desk row paper (in place); returns the row's words."""
     idea.notify = False
-    idea.silent_reasons["*"] = {"reason": paper_only.LANE_SILENT}
+    idea.silent_reasons["*"] = {"reason": paper_only.WATCH_SILENT if watched else paper_only.LANE_SILENT}
     facts.update(mode=paper_only.LANE_MODE, words=paper_only.LANE_REASON)
     lines.insert(0, paper_only.LANE_REASON)
     return paper_only.LANE_REASON
@@ -66,3 +68,17 @@ def logged(d, refused: str):
     words = paper_only.LANE_REASON
     return replace(d, state=refused, words=words,
                    verdict=Verdict(False, PAPER_CHECK, True, words, dict(d.verdict.facts) if d.verdict else {}))
+
+
+def watch_notice(store, conn, d, idea_id: str, footer: str):
+    """The watch notice of a stock shock held to paper: what the stock did, no option, no levels to take."""
+    t = d.trigger
+    move = "breaking out" if t.side == "CE" else "breaking down"
+    title = f"{paper_only.WATCH_LABEL} · {t.root} {move} at {t.spot:,.2f}"
+    return store.inbox.accept_in(
+        conn, event_id=stable_id("option_lane", "watch", t.trigger_id), source="IDEAS", category="STOCK_IDEA", title=title,
+        message="\n".join([title, "Big candle on heavy volume, moving against NIFTY. No studied edge: measured on paper.",
+                           footer]),
+        payload={"idea_id": idea_id, "event_type": paper_only.WATCH_EVENT, "mode": "ALERT", "kind": "EQUITY",
+                 "symbol": t.root, "side": "BUY" if t.side == "CE" else "SELL", "price": t.spot},
+        symbol=t.root, event_at=t.bar_close_at.isoformat(), status=ALERT_ONLY)

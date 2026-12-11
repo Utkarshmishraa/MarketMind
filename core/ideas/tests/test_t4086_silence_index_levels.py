@@ -7,13 +7,14 @@ from __future__ import annotations
 import re
 
 from ideas import desk_view, desk_view_silence as ds
+from ideas.tests.test_edge_only_live_ideas import staged_on_indexes  # noqa: F401 - fixture
 
 PARTS = {"ideas": {"state": "ok"}}
 AS_OF = "2026-11-19T05:00:00+00:00"
 TRADE_VERBS = re.compile(r"\b(buy|sell|take|enter|short)\b", re.I)
 
 
-def test_each_watched_index_is_named_with_its_two_levels_nearest_names_first_and_capped():
+def test_each_watched_index_is_named_with_its_two_levels_nearest_names_first_and_capped(staged_on_indexes):
     rows = [desk_view.index_level_row("NIFTY", 25514.3, 25104.8), desk_view.index_level_row("NIFTYNXT50", 72895.7, 71537.8),
             desk_view.index_level_row("BANKNIFTY", 63063.0, 61951.1)]
     card = ds.silence(rows, PARTS, AS_OF)

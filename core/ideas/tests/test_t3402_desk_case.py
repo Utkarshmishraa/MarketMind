@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 
 from ideas import desk_view, desk_view_case
+from ideas.tests.test_edge_only_live_ideas import staged_on_indexes  # noqa: F401 - fixture
 from ideas.tests.test_t3266_desk_view import CODE, idea, monitor_result, strings
 
 OPTION_MINE = {"stop": 960.9, "targets": [1368.6, 1470.55, 1639.7], "underlying_invalidation": 28570.19,
@@ -94,7 +95,7 @@ def test_paper_trial_and_watch_ideas_carry_the_same_case():
     assert _levels(row["case"])["invalidation"]["value"] == "28,570.19"
 
 
-def test_index_levels_and_watch_list_picks_say_what_they_alert_on():
+def test_index_levels_and_watch_list_picks_say_what_they_alert_on(staged_on_indexes):
     live = {"session_today": True, "picks": {"KALYANKJIL": {"call": "CE, bullish", "price": 705.0, "grade": "Not tested",
                                                              "triggers": [{"level": 717.0, "side": "CE", "state": "open"}]}}}
     body = _body([], watch={"levels": {"NIFTY": (25384.8, 25142.95)}, "live": live})

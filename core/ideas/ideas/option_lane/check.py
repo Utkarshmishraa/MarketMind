@@ -102,11 +102,10 @@ def settings(params: dict) -> dict:
     if isinstance(lots_wanted, bool) or not isinstance(lots_wanted, int) or not low <= lots_wanted <= high:
         raise LaneConfigError(f"option_lane order_lots: a whole number from {low} to {high}")
     out["order_lots"] = lots_wanted
-    # owner 12 Nov 2026 (experimental): the scanner's Next up shortlist rows join the watched rows; absent = off
-    feed = block.get("scanner_feed", False)
-    if not isinstance(feed, bool):
-        raise LaneConfigError("option_lane scanner_feed: true or false")
-    out["scanner_feed"] = feed
+    for key in ("scanner_feed", "stock_levels"):   # owner 12 Nov (experimental) / 11 Dec 2026 (every F&O stock); absent = off
+        if not isinstance(block.get(key, False), bool):
+            raise LaneConfigError(f"option_lane {key}: true or false")
+        out[key] = block.get(key, False)
     out["quality"] = quality_settings(block.get("quality"))
     out["max_open_alerts"], out["exit_plan"] = hold_settings(block)
     return out

@@ -25,9 +25,10 @@ from datetime import datetime
 
 from ideas.clock import IST
 from ideas.inbox import ALERT_ONLY
+from ideas.ideas import paper_only
 from ideas.ideas.lifecycle import HOLD_TO_CLOSE, HOLD_TO_NEXT_OPEN, HOLD_UNTIL, holds_overnight, open_idea, stable_id
 from ideas.ideas.messages import IDEA_LINES_KEY, NOT_OFFERED_EVENT, exit_plan_line
-from ideas.ideas.option_lane import agree, paper as lane_paper, refused_paper
+from ideas.ideas.option_lane import agree, paper as lane_paper, refused_paper, watch
 from ideas.ideas.option_lane.check import Verdict
 from ideas.ideas.option_lane.fire import MY_STRATEGY, Trigger
 from ideas.ideas.option_lane.row_label import label
@@ -232,7 +233,8 @@ def record(store, d: Decision) -> dict:
         first = idea.events[0]
         first.detail.update({PAYLOAD_KEY: facts, "words": row_label})
         lines = [f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"]
-        words = lane_paper.silence(idea, facts, lines) if paper else d.words   # no alert fact, no later inbox event
+        watched = paper and t.source == watch.SHOCK   # owner 11 Dec 2026: a stock shock is also a watch notice
+        words = lane_paper.silence(idea, facts, lines, watched) if paper else d.words   # no alert fact, no later inbox event
         if d.strategy is not None:
             if d.strategy.holds_to_next_open:
                 idea.exit_state[HOLD_TO_NEXT_OPEN] = True
@@ -270,6 +272,8 @@ def record(store, d: Decision) -> dict:
                                      message="\n".join([row_label, *lines, words, DECISION_SUPPORT]),
                                      payload=payload, symbol=t.root, event_at=t.bar_close_at.isoformat())
         _log(conn, store.mode, lane_paper.logged(d, REFUSED) if paper else d, idea_id=idea.idea_id, event_id=first.event_id)
+        if watched:
+            item = lane_paper.watch_notice(store, conn, d, idea.idea_id, DECISION_SUPPORT)
         return {"state": d.state, "idea_id": idea.idea_id, "event_id": first.event_id, "inbox": item}
 
 
