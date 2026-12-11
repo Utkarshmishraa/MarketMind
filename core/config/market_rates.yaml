@@ -4,11 +4,11 @@
 # Re-read the sources and bump `as_of` after each RBI policy review (Feb, Apr, Jun, Aug, Oct, Dec) or when the 91-day
 # T-bill cut-off yield moves by more than 25 basis points.
 schema_version: 1
-as_of: "2026-10-22"
-risk_free_rate: 0.0552           # annual, continuous-compounding approximation; rounded from the 91-day T-bill cut-off below
-basis: "91-day Treasury bill cut-off implicit yield 5.5199 percent, RBI auction of 30 Sep 2026 (latest result read 22 Oct 2026; later October results not readable, RBI site captcha). Owner approved the bump 22 Oct 2026 (T-1255)"
+as_of: "2026-12-11"
+risk_free_rate: 0.0614           # annual, continuous-compounding approximation; rounded from the 91-day T-bill cut-off below
+basis: "91-day Treasury bill cut-off implicit yield 6.1449 percent, RBI press release of 9 Dec 2026, retrieved 11 Dec 2026. Owner approved the bump 11 Dec 2026 (T-4463)"
 sources:
-  - "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63694"   # T-bill cut-off 30 Sep 2026, opened 22 Oct 2026: 91-day 5.5199 percent
-  - "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63554"   # previous value: 9 Sep 2026, 91-day 5.2089 percent
+  - "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64155"   # T-bill cut-off, release of 9 Dec 2026, retrieved 11 Dec 2026: 91-day 6.1449 percent
+  - "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63694"   # previous value: T-bill cut-off 30 Sep 2026, opened 22 Oct 2026: 91-day 5.5199 percent
 # Cross-check, NOT a primary source: policy repo 5.25 percent after the 5 Aug 2026 MPC (secondary summaries only; the RBI
 # release was not opened). The 5-7 Oct 2026 MPC decision is not reflected here yet.

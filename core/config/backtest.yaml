@@ -143,7 +143,7 @@ engine:
   # costs from config/costs.yaml; development / holdout split from validation.yaml `split.holdout_fraction`.
   lots: 1
   modelled:
-    risk_free_rate: 0.0552                # = config/market_rates.yaml (one rate for all history: an approximation, rates were 6.5-6.8 % in 2023-24)
+    risk_free_rate: 0.0614                # = config/market_rates.yaml (one rate for all history: an approximation, rates were 6.5-6.8 % in 2023-24)
     # IV for Black-Scholes premiums: the idea contract's IV when known, else this realised-volatility proxy:
     # annualised close-to-close volatility of the previous N daily closes x multiplier, clipped to [floor, cap].
     realised_vol_lookback_sessions: 20

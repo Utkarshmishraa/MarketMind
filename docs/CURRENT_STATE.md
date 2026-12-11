@@ -11,19 +11,19 @@
 | ai | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
 | broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
-| jobs | `a9c247f2` | 11 Dec 18:48 IST | deploy/gate of a9c247f2, check passed |
+| ideas | `784835d4` | 11 Dec 19:48 IST | deploy/gate of 784835d4, check passed |
+| jobs | `784835d4` | 11 Dec 19:48 IST | deploy/gate of 784835d4, check passed |
 | market-data | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | trades | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
-| web | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
+| web | `784835d4` | 11 Dec 19:48 IST | deploy/gate of 784835d4, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 11 Dec 19:48 IST · `784835d4` · deployed (ideas,web,jobs), check passed · ideas,web,jobs at 784835d4; no ticket names this commit
 - 11 Dec 18:48 IST · `a9c247f2` · deployed (jobs), check passed · jobs at a9c247f2; no ticket names this commit
 - 11 Dec 16:55 IST · `3bc8a7a6` · deployed (web,ideas,trades,ai), check passed · T-4391, T-4393, T-4399, T-4402, T-4407, T-4408, T-4427
 - 11 Dec 16:05 IST · `83ed1638` · deployed (web), check passed · web at 83ed1638; no ticket names this commit
 - 11 Dec 15:59 IST · `00c4078b` · deployed (ideas,jobs), check passed · ideas,jobs at 00c4078b; no ticket names this commit
-- 11 Dec 15:00 IST · `5b187b02` · deployed (ideas,jobs), check passed · T-4387
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (24):
@@ -51,7 +51,7 @@
 - T-4447 P1 (todo): Review: Backtest results: numbers, honesty and readability
 - T-4448 P1 (todo): Review: Code review of trades, market data and news (core/trades, core/market_data, ai/)
 - T-4464 P1 (todo): Cash stock ideas lose: the target is half the risk
-- T-4465 P1 (todo): Why every index put idea lost on 11 Dec (replay)
+- T-4465 P1 (in review): Why every index put idea lost on 11 Dec (replay)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 

@@ -1716,7 +1716,7 @@ settings:
     - 1.0
     - 1.5
     - 2.33
-    risk_free_rate: 0.0552
+    risk_free_rate: 0.0614
   label: Intraday option idea levels
   meaning: 'Contract month, minimum risk, targets in R and the risk-free rate for option idea levels (options.choose_contract / premium_levels: the options alert lane, the signal gateway, the paper trials and same-day personal levels). Contract month: min_sessions_to_expiry NSE trading sessions (own row rules.intraday_option_min_sessions_to_expiry). Expiry exit (T-1610): from E-4 (the expiry week) an idea exits at that session''s F&O close (a market rule from the E-4 delivery margin, not a setting).'
   unit: block
@@ -8214,7 +8214,7 @@ settings:
     file: core/config/backtest.yaml
     path: engine.modelled
   default:
-    risk_free_rate: 0.0552
+    risk_free_rate: 0.0614
     realised_vol_lookback_sessions: 20
     realised_vol_multiplier: 1.15
     iv_floor: 0.1
@@ -10752,7 +10752,7 @@ settings:
     file: core/config/option_guide.yaml
     path: model
   default:
-    risk_free_rate: 0.0552
+    risk_free_rate: 0.0614
     iv_min_pct: 5.0
     iv_max_pct: 80.0
   label: 'Option guide: pricing model'
@@ -10765,7 +10765,7 @@ settings:
     class: SOURCE
     state: SOURCED
     data: exists
-    why: "risk_free_rate 0.0552 sits 2 basis points above the RBI policy repo rate of 5.50 percent (Monetary Policy Committee minutes of 5-7 Oct 2026, published 21 Oct 2026: https://www.rbi.org.in/SCRIPTs/BS_PressReleaseDisplay.aspx?prid=63839, retrieved 2026-11-21), the level a 91-day treasury bill yields near; the volatility range 5 to 80 percent is a design sanity bound with no market claim. The open mismatch note T-1255 is settled by this reading."
+    why: "risk_free_rate 0.0614 is the RBI 91-day treasury bill cut-off yield of 9 Dec 2026, 6.1449 percent (https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64155, retrieved 2026-12-11); the volatility range 5 to 80 percent is a design sanity bound with no market claim."
   enforcement: ADVISORY
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
@@ -11601,9 +11601,9 @@ settings:
     kind: yaml
     file: core/config/market_rates.yaml
     path: risk_free_rate
-  default: 0.0552
+  default: 0.0614
   label: Risk-free rate for option pricing
-  meaning: 'Annual rate used by every Black-Scholes calculation (option guide Greeks, intraday option levels, modelled backtest premiums, IV inversion). Dated data: RBI 91-day T-bill cut-off 5.5199 percent (30 Sep 2026). The per-feature values in ideas.yaml, backtest.yaml, selection.yaml and option_guide.yaml must equal it (a test enforces this).'
+  meaning: 'Annual rate used by every Black-Scholes calculation (option guide Greeks, intraday option levels, modelled backtest premiums, IV inversion). Dated data: RBI 91-day T-bill cut-off 6.1449 percent (9 Dec 2026). The per-feature values in ideas.yaml, backtest.yaml, selection.yaml and option_guide.yaml must equal it (a test enforces this).'
   unit: fraction per year
   range: 0-0.2
   risk_class: TRADING_RULE
@@ -11618,8 +11618,11 @@ settings:
   - url: https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=63694
     title: 'RBI press release, 30 Sep 2026: 91-day T-bill auction cut-off, implicit yield 5.5199 percent'
     retrieved: '2026-10-22'
+  - url: https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64155
+    title: 'RBI press release, 9 Dec 2026: 91-day T-bill auction cut-off, implicit yield 6.1449 percent'
+    retrieved: '2026-12-11'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-377 (audit R-18). Re-read the RBI sources and bump as_of after each policy review. T-1255 (22 Oct 2026, owner approved): bumped 0.052 -> 0.0552 from the 30 Sep 2026 cut-off 5.5199 percent (a 31 bp move, above the 25 bp refresh rule); October auction results were not readable (RBI site captcha), re-check them at the next review.'
+  note: 'T-377 (audit R-18). Re-read the RBI sources and bump as_of after each policy review. T-1255 (22 Oct 2026, owner approved): bumped 0.052 -> 0.0552 from the 30 Sep 2026 cut-off 5.5199 percent (a 31 bp move, above the 25 bp refresh rule); October auction results were not readable (RBI site captcha), re-check them at the next review. T-4463 (11 Dec 2026, owner approved): bumped 0.0552 -> 0.0614 from the 9 Dec 2026 cut-off 6.1449 percent.'
 - id: rules.rule_sets
   group: rules
   source:

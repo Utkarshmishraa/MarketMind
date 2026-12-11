@@ -322,3 +322,17 @@ entries:
     approval_ref: not recorded
   - {<<: *trial, family: TRIAL_NIFTY_GAPDOWN_GO, to_version: t2965_nifty_gap_down_go_forward_trial_preregistration@d8f00ed6974c}
   - {<<: *trial, family: TRIAL_BANKNIFTY_ST30, to_version: t2782_banknifty_st30_forward_trial_preregistration@db0d1ab7f479}
+
+  # ---- 11 Dec 2026: risk-free rate refreshed from RBI (T-4463, owner approved 11 Dec)
+  - &rfrate_dec
+    family: STAGED_BREAKOUT
+    from_version: staged-v1@772ce36f5cac
+    to_version: staged-v1@a68eb3de7184
+    date: "2026-12-11"
+    what: Option pricing risk-free rate 0.0552 -> 0.0614 (ideas.yaml options.risk_free_rate, with market_rates.yaml and the other copies).
+    why: RBI 91-day T-bill cut-off yield 6.1449 percent on 9 Dec 2026 against 5.5199 percent configured, above the 25 bp refresh rule; dated market data, not a tuning change.
+    evidence: https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=64155 (retrieved 11 Dec 2026), T-4463
+    approval_ref: owner chat 11 Dec 2026 ("yes, update it to 6.14%")
+  - {<<: *rfrate_dec, family: STAGED_BREAKDOWN, from_version: staged-v1@772ce36f5cac, to_version: staged-v1@a68eb3de7184}
+  - {<<: *rfrate_dec, family: INTRADAY_BREAKOUT, from_version: intraday-v1@ecdd98780deb, to_version: intraday-v1@7627305b24cb}
+  - {<<: *rfrate_dec, family: INTRADAY_BREAKDOWN, from_version: intraday-v1@ecdd98780deb, to_version: intraday-v1@7627305b24cb}

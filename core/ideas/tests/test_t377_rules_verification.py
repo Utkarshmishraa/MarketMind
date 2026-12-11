@@ -118,20 +118,20 @@ def test_delivery_nse_charge_is_0_00307_in_costs_and_registry():
 # ---------------------------------------------------------------- RV-010 risk-free rate
 def test_risk_free_rate_is_one_dated_sourced_value_used_everywhere():
     rates = yaml.safe_load((CONFIG_DIR / "market_rates.yaml").read_text(encoding="utf-8"))
-    assert rates["as_of"] >= "2026-10-22" and rates["risk_free_rate"] == 0.0552
+    assert rates["as_of"] >= "2026-12-11" and rates["risk_free_rate"] == 0.0614
     assert any("rbi.org.in" in s for s in rates["sources"])
-    assert 0.054 < rates["risk_free_rate"] < 0.057                      # 91-day T-bill cut-off 5.5199 % (RBI, 30 Sep 2026)
-    assert market_rates.risk_free_rate() == 0.0552
+    assert 0.060 < rates["risk_free_rate"] < 0.063                      # 91-day T-bill cut-off 6.1449 % (RBI, 9 Dec 2026)
+    assert market_rates.risk_free_rate() == 0.0614
     assert market_rates.risk_free_rate(CONFIG_DIR / "does-not-exist.yaml") == market_rates.FALLBACK_RISK_FREE_RATE
     ideas = yaml.safe_load((CONFIG_DIR / "ideas.yaml").read_text(encoding="utf-8"))
     selection = yaml.safe_load((CONFIG_DIR / "selection.yaml").read_text(encoding="utf-8"))
     guide = yaml.safe_load((CONFIG_DIR / "option_guide.yaml").read_text(encoding="utf-8"))
     backtest = load_config()
-    assert ideas["options"]["risk_free_rate"] == 0.0552
-    assert selection["features"]["risk_free_rate"] == 0.0552
-    assert guide["model"]["risk_free_rate"] == 0.0552
-    assert backtest["engine"]["modelled"]["risk_free_rate"] == 0.0552
-    assert option_facts.DEFAULTS["model"]["risk_free_rate"] == 0.0552
+    assert ideas["options"]["risk_free_rate"] == 0.0614
+    assert selection["features"]["risk_free_rate"] == 0.0614
+    assert guide["model"]["risk_free_rate"] == 0.0614
+    assert backtest["engine"]["modelled"]["risk_free_rate"] == 0.0614
+    assert option_facts.DEFAULTS["model"]["risk_free_rate"] == 0.0614
 
 
 # ---------------------------------------------------------------- RV-006 holiday-aware expiries

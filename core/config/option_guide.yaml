@@ -3,7 +3,7 @@
 # Spec: docs/reviews/2026-10/12-option-selection-research.md section 5.3; design: docs/designs/T-316-option-guide.md.
 schema_version: 1
 model:
-  risk_free_rate: 0.0552       # annual, continuous; dated value in config/market_rates.yaml (RBI 91-day T-bill 5.5199 % on 30 Sep 2026). Black-Scholes prices EUROPEAN exercise, which is what both index options and ALL NSE stock options are (stock options European since expiries from 27 Jan 2011, SEBI CIR/DNPD/6/2010 of 27 Oct 2010); no dividends modelled
+  risk_free_rate: 0.0614       # annual, continuous; dated value in config/market_rates.yaml (RBI 91-day T-bill 6.1449 % on 9 Dec 2026). Black-Scholes prices EUROPEAN exercise, which is what both index options and ALL NSE stock options are (stock options European since expiries from 27 Jan 2011, SEBI CIR/DNPD/6/2010 of 27 Oct 2010); no dividends modelled
   iv_min_pct: 5.0              # chain IV outside [min, max] percent is treated as missing (research 5.2: nulls and 118 % outliers); Greeks then show n/a
   iv_max_pct: 80.0
 plan:
