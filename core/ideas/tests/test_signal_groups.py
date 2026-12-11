@@ -172,16 +172,16 @@ def test_the_weight_changes_no_order_or_rank():
     assert "weight" not in idea_rank.INPUTS
 
 
-def test_late_day_watches_every_index_and_says_where_its_edge_was_measured():   # owner 13 Nov 2026 (T-3471)
+def test_late_day_alerts_only_where_the_option_paid():   # owner 11 Dec 2026: option-profitable only
     row = rows()["late-day-index-calls"]
-    assert row.watchlist == frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"}) and row.min_days_to_expiry == 15
+    assert row.watchlist == frozenset({"NIFTY", "BANKNIFTY"}) and row.min_days_to_expiry == 15
     assert "measured on NIFTY and BANKNIFTY only" in row.live_note and "SENSEX, BANKEX and NIFTYNXT50 were not tested" in row.live_note
     assert "FINNIFTY -4.6" in row.evidence and "MIDCPNIFTY -2.5" in row.evidence
 
 
 def test_strong_trend_holds_to_the_next_open_as_the_study_paid_and_says_where_it_was_not_tested():
     row = rows()["strong-running-trend"]
-    assert row.holds_to_next_open and row.min_days_to_expiry == 15 and row.watchlist == frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"})   # owner 13 Nov 2026 (T-3471): every index, labelled
+    assert row.holds_to_next_open and row.min_days_to_expiry == 15 and row.watchlist == frozenset({"NIFTY", "BANKNIFTY"})   # owner 11 Dec 2026: option-profitable only
     assert "only next open paid" in row.live_note and "SENSEX, BANKEX, NIFTYNXT50 and stocks were not tested" in row.live_note
     assert "+2.4 % NIFTY" in row.evidence and "-0.8 %" in row.evidence
     assert "same day" in row.evidence.lower()

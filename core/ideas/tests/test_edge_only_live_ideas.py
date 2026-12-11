@@ -118,3 +118,16 @@ def test_a_screen_gets_the_plain_reason_a_family_is_held_to_paper():
     assert fs.paper_reason(cfg, marks, "MY_DEMOTED", "Small edge") == fs.PAPER_WORDS[fs.AUTO]
     assert fs.paper_reason(cfg, marks, "MY_OTHER", "No edge yet") == fs.NO_EDGE_WORDS
     assert fs.paper_reason(cfg, marks, "MY_OTHER", "Small edge") is None
+
+
+def test_a_setup_that_lost_on_the_option_is_never_live():
+    """Owner 11 Dec 2026: a good grade of the index move does not outweigh a loss on the option itself."""
+    from ideas import family_standing as fs
+    losing = ("MY_INDEX_BREAKOUT_EMA_45", "MY_OTHER_INDEX_BREAKDOWN_DEMA_45")
+    for family in losing:
+        assert fs.option_result(family) < 0
+        assert fs.edge_gate(family, "Small edge") == fs.OPTION_LOSS_WORDS
+        assert fs.paper_reason(fs.load(), {}, family, "Proven") == fs.OPTION_LOSS_WORDS
+    assert fs.option_result("MY_BANKNIFTY_BREAKDOWN_DEMA_15") > 0
+    assert fs.edge_gate("MY_BANKNIFTY_BREAKDOWN_DEMA_15", "Small edge") is None
+    assert fs.option_result("INTRADAY_BREAKOUT") is None

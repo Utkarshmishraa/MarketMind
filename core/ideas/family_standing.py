@@ -110,12 +110,28 @@ def load(path: Path | str | None = None) -> Config:
 NO_EDGE_WORDS = "No proven edge yet: shown as a paper idea until its record earns a live alert"
 
 
-def edge_hold(cfg: Config, family: str, grade: str | None) -> str | None:
+OPTION_LOSS_WORDS = "It lost on the option itself after time decay: shown as a paper idea, never a live alert"
+
+
+def option_result(family: str) -> float | None:
+    """A My strategy's own recorded result on the option (``backtest.after_decay_r``, R after costs and modelled time
+    decay) from my_strategies.yaml; None when the setup records none or ``family`` is not a My strategy."""
+    from ideas.ideas import my_strategies
+    row = my_strategies.parse_file().by_family(family)
+    value = (row.backtest or {}).get("after_decay_r") if row is not None else None
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def edge_hold(cfg: Config, family: str, grade: str | None, option_r: float | None = None) -> str | None:
     """Why a decision of ``family`` (its research ``grade`` word, e.g. "Small edge") may NOT be a live idea, in plain words; None when it
     may. Live only with a graded edge (``cfg.edge_grades``) or on the owner's ``live_edge.families`` list. Fails closed: a config that
     could not be read holds every family. ``live_edge.enabled: false`` is the one switch that lifts the rule. Pure."""
     if cfg.problems:
         return "Held to paper: the live-edge rule could not be read"
+    # owner 11 Dec 2026 ("only let option-profitable setups go live"): a grade of the index move never outweighs a loss
+    # recorded on the option itself
+    if cfg.edge_on and option_r is not None and option_r <= 0:
+        return OPTION_LOSS_WORDS
     if not cfg.edge_on or grade in cfg.edge_grades or family in cfg.edge_families:
         return None
     return NO_EDGE_WORDS
@@ -123,7 +139,7 @@ def edge_hold(cfg: Config, family: str, grade: str | None) -> str | None:
 
 def edge_gate(family: str, grade: str | None) -> str | None:
     """``edge_hold`` on the shipped config: the one callable the live lane (LaneDeps.edge_gate) and the idea engine's commit pass use."""
-    return edge_hold(load(), family, grade)
+    return edge_hold(load(), family, grade, option_result(family))
 
 
 PAPER_WORDS = {OWNER: "You moved it to paper after it lost on its record",
@@ -135,7 +151,7 @@ def paper_reason(cfg: Config, marks: dict[str, dict], family: str, grade: str | 
     The two holds the live lane applies, in one place: ``marks`` (``paper_families``: the owner's list and the demotions),
     then ``edge_hold``. Pure."""
     mark = marks.get(family)
-    return PAPER_WORDS[mark["source"]] if mark else edge_hold(cfg, family, grade)
+    return PAPER_WORDS[mark["source"]] if mark else edge_hold(cfg, family, grade, option_result(family))
 
 
 # -- the record ------------------------------------------------------------------------------------------------------
