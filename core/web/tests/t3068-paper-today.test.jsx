@@ -34,7 +34,7 @@ const body = (rows, over = {}) => ({status: 'OK', basis: 'PAPER', session: '2026
   open: {count: 1, priced: 1, net_rupees: 755.75, net_r: 0.09, stale_prices: 0, no_price: 0},
   closed: {count: 1, priced: 1, net_rupees: -7799.18, net_r: -1.06, average_r: -1.06, with_r: 1}, rows, ...over});
 
-const CODES = /STOP_HIT|INTRADAY_BREAKDOWN|STAGED_BREAKOUT|AFTER_COSTS|ACTIVE|LAST_BAR|in_trade|T-\d/;
+const CODES = /STOP_HIT|INTRADAY_BREAKDOWN|STAGED_BREAKOUT|AFTER_COSTS|ALERT_QUOTE|FALLBACK|TAPE|ACTIVE|LAST_BAR|in_trade|T-\d/;
 
 describe('paperTodayView', () => {
   it('an in-trade row: plain contract and type, entry, stop, next target, price with time, open result in rupees and R', () => {
@@ -60,6 +60,26 @@ describe('paperTodayView', () => {
     expect(row.result).toBe('−₹7,799 · −1.06 R');
     expect(row.tone).toBe('loss');
     expect(row.status).toBe('Closed');
+  });
+
+  it('distinguishes the signal entry from the entry source used for the paper P&L', () => {
+    // Observed GET /api/ideas/paper-today TATAELXSI row: entry is the signal price; result.fill_basis is TAPE.
+    const [row] = paperTodayView(body([closed({entry: 128.3, result: {...closed().result, fill_basis: 'TAPE'}})])).closed;
+    expect(row.entryPrice).toBe('₹128.30');
+    expect(row.pnlEntrySource).toBe('Recorded quote tape');
+    const detail = renderToStaticMarkup(<RowDetail row={row} />);
+    expect(detail).toContain('Signal entry: ₹128.30');
+    expect(detail).toContain('P&amp;L entry source: Recorded quote tape');
+  });
+
+  it('names the live ask a lane alert was priced from', () => {
+    const [row] = paperTodayView(body([closed({result: {...closed().result, fill_basis: 'LANE_ASK'}})])).closed;
+    expect(row.pnlEntrySource).toBe('Live ask at the alert');
+  });
+
+  it('does not expose an unknown fill-basis code', () => {
+    const [row] = paperTodayView(body([closed({result: {...closed().result, fill_basis: 'UNEXPECTED'}})])).closed;
+    expect(row.pnlEntrySource).toBe('Not recorded');
   });
 
   it('says so when a price is old or missing, and never shows a result without a price', () => {
@@ -207,7 +227,7 @@ describe('the card', () => {
   it('groups the trades by idea type, foldable, each row: name, side, entry, exit, R, rupees and the exit reason chip', () => {
     const out = html([inTrade(), closed()]);
     expect(out.match(/<details[^>]*data-testid="paper-today-group"/g)).toHaveLength(2);
-    expect(out).toContain('<th scope="col">Name</th><th scope="col">Side</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">R</th><th scope="col">₹</th><th scope="col">Why out</th>');
+    expect(out).toContain('<th scope="col">Name</th><th scope="col">Side</th><th scope="col">Signal entry</th><th scope="col">Exit</th><th scope="col">R</th><th scope="col">₹</th><th scope="col">Why out</th>');
     const closedRow = out.slice(out.indexOf('data-state="closed"'));
     expect(closedRow).toMatch(/MOTILALOFS NOV 1100 CE[\s\S]*Buy[\s\S]*₹36\.75[\s\S]*₹27\.30[\s\S]*−1\.06 R[\s\S]*−₹7,799[\s\S]*data-testid="paper-today-reason">Stop hit/);
     const groups = familyGroups(paperTodayView(body([inTrade(), closed()])).closed);

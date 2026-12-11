@@ -25,13 +25,14 @@ export function RowDetail({row}) {
     tiles={[
       {key: 'rupees', label: trade ? 'Open, not booked' : 'Result', value: row.rupees, foot: row.costs || 'after costs', tone: row.tone},
       {key: 'r', label: 'R', value: row.r, foot: 'risk units'},
-      {key: 'entry', label: 'Entry', value: row.entryPrice, foot: row.entry},
+      {key: 'entry', label: 'Signal entry', value: row.entryPrice, foot: row.entry},
       {key: 'exit', label: trade ? row.priceLabel : 'Exit', value: trade ? row.priceValue : row.exitPrice,
         foot: trade ? [row.priceBasis || 'no price', row.priceDay].filter(Boolean).join(' · ') : row.exit},
     ]}
     why={<><Chip tone="dec">{row.paper}</Chip> {row.status}</>}
     rows={[{label: 'Type', value: row.type}, {label: 'Side', value: row.side}, {label: 'Size', value: row.lot}, {label: 'Opened', value: row.carried},
       {label: 'Stop', value: row.stop}, {label: 'Next target', value: trade ? row.next : null}, {label: 'Price now', value: trade ? row.now : null},
+      {label: 'P&L entry source', value: trade ? null : row.pnlEntrySource},
       {label: 'Exit reason', value: trade ? null : row.reason}, {label: 'Why this exit price', value: row.exitNote || null}]} />;
 }
 
@@ -60,7 +61,7 @@ export function Group({group}) {
     <summary><b>{group.title}</b> <span className={own.dim}>{group.count}</span> <span data-tone={group.tone}>{group.netText}</span>
       {group.win ? <span className={own.dim}>{group.win}</span> : null}</summary>
     <table className={own.table}>
-      <thead><tr><th scope="col">Name</th><th scope="col">Side</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">R</th><th scope="col">₹</th><th scope="col">Why out</th></tr></thead>
+      <thead><tr><th scope="col">Name</th><th scope="col">Side</th><th scope="col">Signal entry</th><th scope="col">Exit</th><th scope="col">R</th><th scope="col">₹</th><th scope="col">Why out</th></tr></thead>
       <tbody>{rows.map(r => <TradeRow key={r.key} row={r} />)}</tbody>
     </table>
     {group.rows.length > max && !all ? <button type="button" className="ui-btn" data-testid="paper-today-all" onClick={() => setAll(true)}>{`Show all ${group.rows.length}`}</button> : null}
