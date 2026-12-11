@@ -26,7 +26,7 @@
 - 11 Dec 09:48 IST · `2ae9874d` · deployed (ideas,web,jobs), check passed · T-4385, T-4406
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (17):
+**Open P0/P1 tickets** (22):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (todo): Checklist on every idea card
@@ -45,6 +45,11 @@
 - T-4441 P1 (todo): Review: Research: Strategies, backtest results, Paper, Day review
 - T-4442 P1 (todo): Review: System and Logs
 - T-4443 P1 (todo): Review: Code review of trading rules and backtest (core/ideas, core/backtest)
+- T-4444 P1 (todo): Review: UI layout on every page: no gaps, nothing cut off or hidden
+- T-4445 P1 (todo): Review: Every button, link, tab, filter and fold on every page
+- T-4446 P1 (todo): Review: Duplicate and irrelevant details across pages
+- T-4447 P1 (todo): Review: Backtest results: numbers, honesty and readability
+- T-4448 P1 (todo): Review: Code review of trades, market data and news (core/trades, core/market_data, ai/)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
