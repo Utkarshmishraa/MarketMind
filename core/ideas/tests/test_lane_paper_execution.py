@@ -33,6 +33,13 @@ def test_the_ledger_fill_uses_the_lane_ask_when_no_quote_was_recorded():
     assert pl.entry_fill({**row, "lane_ask": False}, None)[1] == "FALLBACK"
 
 
+def test_paper_today_sends_the_price_its_pnl_was_booked_from():
+    """T-4468: the screen shows the signal entry; the P&L may use another price (a recorded fill), so the row sends it."""
+    costs = {"entry_fill": {"price": 11.4, "basis": "TAPE"}}
+    row = pt.price_result(lane_item(), 15.0, None, None, fills=costs)
+    assert row["entry_price"] == 11.4 and row["fill_basis"] == "TAPE"
+
+
 def test_paper_today_charges_the_entry_spread_once_for_a_lane_alert():
     costs, base = pl.load_costs_config(), pl.cost_base(SESSION)
     lane = pt.price_result(lane_item(), 15.0, costs, base)
