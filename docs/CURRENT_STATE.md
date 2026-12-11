@@ -43,8 +43,8 @@
 - T-4439 P1 (todo): Review: Charts
 - T-4440 P1 (todo): Review: News
 - T-4441 P1 (todo): Review: Research: Strategies, backtest results, Paper, Day review
-- T-4442 P1 (todo): Review: System and Logs
-- T-4443 P1 (todo): Review: Code review of trading rules and backtest (core/ideas, core/backtest)
+- T-4442 P1 (in review): Review: System and Logs
+- T-4443 P1 (in review): Review: Code review of trading rules and backtest (core/ideas, core/backtest)
 - T-4444 P1 (todo): Review: UI layout on every page: no gaps, nothing cut off or hidden
 - T-4445 P1 (todo): Review: Every button, link, tab, filter and fold on every page
 - T-4446 P1 (todo): Review: Duplicate and irrelevant details across pages
@@ -56,9 +56,9 @@
 - T-4397 (todo): Compact the Docker disk after the close
 - T-4400 (todo): Send an export of Arjun's chat
 
-**In-session checks pending** (0; open tickets whose notes say Monday or in session):
+**In-session checks pending** (1; open tickets whose notes say Monday or in session):
 
-- none
+- T-4440 (todo): Review: News
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
