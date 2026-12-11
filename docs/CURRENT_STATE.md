@@ -50,7 +50,7 @@
 - T-4446 P1 (todo): Review: Duplicate and irrelevant details across pages
 - T-4447 P1 (todo): Review: Backtest results: numbers, honesty and readability
 - T-4448 P1 (todo): Review: Code review of trades, market data and news (core/trades, core/market_data, ai/)
-- T-4464 P1 (todo): Cash stock ideas lose: the target is half the risk
+- T-4464 P1 (in review): Cash stock ideas lose: the target is half the risk
 - T-4465 P1 (in review): Why every index put idea lost on 11 Dec (replay)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
