@@ -88,12 +88,14 @@ def last_run(conn: sqlite3.Connection) -> datetime | None:
 
 
 def _market_day(day) -> bool:
-    """A trading day by the one session owner (shared.session: weekends, exchange holidays); without it, Monday-Friday."""
+    """A trading day by the one session owner (shared.session: weekends, exchange holidays); no calendar: no run, since
+    nothing is spent on a day that cannot be confirmed."""
     try:
         from shared import session
         return session.load().is_trading_day(day)
-    except Exception:  # noqa: BLE001 - no calendar on this path: the weekday rule is the safe fallback
-        return day.weekday() < 5
+    except Exception as exc:  # noqa: BLE001 - never raises into the news run
+        log.warning("news_drishti_calendar_unavailable reason=%s", exc)
+        return False
 
 
 def due(conn: sqlite3.Connection, now: datetime) -> bool:
