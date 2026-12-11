@@ -5,13 +5,13 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 11 Dec 2026 08:52 IST (after `3bb3e18b1`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 11 Dec 2026 08:56 IST (after `fc20efed1`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude |  |  |  | 16 |  |
+| Claude |  |  |  | 17 |  |
 | User |  |  |  | 2 |  |
-| **All (18)** | **0** | **0** | **0** | **18** | **0** |
+| **All (19)** | **0** | **0** | **0** | **19** | **0** |
 
 **In Progress:** none
 
@@ -41,6 +41,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4400 | P1 · Send an export of Arjun's chat | User | TODO | Telegram Desktop export to a file on this PC; needed for the scorecard. |
 | T-4401 | P3 · Cut code size | Claude | TODO | About 320k lines of Python and 278k of tests. Find what nothing uses after the AI and research removals and delete it with its tests. |
 | T-4402 | P3 · Docs still describe the old market-hours deploy block | Claude | TODO | docs/COMMANDS.md and .claude/skills/mm-deploy/SKILL.md; deploy/ops.conf DEPLOY_SESSION_HOLD=0 is the current rule. |
+| T-4403 | P3 · Quick pre-push check fails on a board-only commit | Claude | TODO | 11 Dec: 'guards - collection failed' blocked a docs push although mm.ps1 guards and the release gate passed on the same commit. Done when a board-only commit pushes without a full gate. |
 <!-- dates:start -->
 ## When each ticket changed status
 
@@ -66,4 +67,5 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4400 | 2026-12-11 |  |  |  |
 | T-4401 | 2026-12-11 |  |  |  |
 | T-4402 | 2026-12-11 |  |  |  |
+| T-4403 | 2026-12-11 |  |  |  |
 <!-- dates:end -->

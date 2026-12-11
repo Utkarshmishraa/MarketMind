@@ -5,7 +5,7 @@
 {"line": ""},
 {"line": "Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118."},
 {"line": ""},
-{"status": {"generated": "11 Dec 2026 08:52 IST", "after": "3bb3e18b1", "by": "python scripts/tasks.py"}},
+{"status": {"generated": "11 Dec 2026 08:56 IST", "after": "fc20efed1", "by": "python scripts/tasks.py"}},
 {"line": ""},
 {"heading": "## Tickets"},
 {"line": "| ID | Task | Owner | Status | Scope / acceptance |"},
@@ -27,5 +27,6 @@
 {"item": {"id": "T-4399", "kind": "T", "title": "P2 · News feeds rate-limited", "owner": "Claude", "status": "TODO", "details": "Google News asks us to wait; News shows 'Partial, 8 failed'. Ask less often or drop searches that add nothing.", "dates": {"created": "2026-12-11"}}},
 {"item": {"id": "T-4400", "kind": "T", "title": "P1 · Send an export of Arjun's chat", "owner": "User", "status": "TODO", "details": "Telegram Desktop export to a file on this PC; needed for the scorecard.", "dates": {"created": "2026-12-11"}}},
 {"item": {"id": "T-4401", "kind": "T", "title": "P3 · Cut code size", "owner": "Claude", "status": "TODO", "details": "About 320k lines of Python and 278k of tests. Find what nothing uses after the AI and research removals and delete it with its tests.", "dates": {"created": "2026-12-11"}}},
-{"item": {"id": "T-4402", "kind": "T", "title": "P3 · Docs still describe the old market-hours deploy block", "owner": "Claude", "status": "TODO", "details": "docs/COMMANDS.md and .claude/skills/mm-deploy/SKILL.md; deploy/ops.conf DEPLOY_SESSION_HOLD=0 is the current rule.", "dates": {"created": "2026-12-11"}}}
+{"item": {"id": "T-4402", "kind": "T", "title": "P3 · Docs still describe the old market-hours deploy block", "owner": "Claude", "status": "TODO", "details": "docs/COMMANDS.md and .claude/skills/mm-deploy/SKILL.md; deploy/ops.conf DEPLOY_SESSION_HOLD=0 is the current rule.", "dates": {"created": "2026-12-11"}}},
+{"item": {"id": "T-4403", "kind": "T", "title": "P3 · Quick pre-push check fails on a board-only commit", "owner": "Claude", "status": "TODO", "details": "11 Dec: 'guards - collection failed' blocked a docs push although mm.ps1 guards and the release gate passed on the same commit. Done when a board-only commit pushes without a full gate.", "dates": {"created": "2026-12-11"}}}
 ]}
