@@ -14,8 +14,6 @@ vi.mock('@/components/ui/Drawer', async (orig) => ({...(await orig()), useDrawer
 import {decisionFacts, deskSections, isMeasuredOnly, timeLeft, toneOf} from '../components/desk/desk-view-model.js';
 import {experimentalCard, tradeTitle} from '../components/desk/kinds.js';
 import {caseCards} from '../components/desk/DeskView.jsx';
-import {paperIdeaRows, LANE_PAPER_LINE} from '../components/paper-ledger/paper-ideas.js';
-import {paperIdeaCards} from '../components/paper-ledger/PaperIdeas.jsx';
 
 const NOW = Date.parse('2026-11-16T05:00:00Z');   // 10:30 IST
 const ready = {key: 'idea:O1', band: 'act', kind: 'idea', group: 'index_option', status: 'Ready', label: 'Buy NIFTY 25300 CE',
@@ -61,17 +59,6 @@ describe('an act-now card leads with the decision, once', () => {
   });
 });
 
-describe('paper and experimental rows are measured, muted and never in Act now', () => {
-  it('moved to Watch and muted', () => {
-    const [act, watch] = deskSections({rows: [ready, paperLane, {...sell, band: 'act'}]});
-    expect(act.rows.map(r => r.key)).toEqual(['idea:O1']);
-    expect(watch.rows.map(r => r.key)).toEqual(['idea:P1', 'exp:sells:NIFTY:X']);
-    expect(isMeasuredOnly(paperLane) && isMeasuredOnly(sell) && !isMeasuredOnly(ready)).toBe(true);
-    expect(toneOf('Paper')).toBe('mute');
-    expect(renderToStaticMarkup(<>{caseCards(paperLane, {now: NOW})[0].body}</>)).toContain(LANE_PAPER_LINE);
-  });
-});
-
 describe('proper cards for the experimental kinds', () => {
   it('an option sell: credit, margin, return on margin, the exits, Loss is not limited with the defined-risk spread beside it', () => {
     const c = experimentalCard(sell);
@@ -97,26 +84,5 @@ describe('proper cards for the experimental kinds', () => {
     expect(c.title).toBe('Your holding review');
     expect(c.lead.map(f => [f.name, f.value])).toEqual([['What the review says', 'Hold, review again Friday'], ['Stop', '3,800'], ['Target', '4,300']]);
     expect(c.lines.at(-1)).toMatch(/^Research, not advice/);
-  });
-});
-
-describe('Research › Paper: the experimental table and the lane paper rows', () => {
-  it('labelled rows from the Ideas view', () => {
-    const body = {rows: [ready, {...sell, paper: {state: 'closed', pnl: 840, reason: 'profit target'}}, {...hedge, paper: null}, paperLane]};
-    const v = paperIdeaRows(body);
-    expect(v.experimental.map(r => [r.kind, r.state])).toEqual([['Option sell', 'Closed: profit target'], ['Hedge for your holdings', 'Not on paper yet']]);
-    expect(v.experimental[0].pnl).toMatch(/840/);
-    expect(v.lane).toEqual([{key: 'idea:P1', label: 'Buy NIFTY 25500 CE', status: LANE_PAPER_LINE, numbers: 'Entry 88.00'}]);
-    const cards = paperIdeaCards(body);
-    const html = renderToStaticMarkup(<>{cards.map(c => <div key={c.id}>{c.body}</div>)}</>);
-    expect(html).toContain('title="Paper: this rule is being measured before it alerts"');
-    expect(cards[1].help).toBe('Paper: this rule is being measured before it alerts.');
-    expect(paperIdeaCards(null, {failed: 'HTTP 503'})[0]).toMatchObject({state: 'na'});
-  });
-  it('T-4055: the Levels column is drawn only when a lane paper row has a level to show', () => {
-    const lane = body => renderToStaticMarkup(paperIdeaCards(body)[1].body);
-    expect(lane({rows: [paperLane]})).toContain('Levels');
-    expect(lane({rows: [{...paperLane, numbers: []}]})).not.toContain('Levels');   // old: a column of dashes
-    expect(lane({rows: [{...paperLane, numbers: []}]})).toContain('Buy NIFTY 25500 CE');
   });
 });

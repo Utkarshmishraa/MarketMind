@@ -159,7 +159,7 @@ def test_run_retention_runs_the_store_rules_in_the_same_night(tmp_path, monkeypa
     monkeypatch.setattr(sr, "night", lambda now, outbox: seen.append(outbox) or {"notes": ["off"]})
     outbox = tmp_path / "outbox"
     outbox.mkdir()
-    result = rr.night(NOW, runs=tmp_path / "none", requests=tmp_path / "none", setup_runs_dir=tmp_path / "none",
+    result = rr.night(NOW, runs=tmp_path / "none", requests=tmp_path / "none",
                       outbox=outbox, days=[])
     assert seen == [outbox] and result["stores"] == {"notes": ["off"]}
 

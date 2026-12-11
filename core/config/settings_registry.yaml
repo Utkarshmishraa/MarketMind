@@ -7142,23 +7142,6 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
-  - name: test_day_run
-    module: backtest.sandbox.day_runs
-    args:
-    - daily
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 7500
-    max_retries: 0
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
-    require_output: false
   - name: run_retention
     module: backtest.sandbox.run_retention
     args:
@@ -7254,45 +7237,6 @@ settings:
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
-  - name: fundamentals_refresh
-    module: fundamentals.job
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 0
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: fundamentals_news
-    module: fundamentals.news_stream
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 0
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: jump_risk
-    module: ideas.jump_risk.job
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    not_before: day_bars_final
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 0
-    kite_heavy: false
-    config_error_exit_codes:
-    - 2
-    require_output: false
   - name: time_profile
     module: backtest.tools.research_night
     args:
@@ -7313,22 +7257,6 @@ settings:
     module: backtest.tools.research_night
     args:
     - day-state
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 0
-    kite_heavy: false
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: coverage
-    module: backtest.tools.research_night
-    args:
-    - coverage
     - --session
     - '{session}'
     schedule:
@@ -12531,48 +12459,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House choices fixed before any result was read; no exchange source sets them. ewma_lambda 0.94 is the RiskMetrics daily value (J.P. Morgan / Reuters, RiskMetrics Technical Document, 4th ed. 1996), used here as a house choice, not fitted to Indian data.'
-- id: ops.fundamentals_refresh
-  group: data
-  source:
-    kind: yaml
-    file: core/config/fundamentals.yaml
-    path: fundamentals
-  label: Company research refresh
-  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. news_stream (T-3747): the after-close job fundamentals_news extracts facts from the stored news of the watch names (ai''s watch list plus companies), days back, max_names, max_stories_per_name per run; no publisher is fetched. Decision support only.'
-  unit: block
-  range: see keys
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'Request caps, pauses, the watchlist and the hold window are politeness and scope choices (no exchange or regulator source sets them); the reconcile tolerance has its own row.'
-  enforcement: ENFORCED
-  enforcement_evidence: core/fundamentals/job.py (held, refresh) and core/fundamentals/intake.py PoliteFetcher (switch, daily cap counted in fundamentals.sqlite3, robots.txt, refusal disables); core/fundamentals/tests/test_intake.py, test_job.py
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.fundamentals_reconcile_tolerance
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/fundamentals.yaml
-    path: fundamentals.reconcile.tolerance_pct
-  default: 2.0
-  label: Order book reconciliation tolerance
-  meaning: 'Closing order book = opening + new firm orders - revenue executed - cancellations + adjustments. A residual within this percent of the reported closing book is RECONCILED, beyond it UNEXPLAINED (shown, never hidden). Display only: no alert, gate or size reads it.'
-  unit: percent
-  range: 0-20
-  risk_class: OPERATIONS
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: NEEDS_DATA
-    data: not_recorded
-    why: "A data-quality tolerance between two reported order-book numbers; to be measured on the first companies' reported books (audit 16 Nov 2026, section 6.3), not an arbitrary rounding."
-    next: "Record reported versus reconciled order books for 20 companies, then set the tolerance from the differences seen."
-    earliest: "20 companies' reported against reconciled order books (plan item order_book_pairs)"
-  enforcement: ADVISORY
-  enforcement_evidence: core/fundamentals/backlog.py reconcile; core/fundamentals/tests/test_store_records.py
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'To be measured on the first companies'' reported books (audit 2026-11-16 section 6.3).'
 - id: data.news_extract_model
   group: data
   source:
@@ -13002,38 +12888,6 @@ settings:
   enforcement_evidence: 'core/ideas/channel_router.py require_channel_token, make_token; core/ideas/tests/test_t4238_channel_router.py'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: data.jump_risk_measure
-  group: data
-  source:
-    kind: yaml
-    file: core/config/jump_risk.yaml
-    path: jump_risk
-  default:
-    enabled: true
-    window_sessions: 500
-    min_returns: 120
-    jump_k_sd: 4.0
-    rv_sessions: 20
-    model_fit_symbols:
-    - NIFTY
-    model_bootstrap: 20
-  label: 'Jump risk: how it is measured'
-  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, the names the Merton model is fitted for and its bootstrap refits. Information only: no alert, gate, size or approval reads it.'
-  unit: sessions / returns / sd / names
-  range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "How jump risk is measured (500-session window, 4 standard deviations, bipower variation). Chosen from the cited method."
-    next: "Count of flagged jumps by threshold 3, 4, 5 sd on 10 years of NIFTY days against known event days."
-  enforcement: ADVISORY
-  enforcement_evidence: ideas/jump_risk/ (display only; no alert, gate or size reads it)
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3801 (17 Nov 2026): first choices. The jump threshold follows Mancini 2009 (Scand. J. Statistics 36(2):270-296) with bipower variation (Barndorff-Nielsen and Shephard 2004, J. Financial Econometrics 2(1):1-37); k itself is a choice. The Merton fit is limited to NIFTY by the pricing review of 17 Nov 2026 (stable only there).'
 - id: data.mood_weights
   group: data
   source:
@@ -13948,7 +13802,6 @@ code_constants:
      reason: "How long the silent-watchdog check waits for the collector's answer."}
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
-  - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
   - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX", "WAITED_LOG_S", "AI_RETRY_S"],
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason. News > Insights flicker (owner 19 Nov 2026): a failed ai read keeps its last good answer and is asked again after AI_RETRY_S seconds"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],

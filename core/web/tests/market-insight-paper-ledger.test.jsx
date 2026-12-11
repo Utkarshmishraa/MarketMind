@@ -1,15 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
-import {cellView, fetchLedger, fetchLedgerSession, simulationLabel} from '../components/paper-ledger/model.js';
-import {resultTone} from '../components/paper-ledger/PaperLedger.jsx';
+import {cellView, fetchLedger, simulationLabel} from '../components/paper-ledger/model.js';
 
 describe('paper ledger view contract', () => {
-  it('uses the shared up/down result shade only for a signed expectancy', () => {
-    expect(resultTone(0.24)).toBe('good');
-    expect(resultTone(-0.12)).toBe('bad');
-    expect(resultTone(0)).toBeUndefined();
-    expect(resultTone(null)).toBeUndefined();
-  });
-
   it('keeps insufficient samples from presenting a hit rate, interval, or expectancy', () => {
     expect(cellView({status: 'INSUFFICIENT_SAMPLE', n: 4, min_n: 30, hits: 2, hit_rate: null, hit_rate_ci: null,
       expectancy_r: {n: 0, mean: null, ci: null}})).toEqual({
@@ -25,7 +17,7 @@ describe('paper ledger view contract', () => {
     });
   });
 
-  it('keeps the replay label distinct and calls the read-only scores and session endpoints', async () => {
+  it('keeps the replay label distinct and calls the read-only scores endpoint', async () => {
     expect(simulationLabel('LIVE')).toBe('LIVE-DATA PAPER OUTCOME');   // T-2642 Part 8: the one vocabulary
     expect(simulationLabel('REPLAY')).toBe('HISTORICAL REPLAY');
     const fetcher = vi.fn().mockResolvedValue({ok: true, json: async () => ({status: 'OK'})});
@@ -33,13 +25,11 @@ describe('paper ledger view contract', () => {
     try {
       await fetchLedger(fetcher, 'LIVE');
       await fetchLedger(fetcher, 'REPLAY');
-      await fetchLedgerSession(fetcher, '2026-10-16', 'REPLAY');
     } finally { vi.unstubAllGlobals(); }
     // T-1757: through the decisions proxy prefix, never the deleted bare same-origin /api/ideas rewrite
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       '/api/ideas/paper-ledger?kind=LIVE',
       '/api/ideas/paper-ledger?kind=REPLAY',
-      '/api/ideas/paper-ledger/sessions/2026-10-16?kind=REPLAY',
     ]);
     for (const [, init] of fetcher.mock.calls) expect(init).toMatchObject({method: 'GET', cache: 'no-store'});
   });

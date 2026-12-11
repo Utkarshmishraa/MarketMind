@@ -9,7 +9,6 @@ import {Move} from '../components/news/NewsBoard';
 import {holdingLines, holdingsAbout, moveFacts, NO_STORY_LINE, positionSymbols, symbolsNeedingPrice} from '../components/news/priority';
 import {newsKpis} from '../components/news/news-screens';
 import {newsQuery} from '../hooks/useNews';
-import {DAYS_IN_CARD, recordedDaysCard} from '../components/backtesting/BacktestTestDayRuns.jsx';
 import {istDateWeekday} from '../lib/ist-format';
 import type {StoryView} from '../components/news/model';
 
@@ -140,25 +139,5 @@ describe('the move with the market closed', () => {
     expect(by['M&M'].move.text).toBe('+5.11% on Fri 6 Nov');
     expect(by.HDFCBANK.move.pct).toBeNull();
     expect(by.HDFCBANK.move.reason).toContain('market is closed');
-  });
-});
-
-describe('Backtest, Test a day: the Recorded days list', () => {
-  const day = (n: number) => ({id: `run-${n}`, session: `2026-10-${String(n + 1).padStart(2, '0')}`, state: 'NOT_RUN', text: 'Not run', canShow: false});
-  const many = Array.from({length: DAYS_IN_CARD + 5}, (_, n) => day(n));
-
-  it('keeps the first days on the card and the others under "more", every day reachable', () => {
-    const card = recordedDaysCard(many, 'TEST');
-    const face = render(card.body as React.ReactElement), more = render(card.full as React.ReactElement);
-    // T-3404: a day reads as "Thu 1 Oct" (the one IST formatter), not 2026-10-01
-    const shown = (row: {session: string}) => istDateWeekday(row.session);
-    for (const row of many.slice(0, DAYS_IN_CARD)) { expect(face).toContain(shown(row)); expect(more).not.toContain(shown(row)); expect(face).not.toContain(row.session); }
-    for (const row of many.slice(DAYS_IN_CARD)) { expect(more).toContain(shown(row)); expect(face).not.toContain(shown(row)); }
-    expect(card.count).toBe(many.length);
-  });
-
-  it('has no "more" for a short list, and says so when there is no day', () => {
-    expect(recordedDaysCard(many.slice(0, 2), 'TEST').full).toBeUndefined();
-    expect(render(recordedDaysCard([], 'TEST').body as React.ReactElement)).toContain('No day tested yet');
   });
 });

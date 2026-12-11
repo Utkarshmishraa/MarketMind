@@ -96,24 +96,3 @@ export function strategyFace(s) {
 
 /** A rupee figure with its sign, or 'not yet' (shared by the face and the Details lines). */
 export const moneyOrWait = v => (num(v) ? sentenceMoney(v, {sign: true}) : 'not yet');
-/** T-3969 ('10 trades, –' then '₹5,729' on the next line): a line may break between a minus or plus sign and '₹' (both
- *  prefix characters in Unicode line breaking), so a word joiner (U+2060, invisible) keeps the sign with its amount. */
-export const keepSignWithAmount = text => String(text).replace(/([−+-])₹/g, '$1\u2060₹');
-const sideFact = (key, label, side, rupees) => ({key, label,
-  value: side ? `${side.trades} trade${side.trades === 1 ? '' : 's'}${side.trades ? `, ${keepSignWithAmount(moneyOrWait(rupees))}` : ''}` : 'not known'});
-
-/** The day card's face: the three sides of the closed session and the setups' signals, each a short number. */
-export function daySummary(day) {
-  if (!day || !day.session) return [];
-  const sides = day.sides || {};
-  const signals = (day.strategies || []).reduce((n, s) => n + (s.signals || []).length, 0);
-  const taken = (day.strategies || []).reduce((n, s) => n + (s.taken || 0), 0);
-  return [
-    sideFact('mine', 'My strategies (paper)', sides.my_strategies, sides.my_strategies?.net_rupees_1_lot ?? sides.my_strategies?.net_rupees),
-    sideFact('system', 'System (paper)', sides.system, sides.system?.net_rupees_1_lot ?? sides.system?.net_rupees),
-    // T-4291 (live 20 Nov: '23 trades +₹33,394' beside the Trades page's Account B +₹42,931): the day's closed trades are read for
-    // every Kite account together, so the label says so; the Trades page shows one account at a time
-    sideFact('owner', 'Your trades, both accounts', sides.owner, sides.owner?.net_rupees),
-    {key: 'signals', label: 'Setup signals', value: `${signals}${signals ? `, you took ${taken}` : ''}`},
-  ];
-}

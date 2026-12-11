@@ -10,7 +10,6 @@ import {renderWithQuery} from './support/render-query';
 import {checkNow} from '../components/market-insight/check-now.js';
 import {crowdingWords} from '../components/market-insight/options-model.js';
 import {OiSymbolBlock} from '../components/market-insight/OiAnalyticsTab.jsx';
-import {optionLaneModel} from '../components/backtesting/option-lane.js';
 import CardGrid from '../components/ui/CardGrid';
 import * as F from './market-insight-fixtures.js';
 
@@ -52,17 +51,5 @@ describe('T-4229: the Charts caption keeps a readable width on a phone', () => {
     const rule = /\.readoutRow > \.legend \{([^}]*)\}/.exec(css)[1];
     expect(rule).not.toMatch(/flex:\s*1 1 0\b/);   // old: 23 px wide at 375 px, one letter a line
     expect(rule).toMatch(/min-width:\s*min\(100%,\s*\d+em\)/);
-  });
-});
-
-describe('T-4229: the lane check failure says where the triggers went', () => {
-  it('203 expected, 0 reached, 74 missed: the rest and what fails the check, in words', () => {
-    const v = optionLaneModel({state: 'RAN', result: 'FAIL', expected: 203, reached: 0, missed: 74, refused: {LIQUIDITY: 100}, alerts_sent: 0,
-      fail_reasons: ['74 expected trigger(s) neither reached nor refused by a check'], delay_s: {}});
-    expect(v.result).toBe('Lane check failed');
-    expect(v.resultTitle).toContain('0 of 203 expected triggers reached the lane as alerts');
-    expect(v.resultTitle).toContain('and 29 ended another way (no quote tape, no eligible contract, or judged on the bars)');
-    expect(v.resultTitle).toContain('74 were missed (neither alerted nor refused)');
-    expect(v.resultTitle).toContain('Only a missed or late trigger');
   });
 });

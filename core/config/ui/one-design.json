@@ -37,9 +37,6 @@
    "gridRule": 8,
    "spacePx": 7
   },
-  "components/backtesting/BacktestTestDayRuns.jsx": {
-   "table": 1
-  },
   "components/backtesting/DayReview.jsx": {
    "inlineStyle": 1,
    "table": 1
@@ -48,9 +45,6 @@
    "gridRule": 1,
    "spacePx": 2
   },
-  "components/backtesting/FamilyDetail.jsx": {
-   "table": 2
-  },
   "components/backtesting/MyStrategies.module.css": {
    "gridRule": 3,
    "spacePx": 8
@@ -58,24 +52,11 @@
   "components/backtesting/MyStrategyCards.jsx": {
    "table": 1
   },
-  "components/backtesting/NamedSetups.jsx": {
-   "table": 1
-  },
   "components/backtesting/ResearchFamilies.jsx": {
    "table": 1
   },
   "components/backtesting/Review.module.css": {
    "spacePx": 3
-  },
-  "components/backtesting/SetupTest.jsx": {
-   "inlineStyle": 2
-  },
-  "components/backtesting/SetupTest.module.css": {
-   "gridRule": 3,
-   "spacePx": 4
-  },
-  "components/backtesting/StrategyRegister.module.css": {
-   "spacePx": 1
   },
   "components/chart/ChartCards.jsx": {
    "inlineStyle": 1

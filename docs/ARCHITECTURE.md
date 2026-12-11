@@ -144,9 +144,7 @@ The table is generated from `docs/architecture/owners.yaml` (the one ownership f
 | Strategies (one parent, its legs, its events; the owner confirms groupings) | trades (`trades/strategies.py`) | tracker SQLite (strategy_instances, strategy_legs, strategy_events) | web (owner-only), ideas (later phases) | - |
 | Order intents (dry run only: the Kite order request built, never sent) | trades (`trades/dry_run_orders.py`) | tracker SQLite (dry_run_orders, append-only, mode DRY_RUN) | web (later), the owner through /api/trades/dry-run | no live mode by design (CLAUDE.md: no order execution) |
 | Strategy configs, research, certification | jobs (`backtest`, `strategy_lab`) + `core/config` | trial and certification ledgers | ideas (backtest gate) | no single registry; CERTIFIED cell needs owner approval: T-1152 |
-| Company research: identity, versioned statements, order books, metric calculators, filing intake | jobs (`core/fundamentals`, after-close job `fundamentals_refresh`) | `fundamentals.sqlite3` in the jobs-state volume (facts and short quotes only, no document bodies) | ideas, read-only (fundamentals.view: GET /api/ideas/companies*, Research > Companies, T-3801); the extraction it stores comes from ai (POST /v1/news/extract) | audit 2026-11-16 Phase 0, owner 16 Nov 'work on missing': replaces the broker research_* store later (retire = delete) |
 | Market mood per index and per F&O stock: its measurable parts, the label and its measured record (information only, never a gate) | ideas (`ideas/mood/`) | `mood.sqlite3` in the ideas data folder (live fixed-time reads, wall and IV marks, news events per class); `mood_history.sqlite3` in jobs-state (reads rebuilt from the chain archive by the after-close job mood_history, run by jobs, read-only in ideas) | ideas (GET /api/ideas/mood*); web (News Insights, Home, Option chain, Charts, the Ideas chip) | home (T-3747/T-3748): ideas owns what is shown with ideas; market-data owns the data. The mood reads market-data, ai and the stored day bars over their routes and owns only the composition and its record |
-| Jump risk per index and F&O stock: measured jumps, overnight gaps and volatility from the stored day bars, the Merton model only where stable (information only, never a gate) | ideas (`ideas/jump_risk/`, after-close job `jump_risk`) | `jump_risk.sqlite3` in jobs-state (written by the after-close job jump_risk, run by jobs; read-only in ideas) | ideas (GET /api/ideas/jump-risk); web (Research > Jump risk) | T-3801 (owner 17 Nov 2026): the maths is backtest.quant (jump, jump_risk); ideas owns the composition, its store and its read |
 | Settings and risk policy | `core/config/*.yaml` + `settings_registry.yaml` | git | all | client parses YAML itself (T-1161); code constants outside the registry: T-1192 |
 | Market calendar and session schedule | `core/shared/session.py` + `config/session_schedule.yaml` | git | all | read in 15+ client files (T-904) |
 | Schedules (batch jobs) | jobs (`batches.yaml`, its `loop:` section is the only schedule, T-1162) | - | - | ai news clock runs in ai outside batches.yaml (listed exception; T-1178 superseded) |
@@ -347,22 +345,14 @@ Budgets in `core/config/ui/perf-budget.json` are enforced by the gate. Tests che
   `GET /api/ideas/mood[?symbol=|/indices|/stocks|/insights]`; the recorder stores the indices' reads at the fixed read
   points with what followed (`mood.sqlite3`), the after-close job `mood_history` rebuilds the positioning part from the
   chain archive (jobs-state `mood/mood_history.sqlite3`). Shown on News › Insights, Home's index cards, the Option chain
-  header, the Charts side card and as a chip on Ideas rows; it never gates, sizes, approves or silences an idea. The
-  after-close job `fundamentals_news` extracts facts from the stored news of the watch names (shown in Insights).
-- **Test a setup** (T-3103): Research > Test a setup edits every parameter of the alert filter (`shared/contracts/setup_evaluator.py`, moved from backtest/alert_filter.py by T-3503) and
-  reruns it over the recorded ideas as a job: ideas writes one request (`setup_test_router`, owner only), the jobs loop runs
-  `backtest.setup_runs` outside the change freeze, one heavy run at a time, read-only over the stores (`alert_filter_lab`, no Kite).
-  Each new setup adds trial rows (`trial_ledger`) and the result page (`setup_view`) reads the one proof verdict. It changes no alert.
+  header, the Charts side card and as a chip on Ideas rows; it never gates, sizes, approves or silences an idea.
 - **Research rules** (T-3231, RESEARCH, NOT CERTIFIED): `core/backtest/studies/research_rules.yaml` is the one list of pre-registered research
   rules (one row each: source, pre-registration, the study's own detector `module:function`, universe, timeframe, costs, registration day). The
   after-close `research_rules` job (`backtest/research_rules.py`) runs every row on the development sessions (holdout never read; cached while the
   span does not move) and forward on the sessions after the row was fixed, and writes each line's tier (PROVEN / SMALL EDGE / NO EDGE after costs,
-  Holm over every counted try / BH over the primary lines) and the session's fired list to `<replay data root>/backtest/research_rules/`; Research >
-  Tuning shows it through the research-loop read. Every rule x reading x layer is a try in the trial ledger. Never an idea, alert or order: a rule
+  Holm over every counted try / BH over the primary lines) and the session's fired list to `<replay data root>/backtest/research_rules/`; the Charts
+  rail shows the signals fired. Every rule x reading x layer is a try in the trial ledger. Never an idea, alert or order: a rule
   becomes a family only through `strategies.yaml`, certification and the owner's approval. Measured 6 Nov backup: 5 rules in 2.1 min, 282 MB.
-- **Test a day** (T-1383): a sealed sandbox (`backtest/sandbox`: no network, no subprocess, no live DB) runs the live
-  engines on a recorded day: each trading day by itself in the after-close chain (`test_day_run`, T-3101), or any
-  recorded day from the button.
 - **Automatic tuning with one-click approval** (T-1346): nightly candidate search, holdout scored once, forward paper
   track; only proven winners reach the owner, whose click is the only switch.
 - **Option alerts** are on (the global `OPTION_PAPER_ONLY` switch was deleted, T-3744; a lane source in paper mode alone is labelled "Paper").
@@ -875,7 +865,7 @@ radius first, the protected capture last, nothing that another agent holds that 
 |---|---|---|---|---|---|
 | 1 | jobs: `core/market_events` | download the scheduled market events, keep the last good copy, answer as-of queries | controllers `cli`, `combined_oi`; services `service`, `mwpl_service`, `ban_retry`; repository `repository`; DTOs `dto`; adapters `sources`, `releases` (T-4131 done) | no HTTP app | stays the reference slice |
 | 1 | market-data: `market_data/replay.py` (REPLAY app) | serve one recorded session's option quotes off-hours | one module (routes + tape reads) | installed (T-4131, first app) | split controller / service with the market-data API |
-| 2 | jobs: `fundamentals`, `data_quality`, `strategy_lab` | company facts; data checks; strategy configs | mixed modules | no HTTP app | the same split as market_events, one package per ticket |
+| 2 | jobs: `data_quality`, `strategy_lab` | data checks; strategy configs | mixed modules | no HTTP app | the same split as market_events, one package per ticket |
 | 3 | market-data (`market_data/api.py`) | Kite REST market data: quotes, instruments, history, option chain | routes in `api.py` call domain modules; SQL in `snapshots` / `history_days` modules | installed (T-4132; account, margin, charges and Kite diagnostics bodies hidden) | routes to controller modules; a deploy in session needs the owner's reason, so off-market |
 | 4 | trades (`trades/api.py`) | the owner's positions, fills, P&L, strategies (monitor only, never decide) | routers + `fills_basis`, `strategies` | installed (T-4132; every `/api/trades` body hidden) | the route handlers' SQL moves into `trades.storage` |
 | 5 | broker (`broker/src/app_factory.py`) | Kite session, login and account reads; chart cache | already `controllers/`, `services/`, `dto/` | installed (T-4132; portfolio, account and Kite bodies hidden; body limit = its largest upload) | the controller SQL left in services moves to repositories |

@@ -6,7 +6,7 @@
 import {exactMoney, sentenceMoney} from '../../lib/ui-core/money.js';
 import {istClock, istDate, istDateWeekday} from '../../lib/ist-format.js';
 import rFormat from '../../lib/r-format.js';
-import {familyName} from '../backtesting/model.js';
+import {familyName} from '../../lib/plain-words';
 import {shortContract} from '../trades/trades-words.js';
 
 export const PAPER_NOTE = 'Paper: no order placed';

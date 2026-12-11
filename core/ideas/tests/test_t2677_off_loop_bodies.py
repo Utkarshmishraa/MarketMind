@@ -108,24 +108,6 @@ def test_the_alert_history_body_is_encoded_off_the_loop_with_the_same_bytes(monk
     assert threads and loop.ident not in threads
 
 
-def test_the_test_day_desk_body_is_encoded_in_its_threadpool_step(monkeypatch):
-    from ideas import day_runs_router
-
-    monkeypatch.setattr(day_runs_router, "_gate", lambda: {"available": True})
-    monkeypatch.setattr(day_runs_router.day_runs, "desk_at", lambda run_id, when: {**BIG, "label": "TEST"})
-    app = FastAPI()
-    app.include_router(day_runs_router.build_router())
-    loop = _LoopThread(app)
-    threads = _encoded_threads(monkeypatch)
-    with TestClient(loop) as client:
-        response = client.get("/api/ideas/test-day/runs/r1/desk", params={"at": "2026-11-04T11:00:00+05:30"})
-        refused = client.get("/api/ideas/test-day/runs/r1/desk", params={"at": "2026-11-04T11:00:00"})
-    assert response.status_code == 200 and response.json()["label"] == "TEST"
-    assert response.content == http_perf.json_body({**BIG, "label": "TEST"}).body
-    assert threads and loop.ident not in threads
-    assert refused.status_code == 422                            # the handler's own errors are unchanged
-
-
 def test_off_loop_json_keeps_a_handlers_own_response_and_its_query_parameters():
     routes = APIRouter()
 

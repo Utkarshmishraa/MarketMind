@@ -17,7 +17,6 @@ const TARGETS = [
   '../components/system/accounts/broker-meta.js',
   '../lib/option-context.ts',
   '../lib/trading-window.js',
-  '../components/backtesting/model.js',
   '../components/chart/display.js',
 ];
 

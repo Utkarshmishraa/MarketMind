@@ -1,9 +1,8 @@
-"""Three small after-close research steps that store what they measured for the ideas service to show (T-3763, T-3761 / T-3762, T-3721).
+"""Two small after-close research steps that store what they measured for the ideas service to show (T-3763, T-3761 / T-3762).
 RESEARCH / UNCALIBRATED, local stored data only (no Kite call, no web fetch), never an alert, a gate or an order.
 
     python -m backtest.tools.research_night time-profile --session YYYY-MM-DD
     python -m backtest.tools.research_night day-state    --session YYYY-MM-DD
-    python -m backtest.tools.research_night coverage     --session YYYY-MM-DD
 
 * ``time-profile`` (T-3763): per index and F&O stock, the 20- and 60-session 50th / 95th / 98th percentile of volume and of range
   for each 5-minute bucket of the day (shared.contracts.time_profile), from the stored 5-minute bars of the sessions before the
@@ -12,11 +11,9 @@ RESEARCH / UNCALIBRATED, local stored data only (no Kite call, no web fetch), ne
   3-class bucket would make by the first hour, the record of those calls (right / called, next to the base rate) on the
   DEVELOPMENT sessions only (the frozen holdout is never scored), and the typical ranges the live call reads (the last 20
   sessions: descriptive, no outcome is evaluated on them). Counts, not opinions.
-* ``coverage`` (T-3721): the market-condition x idea-kind matrix of what the live ideas store alerted over the sessions it
-  recorded (backtest.research.coverage), with which empty or thin cells could be calibrated now.
 
 Each step writes one labelled file through shared.contracts.night_results (``backtest/night/<name>.json``) and reports how
-many rows it produced. Pure builders (``profile_body``, ``day_state_body``, ``coverage_body``) take the bars and ideas as
+many rows it produced. Pure builders (``profile_body``, ``day_state_body``) take the bars as
 arguments; ``main`` only reads the stores and writes. Exit 2 = no data root or no stored bars (configuration, not retried).
 """
 from __future__ import annotations
@@ -25,10 +22,10 @@ import argparse
 import logging
 import sys
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from statistics import median
-from typing import Callable, Iterable
+from typing import Iterable
 
 from shared.contracts import day_features as df
 from shared.contracts import night_results
@@ -38,15 +35,6 @@ _log = logging.getLogger(__name__)   # routed to the central Operations collecto
 
 EXIT_CONFIG = 2
 PROFILE_SESSIONS = max(tp.WINDOWS)          # sessions kept per instrument for the profile
-COVERAGE_LOOKBACK = 250                      # sessions looked back for the coverage matrix (the recorded ones inside count)
-MIN_COVERAGE_SESSIONS = 5                    # fewer recorded sessions: the matrix says so instead of showing gaps
-DAY_LABELS = {"TREND_UP": "up_trend_day", "TREND_DOWN": "down_trend_day", "REVERSAL": "reversal_day", "RANGE": "range_day"}
-GAP_LABELS = {"gap_up": "gap_up_open", "gap_down": "gap_down_open"}
-CONDITIONS = [*DAY_LABELS.values(), *GAP_LABELS.values()]
-KINDS = ["index_option_calls", "index_option_puts", "stock_option_calls", "stock_option_puts", "stocks"]
-KIND_HISTORY = {"index_option_calls": "MODELLED premiums on the index's own bars", "index_option_puts": "MODELLED premiums on the index's own bars",
-                "stock_option_calls": "MODELLED premiums on the stock's own bars", "stock_option_puts": "MODELLED premiums on the stock's own bars",
-                "stocks": "the stock's own bars (equity layer)"}
 
 
 def by_day(bars: Iterable) -> dict[date, list]:
@@ -134,50 +122,6 @@ def day_state_body(history: list[dict], development: set[str] | None) -> dict:
             "scoring_note": "Calls are scored on the development sessions only; the frozen holdout is never read for a score, and calls made live are not scored yet."}
 
 
-# ---- T-3721: the coverage matrix ---------------------------------------------------------------------------------------------
-
-def conditions_of(record: dict) -> set[str]:
-    """The conditions that held on one labelled session: its day type and its gap (a flat open is no condition)."""
-    held = set()
-    if record.get("day_type") in DAY_LABELS:
-        held.add(DAY_LABELS[record["day_type"]])
-    gap = (record.get("features") or {}).get("gap_pct")
-    if gap is not None:
-        held |= {GAP_LABELS[k] for k, hit in (("gap_up", gap >= df.GAP_FLAT_PCT), ("gap_down", gap <= -df.GAP_FLAT_PCT)) if hit}
-    return held
-
-
-def kind_of(idea: dict) -> str:
-    """The kind of one stored idea payload: its option side on an index or a stock, else a stock idea."""
-    contract = idea.get("contract") or {}
-    side = str(contract.get("option_type") or "").upper()
-    if side not in ("CE", "PE"):
-        return "stocks"
-    from shared.contracts.kite_names import is_index
-    base = "index_option" if is_index(str(contract.get("underlying") or idea.get("underlying") or idea.get("symbol") or "")) else "stock_option"
-    return f"{base}_{'calls' if side == 'CE' else 'puts'}"
-
-
-def coverage_body(history: list[dict], ideas_of: Callable[[str], list[dict]], lookback: int = COVERAGE_LOOKBACK) -> dict:
-    """``history``: day_records rows. ``ideas_of(session)``: the stored ideas opened that session. Recorded sessions = the sessions
-    from the first one that stored any idea; their conditions come from NIFTY 50's own day (descriptive), the history count of each
-    condition from every labelled session."""
-    from backtest.research import coverage as cv
-    recent = history[-lookback:]
-    per_session = {r["session"]: ideas_of(r["session"]) for r in recent}
-    first = next((s for s in sorted(per_session) if per_session[s]), None)
-    recorded = {r["session"]: conditions_of(r) for r in recent if first is not None and r["session"] >= first and r.get("day_type")}
-    alerts = [{"session": s, "kind": kind_of(i), "family": i.get("family"), "conditions": recorded[s]}
-              for s in recorded for i in per_session[s]]
-    mx = cv.matrix(recorded, alerts, CONDITIONS, KINDS)
-    seen = {c: sum(1 for r in history if r.get("day_type") and c in conditions_of(r)) for c in CONDITIONS}
-    cal = cv.calibratable(mx, seen, KIND_HISTORY)
-    return {"label": cv.LABEL, "first_recorded_session": first, "recorded_sessions": len(recorded), "min_sessions": MIN_COVERAGE_SESSIONS,
-            "conditions": CONDITIONS, "kinds": KINDS, "matrix": mx["matrix"], "calibratable": cal, "history_sessions": seen,
-            "basis": ("Idea kinds as the live ideas store recorded them (the alert is the idea's card); conditions are NIFTY 50's own day "
-                      "(its type and gap), not the hour of the alert; event days are not counted yet.")}
-
-
 # ---- the entry --------------------------------------------------------------------------------------------------------------
 
 def _cache():
@@ -221,24 +165,16 @@ def run(step: str, session: date) -> tuple[int, str]:
     if not nifty:
         raise LookupError("no stored NIFTY 50 5-minute bars")
     history = day_records(nifty, schedule)
-    if step == "day-state":
-        body = day_state_body(history, _development(cache, nifty))
-        night_results.write(night_results.DAY_STATE, body, root)
-        called = sum(v["calls"] for v in body["record"]["by_call"].values())
-        return len(body["call_table"]), (f"Day state through {body['through']}: {body['scored_sessions']} scored sessions, "
-                                         f"{len(body['call_table'])} buckets, {called} calls scored")
-    from backtest.tools.fetch_session_options import LIVE_DB
-    from shared.contracts.idea_store_read import session_ideas
-    if not Path(LIVE_DB).exists():
-        raise LookupError(f"idea database not found: {LIVE_DB}")
-    body = coverage_body(history, lambda s: session_ideas(Path(LIVE_DB), s))
-    night_results.write(night_results.COVERAGE, body, root)
-    return body["recorded_sessions"], f"Coverage: {body['recorded_sessions']} recorded sessions since {body['first_recorded_session']}"
+    body = day_state_body(history, _development(cache, nifty))
+    night_results.write(night_results.DAY_STATE, body, root)
+    called = sum(v["calls"] for v in body["record"]["by_call"].values())
+    return len(body["call_table"]), (f"Day state through {body['through']}: {body['scored_sessions']} scored sessions, "
+                                     f"{len(body['call_table'])} buckets, {called} calls scored")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m backtest.tools.research_night")
-    ap.add_argument("step", choices=("time-profile", "day-state", "coverage"))
+    ap.add_argument("step", choices=("time-profile", "day-state"))
     ap.add_argument("--session", required=True, type=date.fromisoformat)
     args = ap.parse_args(argv)
     try:

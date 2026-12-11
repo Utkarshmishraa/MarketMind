@@ -268,7 +268,7 @@ describe('fact registry (lib/fact-homes.json)', () => {
   it('covers every fact of design sections 3 and 8.1', () => {
     const must = ['index-price', 'index-day', 'session-state', 'kite-state', 'data-freshness', 'open-risk', 'trade-risk', 'net-today',
       'ideas-ready', 'idea-levels', 'trade-levels', 'open-alerts', 'alert-history', 'option-walls', 'news-stories',
-      'events', 'sectors-movers', 'backtest-families', 'past-results', 'strategies-register', 'services',
+      'events', 'sectors-movers', 'services',
       'jobs', 'ban-list-load', 'storage', 'evening-notes', 'readiness', 'previous-day-range', 'chart-high-low', 'idea-outcomes',
       'paper-results', 'kite-login', 'service-restart'];   // T-3266: room-today and strike-context went with the old Desk; nifty-plan with the Dashboard card
     expect(FACTS.map(f => f.id)).toEqual(expect.arrayContaining(must));
@@ -471,7 +471,7 @@ async function kpiStrips(): Promise<Record<string, Array<{label: string}>>> {
   out['/charts'] = chartKpis({d: {}, view: {}, staleSeconds: 60});
   // T-3273: the Backtest page has no KPI strip (its one table is the answer; tonight's run is one header line)
   const {paperKpis} = await import('../components/paper-ledger/paper-board.js');
-  out['/research?tab=paper'] = paperKpis({live: null, replay: null});
+  out['/research?tab=paper'] = paperKpis({live: null});
   const {healthKpis, healthSummary} = await import('../components/system/health-summary.js');
   const {overallKpi} = await import('../components/system/system-screens.js');
   // T-3409: Health (the Jobs tab joined it) keeps its six tiles: the jobs' facts are on their cards

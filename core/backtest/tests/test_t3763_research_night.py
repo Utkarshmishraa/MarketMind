@@ -95,24 +95,6 @@ def idea(family, symbol, option_type, underlying):
     return {"family": family, "contract": {"tradingsymbol": symbol, "option_type": option_type, "underlying": underlying}}
 
 
-def test_the_coverage_body_counts_from_the_first_recorded_session_and_names_a_gap_as_a_gap():
-    bars, days = nifty(24)
-    history = rn.day_records(bars)
-    first, last = days[21].isoformat(), days[24].isoformat()
-    ideas = {first: [idea("STAGED_BREAKOUT", "NIFTY26NOV24000CE", "CE", "NIFTY")],
-             last: [idea("STAGED_BREAKDOWN", "RELIANCE26NOV1300PE", "PE", "RELIANCE"), {"family": "EQUITY_X"}]}
-    body = rn.coverage_body(history, lambda s: ideas.get(s, []))
-    assert body["first_recorded_session"] == first and body["recorded_sessions"] == 4      # days 21..24: a labelled, recorded session each
-    range_day = body["matrix"]["range_day"]
-    assert range_day["sessions"] == 3
-    assert range_day["index_option_calls"]["state"] == "THIN" and range_day["index_option_calls"]["alerts"] == 1
-    assert range_day["index_option_puts"]["state"] == "GAP"                  # the day happened, no such alert
-    up = body["matrix"]["up_trend_day"]
-    assert up["sessions"] == 1 and up["stock_option_puts"]["alerts"] == 1 and up["stocks"]["alerts"] == 1
-    assert body["matrix"]["down_trend_day"]["index_option_calls"]["state"] == "NOT SEEN"     # never happened: unknown, not a gap
-    assert rn.kind_of(idea("F", "X", "CE", "BANKNIFTY")) == "index_option_calls" and rn.kind_of({}) == "stocks"
-
-
 def test_a_result_is_stored_whole_and_read_back_labelled_and_a_missing_or_foreign_file_reads_as_nothing(tmp_path):
     assert night_results.read("day_state", tmp_path) is None
     night_results.write("day_state", {"label": "RESEARCH / UNCALIBRATED", "n": 1}, tmp_path)

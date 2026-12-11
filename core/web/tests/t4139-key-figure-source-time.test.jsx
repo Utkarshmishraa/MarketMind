@@ -26,30 +26,28 @@ const stated = p => { expect(p.source).not.toMatch(/not stated/i); expect(p.sour
 describe('T-4139 Research › Results key figures', () => {
   const query = (data, at = READ) => ({data, dataUpdatedAt: at, isPending: false});
   const mine = query({my_strategies: {strategies: [{enabled: true, grade: 'PROVEN'}, {enabled: false, grade: 'NO EDGE'}]}, switch_list: []});
-  const research = query({research_rules: {state: 'OK', session: '2026-11-16', minutes: 87, rules: [], coverage: {lines_scored: 265, lines_registered: 5479}}});
-  const families = query({run: {backtest: {finished_at: '2026-11-16T19:54:00+05:30'}}});
+  const run = query({run: {backtest: {finished_at: '2026-11-16T19:54:00+05:30'}}});
 
   it('every tile names its source and the time this page read it', () => {
-    const tiles = summaryKpis({mine, research, families});
-    expect(tiles.map(k => k.id)).toEqual(['live', 'edge', 'rules', 'lines', 'night', 'backtest']);
+    const tiles = summaryKpis({mine, run});
+    expect(tiles.map(k => k.id)).toEqual(['live', 'edge', 'paper', 'backtest']);
     for (const k of tiles) stated(popup(k));
     const by = Object.fromEntries(tiles.map(k => [k.id, k]));
-    expect(by.rules.source).toBe(SUMMARY_SOURCES.rules);
-    expect(popup(by.rules).asOf).toContain('11:37');
-    expect([by.live.asOf, by.lines.asOf, by.backtest.asOf]).toEqual([READ, READ, READ]);
+    expect(by.paper.source).toBe(SUMMARY_SOURCES.paper);
+    expect(popup(by.live).asOf).toContain('11:37');
   });
 
   it('each figure carries the time of its own read; off-market it shows no closed-market age (a run result is not a market value)', () => {
     const later = READ + 90_000;
-    const tiles = Object.fromEntries(summaryKpis({mine, research: query(research.data, later), families}).map(k => [k.id, k]));
-    expect(tiles.lines.asOf).toBe(later);
+    const tiles = Object.fromEntries(summaryKpis({mine, run: query(run.data, later)}).map(k => [k.id, k]));
+    expect(tiles.backtest.asOf).toBe(later);
     expect(tiles.live.asOf).toBe(READ);
-    expect(kpiView(tiles.night, NOW, true).ageText).toBe('');
+    expect(kpiView(tiles.backtest, NOW, true).ageText).toBe('');
   });
 
   it('a read that has not answered yet claims no time', () => {
     const none = {data: undefined, dataUpdatedAt: 0, isPending: true};
-    for (const k of summaryKpis({mine: none, research: none, families: none})) expect(k.asOf).toBeUndefined();
+    for (const k of summaryKpis({mine: none, run: none})) expect(k.asOf).toBeUndefined();
   });
 });
 

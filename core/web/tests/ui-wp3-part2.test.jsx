@@ -4,10 +4,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 
 const P = vi.hoisted(() => ({matrix: {isPending: true, data: undefined}, summary: {isPending: true, data: undefined}}));
-vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => P.matrix, useResearchSummary: () => P.summary}));
 vi.mock('react', async (orig) => ({...(await orig()), useState: init => [typeof init === 'function' ? init() : init, () => {}]}));
-
-const {usePerformanceCards} = await import('../components/paper-ledger/Performance.jsx');
 const {extraKpis} = await import('../components/trades/trades-extras.js');
 const {priceLadder} = await import('../components/trades/price-ladder.js');
 const {phoneOrder, tradesCards, POSITION_HELP} = await import('../components/trades/TradesPage.jsx');
@@ -15,25 +12,9 @@ const {strategyKpis} = await import('../components/trades/strategies/StrategiesV
 const {countedLines} = await import('../components/trades/history/DayAndAlerts.jsx');
 const {executionPattern} = await import('../components/trades/execution.js');
 const {runLine} = await import('../components/backtesting/view-model.js');
-const {optionLaneModel} = await import('../components/backtesting/option-lane.js');
-const {startingWords} = await import('../components/backtesting/SetupTest.jsx');
-const {recordedDaysCard} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
 const {summaryFacts} = await import('../components/paper-ledger/paper-today.js').then(m => ({summaryFacts: m.paperTodayView}));
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
-
-describe('RP3: the Performance cards leave "Loading" once the read answers', () => {
-  it('pending says loading; an answer replaces it on both cards', () => {
-    P.matrix = {isPending: true, data: undefined};
-    let [matrix, checks] = usePerformanceCards();
-    expect(text(renderToStaticMarkup(matrix.body))).toContain('Loading performance');
-    expect(text(renderToStaticMarkup(checks.body))).toBe('Loading…');
-    P.matrix = {isPending: false, data: {status: 'OK', by_type: [], confirmation: [], blocks: {}}};
-    [matrix, checks] = usePerformanceCards();
-    expect(text(renderToStaticMarkup(matrix.body))).not.toMatch(/Loading/);
-    expect(text(renderToStaticMarkup(checks.body))).not.toMatch(/Loading/);
-  });
-});
 
 describe('TO4 / TO7 / TO8 / TO12 / TO13: Trades › Open', () => {
   it('Given back keeps its tile and says ₹0 when no best point was recorded, never "Not available"', () => {
@@ -85,16 +66,6 @@ describe('RR8 / RT3 / RT5 / RT7: Research words', () => {
     const l = runLine({backtest: {state: 'OK', rebuilding: true, freshness: {state: 'CURRENT'}, finished_at: '2026-11-16T06:07:00+05:30'},
       research: {state: 'OK', built_at: '2026-11-13T20:00:00+05:30', waiting: 116}}, Date.parse('2026-11-16T20:00:00+05:30'));
     expect(l.text).toBe('Results are being rebuilt (last built Mon 16 Nov 06:07) · rules last run Fri 13 Nov (116 run next night)');
-  });
-  it('the lane verdict says what passed; the starting values in plain words', () => {
-    const v = optionLaneModel({state: 'RAN', result: 'PASS', expected: 252, reached: 252, missed: 0, refused: {LIQUIDITY: 224}, alerts_sent: 28, delay_s: {}});
-    expect(v.result).toBe('Lane check passed');
-    expect(v.resultTitle).toContain('224 were refused by a check');
-    expect(startingWords("Starting values: the owner's sentence and house values, not tuned or validated.")).toBe('Starting values: your defaults, not tested.');
-  });
-  it('a runnable recorded day has its own Run button in its row', () => {
-    const card = recordedDaysCard([{id: 'r1', session: '2026-11-13', state: 'NOT_RUN'}], 'TEST', {}, {can: s => s === '2026-11-13', run: () => {}, busy: false});
-    expect(renderToStaticMarkup(card.body)).toContain('data-testid="test-day-run" data-session="2026-11-13"');
   });
 });
 

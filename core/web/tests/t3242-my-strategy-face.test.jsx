@@ -8,7 +8,7 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {myStrategyOrder, neededTrades, recordFigures, strategyFace, strategyWarnings, verdictOf} from '../components/backtesting/my-strategy-model.js';
-import {MyStrategiesTable, StrategyDetail, dayCard, myStrategiesCard} from '../components/backtesting/MyStrategyCards.jsx';
+import {MyStrategiesTable, StrategyDetail, myStrategiesCard} from '../components/backtesting/MyStrategyCards.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
 
 const FWD = 'Going forward: 0 trades with a recorded quote; 30 are needed before that record can move the grade.';
@@ -41,7 +41,7 @@ describe('the order', () => {
   });
   it('T-3404: the one card lists every setup as a table row in that order; no setup says what will appear', () => {
     const card = myStrategiesCard({data: {my_strategies: {line: 'My strategy, not proven', strategies: ROWS}}});
-    expect(card).toMatchObject({id: 'my-strategies', title: 'What may raise live ideas', lead: true, count: 6, urgency: 'info'});
+    expect(card).toMatchObject({id: 'my-strategies', title: 'Your setups', lead: true, count: 6, urgency: 'info'});
     const html = text(<DrawerProvider>{card.body}{card.full}</DrawerProvider>);   // UI spec RR9: the first rows on the face, the rest behind more
     expect([...html.matchAll(/data-family="MY_(\w+)"/g)].map(m => m[1])).toEqual(['proven', 'small', 'strong', 'weak', 'ungraded', 'off']);
     expect(text(card.chip)).toContain('5 live · 0 paper only');
@@ -92,34 +92,6 @@ describe('a card face', () => {
     for (const words of ['Live alerts on', 'not proven', 'selection bias', 'a long sentence about x', 'Weight: Lost after time decay.', 'Without the expiry filter.', 'exploratory tuned'])
       expect(record).toContain(words);
     expect(card.urgency).toBe('watch');   // an idea today
-  });
-});
-
-describe('the day card', () => {
-  const sig = n => ({tradingsymbol: `SIMCO26NOV${n}PE`, symbol: 'SIMCO', entry: 100, exit: 112, exit_at: '2026-11-06T13:05:00+05:30', taken: false, owner: []});
-  const side = {trades: 50, win_pct: 42, mean_net_r: 0.025, net_rupees_1_lot: 18251, label: 'Paper'};
-  const day = {session: '2026-11-06', sides: {my_strategies: {trades: 0, label: 'Paper'}, system: side, owner: {trades: 10, net_rupees: 24328, label: 'Real fills'}},
-    caught_only_by: {my_strategies: [], system: ['AAA26NOV100CE', 'BBB26NOV200PE'], owner: []}, overlap: {},
-    strategies: [{name: 'A', signals: [sig(1000), sig(1010)], taken: 1, missed: 1}], owner_not_signalled: [{tradingsymbol: 'CCC26NOV300CE'}]};
-  it('shows the sides as short numbers and folds the contracts', () => {
-    const card = dayCard(day);
-    expect(card.title).toBe('The day against your trades, Fri 6 Nov');
-    expect(card.chip).toBeUndefined();   // UI spec RR11: no "Owner only" chip
-    const html = text(card.body);
-    expect(face(html)).toContain('50 trades, +\u2060₹18,251');   // T-3969: the sign joined to its amount
-    expect(face(html)).toContain('10 trades, +\u2060₹24,328');
-    expect(face(html)).toContain('2, you took 1');
-    // T-3963: a contract by its short name, never its raw Kite code
-    for (const contract of ['AAA Nov 100 Call', 'BBB Nov 200 Put', 'CCC Nov 300 Call', 'SIMCO · PE']) {
-      expect(face(html)).not.toContain(contract);
-      expect(html.split('<details')[1]).toContain(contract);
-    }
-    expect(html).not.toMatch(/[A-Z]26NOV\d+(CE|PE)/);
-  });
-  it('says plainly when there is no session yet', () => {
-    const html = text(dayCard({session: null}).body);
-    expect(html).toContain('First comparison');
-    expect(html).not.toContain('<details');
   });
 });
 

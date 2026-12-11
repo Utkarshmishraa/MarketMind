@@ -22,7 +22,7 @@ export const PAGES = Object.freeze([
   {id: 'news', href: '/news', label: PAGE_NAMES['/news'], key: 'n', match: ['/news', '/ai/news'], icon: 'news',
     desc: 'News: India and world market stories'},
   {id: 'research', href: '/research', label: PAGE_NAMES['/research'], key: 'r', match: ['/research'], icon: 'play',
-    desc: 'Research: idea types, my strategies, research rules, paper results and replays'},
+    desc: 'Research: your strategies and paper results'},
   // T-3409 (owner 12 Nov 2026 21:05: "AI should be a separate page not inside system")
   {id: 'system', href: '/system', label: PAGE_NAMES['/system'], key: 's', match: ['/system', '/development', '/kite-callback', '/settings', '/logs'], icon: 'settings',
     desc: 'System: ready to trade, services, Kite and accounts, strategies, settings, storage and logs'},
@@ -39,18 +39,9 @@ export const PAGE_TABS = Object.freeze({
     {href: '/trades?tab=day', label: 'Day review', title: 'Every idea of the day: alerted or not, what happened afterwards, which worked and which failed'},
     {href: '/trades?tab=strategies', label: 'Strategies', title: 'Your legs grouped as strategies: payoff at expiry, Greeks, stress and margin'},
     {href: '/trades?tab=holdings', label: 'Holdings', title: 'Your Kite holdings'}],
-  // T-3404 (owner 12 Nov 2026: "consolidate similar details into one"): three Research tabs. Results (what wins, your
-  // setups, idea types, research rules), Test (run a recorded day, test a setup, the named setups) and Paper. The old
-  // tab addresses redirect to their new home (app/research/page.jsx).
-  research: [{href: '/research', label: 'Results', title: 'What wins now, your setups, every idea type and the research rules, graded after costs'},
-    {href: '/research?tab=test', label: 'Test', title: 'Run a recorded day, or change a setup and rerun it on recorded ideas · your alerts stay as they are'},
-    {href: '/research?tab=paper', label: 'Paper'},
-    // UI refinement section 19 (review of 16 Nov 2026): the new research pages are tabs (45 characters with these,
-    // within header.tabChars); each says "Being built" until its page lands (components/ui/BeingBuilt)
-    {href: '/research?tab=simulations', label: 'Simulations', title: 'Simulation results: modelled outcomes (being built)'},
-    {href: '/research?tab=jump-risk', label: 'Jump risk', title: 'Jumps, opening gaps and volatility per index and F&O stock. Measured from past day bars.'},
-    {href: '/research?tab=companies', label: 'Companies', title: 'Company results, orders and documents. Each figure with its source.'},
-    {href: '/research?tab=coverage', label: 'Coverage', title: 'Which idea kinds alerted under which market condition, counted from recorded sessions'}],
+  // Owner 11 Dec 2026: two Research tabs (was seven)
+  research: [{href: '/research', label: 'Strategies', title: 'Your setups with their switch, and the research rules that have an edge'},
+    {href: '/research?tab=paper', label: 'Paper', title: 'What the ideas did on paper, after costs'}],
   news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
     {href: '/news?tab=insights', label: 'Insights', title: 'Market mood of each index and your names, news by class, extracted facts'},
     {href: '/news?tab=drishti', label: 'Drishti', title: 'Drishti news labels against later returns, per company, newest items. Stored data, 0 credits'}],   // T-4119

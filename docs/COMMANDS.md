@@ -235,11 +235,6 @@ python -m backtest.tools.fo_bhavcopy load; python -m backtest.tools.fo_iv
 # 3. MODELLED premium vs REAL closes, 2025 onward, by moneyness / days to expiry / VIX (reads the backtest daily cache):
 python -m backtest.tools.fo_model_check --out ..\local-data\reviews\fo-model-check.json
 # Tests (WSL, from core): pytest backtest/tests/test_t3449_fo_real_prices.py
-# Company research (core/fundamentals, store fundamentals.sqlite3 in jobs-state; config/fundamentals.yaml): the after-close
-# job by hand (off-market only; it exits SKIPPED inside the hold), and the owner's re-enable of a source that refused us:
-docker exec -w /opt/core marketmind-prod-jobs python -m fundamentals.job
-docker exec -w /opt/core marketmind-prod-jobs python -m fundamentals.job --enable-source bse_announcements
-# Tests (WSL, from core): pytest fundamentals/tests ; ai extraction (WSL, from ai): pytest tests/test_news_extract.py
 # T-3454: research rows on day candles with costs futures price their development trades on these dated futures day bars
 # (FUTURES_DAILY_BARS, backtest.research.futures_bars). Tests: pytest backtest/tests/test_t3454_futures_daily_bars.py
 # 4. T-3524: the dated F&O stock list + membership history from every inbox file (about 18 min, ~300 MB; WSL, from core),
@@ -511,7 +506,6 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4117_drishti_guard.py tests/test_t4117_drishti_v2_continuity.py tests/test_t4118_drishti_news.py'
 # T-4067 (owner decision 19 Nov 2026): BSE's announcements feed read as a personal feed reader (aiad.news.official.parse_bse, owner-only on screen, one card for a filing both exchanges publish, back-off on 403 / 429 / 5xx), on a RECORDED answer (ai/tests/fixtures/news/bse_announcements_2026-11-19.xml, read once) and mocked HTTP; the broker passes the front door's owner mark; core's filing intake names a 5xx. No network:
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/ai && PYTHONPATH=src TMPDIR=/dev/shm /opt/marketmind/aiad/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4067_bse_announcements.py tests/test_t3611_news_registry_releases.py tests/test_t4051_news_feed_recovery.py'
-wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider fundamentals/tests/test_intake.py'
 wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core/broker && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_t4067_news_owner_mark.py tests/test_api_endpoints.py'
 # T-4118: load the news of a saved, already-paid Drishti run (local-data/drishti/discovery/20261118T191545Z) into the news store, 0 credits, no request (idempotent; exit 3 = the writer lease is held):
 ai-router news drishti-saved <run folder>
@@ -997,10 +991,8 @@ docker exec marketmind-prod-jobs sh -c "cd /opt/core && python -m jobs.cli run -
   Tests: `backtest/tests/test_t3021_new_families.py`, `ideas/tests/test_t3021_ema44_paper.py`.
   T-3103 alert filter lab (any setup against the recorded ideas; read-only over an after-close copy; off-market, about 10 min with `--grid`):
   `python -m backtest.tools.alert_filter_lab --data <local-data/volume-backup/DATE> --from 2026-10-15 --to 2026-11-06 [--config setup.json] [--report-day DATE] [--grid] --out r.json --txt r.txt`.
-  The same on screen: Research > Test a setup, a job in the jobs service (`backtest.setup_runs`), off-market only.
   T-3165 the owner's index rule on closed day and week trends (Windows `.venv-win` python, `PYTHONPATH=core`, from `core/`; read-only on a copy, no holdout; about 10 min, one process): `python -m backtest.tools.owner_method_study --data <copy> --work <dir> --index-rule --existing <owner-method-test.json> --out j --txt t [--record] [--shuffles 200]`.
   T-3146 tuning the named setups for a stable region (Windows `.venv-win` python, `PYTHONPATH=core`, from `core/`; read-only on a copy, no holdout; rows about 15 min on 4 processes, each tuning minutes): `python -m backtest.tools.setup_tuning --rows --data <copy> --work <dir> --shard k/n`, `--tune N --work <dir>`, `--watchlists`, `--cost-check`, `--report --work <dir> --out j --txt t [--summary s] [--record]`; `--layer-a --data <copy>` (recorded premiums) needs pyarrow: WSL. T-3121's `setup_search --friction config/friction_table.json` now reads the measured table. T-3237 day-level luck test (does the day choice beat random sessions; one symbol a setup; seconds to a few minutes, one process): `--day-table N --data <copy> --work <dir>` (every candle's outcome), then `--day-luck N --work <dir> [--maps 2000 --shifts 500 --nested-maps 200 --nested-shifts 100]` (needs `tuned_N.json`). Tests: `backtest/tests/test_t3146_setup_tuning.py`.
-  Tests: `backtest/tests/test_t3103_alert_filter.py`, `backtest/tests/test_t3103_setup_test.py`, `backtest/tests/test_t3125_named_setups.py`, `backtest/tests/test_t3129_idea_chart.py`; web `tests/t3103-setup-test.test.jsx`, `tests/t3125-named-setups.test.jsx` ("One client unit-test file" bullet).
   Named setups (T-3125): the one list is `core/config/my_strategies.yaml`; to refresh a card's figures and tuning notes, edit `core/backtest/setup_cards.json` (by id, read as saved, no recompute). Tries of a setup: `tries.jsonl` in the jobs run folder volume, per setup (T-3123).
   T-2737 owner-pattern study (pre-registration `backtest/studies/t2737_owner_pattern_preregistration.json`; ~1 min,
   one process, on the nightly volume copy as `MM_BACKTEST_DATA_DIR` with the Windows `.venv-win` python,
@@ -1099,17 +1091,11 @@ wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=
   read-only copies (sqlite3 backup API) in `/dev/shm`, never on the live files.
 - Read: `GET /api/ideas/alert-review/board?weeks=1` (Ideas Review > "Alert flaws & tuning").
 
-## Test a day (T-1383 sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
+## Recorded-day replay (backtest.sandbox: the live idea lanes over one recorded session, SIMULATED, no Kite / network / orders)
 
-T-3101: the after-close chain's job `test_day_run` runs each trading day by itself (`python -m backtest.sandbox.day_runs
-daily --session <YYYY-MM-DD>`, about 27 min a day; plus one recent recorded day with no run); it fails the job with its
-reason on a failed or refused day. Tests: `backtest/tests/test_t3101_test_day_daily.py`.
-
-T-3112 / T-3124: the next chain job `run_retention` (`python -m backtest.sandbox.run_retention night`) keeps the newest 5
-listed Test a day runs whole, the other listed days with their report only, and the newest 30 Test a setup runs; an
-older run is packed into the archive outbox (`test-day=<run>` / `setup-run=<run>`), Mirror-Archive.ps1 copies and
-verifies it on E:, and only the next night, behind that receipt, are its files removed (status.json / request.json /
-archived.json stay). Tests: `backtest/tests/test_t3112_run_retention.py`, `deploy\docker\tests\Test-MirrorArchive.ps1`.
+By hand only (the nightly replay and the Test a day screen were removed on 11 Dec 2026). The after-close job
+`run_retention` (`python -m backtest.sandbox.run_retention night`) still moves old run folders and old stores off D:
+behind a verified copy on E:. Tests: `backtest/tests/test_t3112_run_retention.py`, `deploy\docker\tests\Test-MirrorArchive.ps1`.
 
 ```powershell
 # 8 Nov 2026: pass --memory-budget-mb 2048 (the nightly job's value); the default 1200 aborts a full day at 09:15 (ABORTED_MEMORY_BUDGET).

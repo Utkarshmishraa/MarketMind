@@ -54,7 +54,7 @@ def test_the_re_read_goes_first_when_both_are_due(tmp_path):
     acts = _tick(tmp_path, WINDOW, LoopState())
     assert "day_close_reread" in acts and "stale_rebuild" not in acts
     # even with no hold reason given, a re-read due in the same tick goes first
-    acts = due_actions(WINDOW, LoopState(), rebuild_requested_at=REQUESTED, test_day_waiting=True)
+    acts = due_actions(WINDOW, LoopState(), rebuild_requested_at=REQUESTED)
     assert "day_close_reread" in acts and "stale_rebuild" not in acts and "test_day" not in acts
 
 

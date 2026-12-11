@@ -43,22 +43,6 @@ export function fetchPaperToday(fetcher = fetch) {
   return readJson(fetcher, '/api/ideas/paper-today');   // T-3068
 }
 
-/** Owner 19 Nov 2026: the stored paper ledger replayed on one capital (and the table of every scenario). */
-export function fetchPaperCapital(fetcher = fetch, capital) {
-  const n = Number(capital);
-  if (!Number.isFinite(n) || n <= 0) throw new Error('Choose a capital');
-  return readJson(fetcher, `/api/ideas/paper-capital?capital=${Math.round(n)}`);
-}
-
-export function fetchPaperScorecard(fetcher = fetch) {
-  return readJson(fetcher, '/api/ideas/paper-scorecard');   // owner 12 Nov 2026: the lane's session scorecard
-}
-
-export function fetchLedgerSession(fetcher = fetch, session, kind = 'LIVE') {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(session || ''))) throw new Error('Choose a valid session date');
-  return readJson(fetcher, `/api/ideas/paper-ledger/sessions/${session}?kind=${kindValue(kind)}`);
-}
-
 export function cellTestId(cell, kind = 'LIVE') {
   const key = kind === 'REPLAY' ? cell.rule_version_id || cell.rule_version : cell.rule_version;
   return `ledger-cell-${String(cell.family || 'unknown').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${String(key || 'unknown').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;

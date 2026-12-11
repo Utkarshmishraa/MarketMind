@@ -1,20 +1,8 @@
 import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {FamilyRules} from '../components/backtesting/FamilyRules.jsx';
 import {cellFigures} from '../components/paper-ledger/paper-board.js';
-import {timeframeRow} from '../components/backtesting/tuning-progress.js';
-import {registerView} from '../lib/strategy-register';
 import {REVIEW} from '../lib/desk-shared';
 import StatusChip from '../components/ui/StatusChip';
-const registerCards = ({data, owner = false}) => registerView(data).rows.map(r => ({id: `register-${r.id}`, title: r.label,
-  chip: <StatusChip {...r.chip} />, body: <FamilyRules row={r} owner={owner} />}));   // T-3273: the register block of a family's detail
-
-// T-3100 / T-3101 (owner 6 Nov 2026): "why many says not tested and watch only", "Gate HOLD Rule
-// equity-breakout-v1@33c10b48900f: why?", "why it shows nothing are you not running it daily?". SIMULATED fixtures,
-// behaviour only. Fails on the old code: every card reaching the inbox without a certificate read NOT YET TESTED and a
-// family with only recent rows read "No backtest yet"; the paper cell showed the code and the hash; a live row with no
-// trades read "unknown unknown Not proven"; a recorded day with no run was simply absent.
-const text = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const base = {live: {state: 'INSUFFICIENT', cells: []}, shadow: {observed: 0}, trend: {state: 'INSUFFICIENT'}, evidence: {}, changelog: []};
 const status = (state, short, next_short, extra = {}) => ({state, short, next_short, why: `${short} because`, next: `${next_short} next`, owner: null, ...extra});
 const STAGED = {...base, family: 'STAGED_BREAKOUT', label: 'Staged', stage: 'UNCALIBRATED', rule_version: {label: 'staged-v1', hash: '353e037b8f27'},
@@ -29,38 +17,6 @@ const WATCHED = {...base, family: 'S01_ORB', label: 'Opening range', stage: 'SHA
 const BODY = {families: [STAGED, RECENT, WATCHED, {...base, family: 'INDEX_LEVELS', label: 'Index plan', stage: 'UNCALIBRATED', backtest: {state: 'NONE', sides: []},
   rule_version: {label: 'index-levels-v1'}, test_status: status('NO_ENGINE', 'Cannot be tested yet', 'Needs building')}]};
 
-describe('My strategies says what was tested', () => {
-  const html = () => renderToStaticMarkup(<>{registerCards({data: BODY, error: ''}).map(c => <section key={c.id}>{c.chip}{c.body}</section>)}</>);
-
-  it('never says NOT YET TESTED: each card says what was tested, with its result, sample and next step', () => {
-    const face = text(html());
-    expect(face).not.toContain('NOT YET TESTED');
-    expect(face).toContain('TESTED ON OLDER RULES');
-    expect(face).toContain('RECENT SESSIONS ONLY');
-    expect(face).toContain('CANNOT BE TESTED YET');
-    expect(face).toContain('WATCHED ONLY');
-    expect(face).toContain('−₹293 a trade');
-    expect(face).toContain('403 trades · 16 days');
-    expect(face).toContain('Rebuild running');
-    expect(face).toContain('Your data step');
-    expect(face).toContain('1R first 40');
-    expect(face).not.toContain('No backtest yet');
-  });
-
-  it('counts the chips the cards show, not the stage codes', () => {
-    expect(registerView(BODY).counts.map(([k, n]) => [k, n])).toEqual([['TESTED ON OLDER RULES', 1], ['RECENT SESSIONS ONLY', 1], ['SHADOW', 1], ['CANNOT BE TESTED YET', 1]]);
-  });
-
-  it('a recent-only side offers no go-live button: it can never hold a certificate', () => {
-    const owner = renderToStaticMarkup(<>{registerCards({data: BODY, error: '', owner: true}).map(c => <section key={c.id}>{c.body}</section>)}</>);
-    expect(owner.match(/data-go-live="[^"]+"/g)).toEqual(['data-go-live="STAGED_BREAKOUT-CE"']);
-  });
-
-  it('shows no rule hash anywhere, tooltips included', () => {
-    expect(html()).not.toMatch(/33c10b48900f|353e037b8f27/);
-  });
-});
-
 describe('the paper score says the backtest check in words', () => {
   const cell = {family: 'BREAKOUT', rule_version: 'equity-breakout-v1@33c10b48900f', gate_verdict: 'HOLD', split: 'development', status: 'INSUFFICIENT_SAMPLE', n: 1};
   it('HOLD and the version id become words; the check is said to be advisory', () => {
@@ -72,18 +28,6 @@ describe('the paper score says the backtest check in words', () => {
   });
   it('an old row without a verdict says so', () => {
     expect(cellFigures({...cell, gate_verdict: null}).gateText).toBe('No backtest check recorded');
-  });
-});
-
-describe('a live idea type with no development trades in the timeframe study', () => {
-  const row = {timeframe: '60m', variant: 'LIVE|INTRADAY_BREAKDOWN PE|60m', live_family: true, status: 'NOT PROVEN', selection_r: null, oos_r: null, trades: 0, oos_trades: 0};
-  it('says no trades and not tested here, never unknown or a verdict', () => {
-    const v = timeframeRow(row);
-    expect([v.earlier, v.newest, v.status]).toEqual(['no trades', 'no trades', 'Not tested here']);
-    expect(v.sentence).not.toMatch(/unknown|not proven/i);
-  });
-  it('a row with figures keeps its verdict', () => {
-    expect(timeframeRow({...row, selection_r: 0.07, oos_r: -0.04, trades: 659, oos_trades: 545}).status).toBe('Not proven');
   });
 });
 

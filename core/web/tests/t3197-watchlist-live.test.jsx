@@ -5,7 +5,6 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {WatchlistItems, WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
 import {liveView, watchlistView} from '../lib/tomorrow-watchlist';
-import {dayLines, signalMoveLine} from '../components/backtesting/MyStrategyCards';
 
 const LIVE = {state: 'LIVE', call: 'PE, bearish', pct: -1.2, since: 'since Fri close', word: 'with the call', price: 1747.5, at: 'at 10:20',
   note: '', triggers: [{level: 1749.5, state: 'crossed at 10:12'}]};
@@ -51,23 +50,5 @@ describe('the live move on a research card', () => {
       {symbol: 'PIIND', verdict: 'WORKED', verdict_word: 'Worked', verdict_text: 't', also: [], metrics: [],
         move: {call: 'PE, bearish', pct: -1.98, since: 'since Thu close', word: 'with the call', at: 'Fri 6 Nov close'}}]}}).results;
     expect(render(<WatchlistResults results={results} />)).toContain('PE, bearish · −2.0 % since Thu close · with the call · Fri 6 Nov close');
-  });
-});
-
-describe('the My strategy day card', () => {
-  const SIGNAL = {tradingsymbol: 'SIMCO26NOV1000PE', symbol: 'SIMCO', entry: 100, exit: 112, exit_at: '2026-11-06T13:05:00+05:30', taken: false, owner: []};
-  it('says a signal\'s move on its contract against its call, with the time and the session', () => {
-    const line = signalMoveLine(SIGNAL, 'Fri 6 Nov');
-    expect(line).toContain('SIMCO · PE, bearish · +12.0 % on the contract, entry 100.00 to exit 112.00 · with the call · exit 13:05, Fri 6 Nov.');
-    expect(signalMoveLine({...SIGNAL, exit: 90}, 'Fri 6 Nov')).toContain('−10.0 % on the contract');
-    expect(signalMoveLine({...SIGNAL, exit: 90}, 'Fri 6 Nov')).toContain('against the call');
-  });
-  it('says no call without a contract side, and no figure without an exit', () => {
-    expect(signalMoveLine({symbol: 'SIMCO', tradingsymbol: 'SIMCO'}, 'x')).toBe('SIMCO: no call.');
-    expect(signalMoveLine({...SIGNAL, exit: null}, 'x')).toContain('no entry and exit recorded, so no figure');
-  });
-  it('the day card carries the line', () => {
-    const day = {session: '2026-11-06', sides: {}, strategies: [{name: 'A', signals: [SIGNAL], taken: 0, missed: 1}], caught_only_by: {}, overlap: {}, owner_not_signalled: []};
-    expect(dayLines(day).join(' ')).toContain('SIMCO · PE, bearish · +12.0 %');
   });
 });

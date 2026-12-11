@@ -18,8 +18,6 @@ vi.mock('@/components/ui', () => ({
 }));
 const {usePaperTodayCards, Group} = await import('../components/paper-ledger/PaperToday.jsx');
 const {familyGroups, openSummary, paperTodayView} = await import('../components/paper-ledger/paper-today.js');
-const {Groups} = await import('../components/backtesting/SetupTest.jsx');
-const {testCards} = await import('../components/backtesting/TestTab.jsx');
 
 const trade = (i, state, net) => ({idea_id: `x${i}`, basis: 'PAPER', state, symbol: `S${i}`, label: `S${i} NOV 100 CE`, family: 'BREAKOUT', kind: 'OPTION',
   side: 'BUY', lot_size: 50, opened_session: '2026-11-13', entry: 10, entry_at: '2026-11-13T10:00:00+05:30', stop: 8, targets: [14], targets_hit: 0,
@@ -55,40 +53,5 @@ describe('T-3636 Research › Paper', () => {
     expect(out).not.toMatch(/<details[^>]* open/);
     expect(text(out)).toContain('Show all 7');
     expect((out.match(/data-testid="paper-today-row"/g) || []).length).toBe(LAYOUT.lists.groupRows);
-  });
-});
-
-describe('T-3636 Research › Test', () => {
-  const GROUPS = [
-    {title: 'When and which candle', fields: [{path: 'evaluate_at', label: 'Check at', kind: 'number', help: 'When the check runs.'}]},
-    {title: 'Volume', fields: [{path: 'volume.min_ratio', label: 'Least ratio', kind: 'number', help: 'Volume against its average.'}]},
-    {title: 'Extra: VWAP', fields: [{path: 'extras.vwap.enabled', label: 'Use VWAP', kind: 'switch', help: 'Price above VWAP.'}]},
-    {title: 'Extra: NIFTY day', fields: [{path: 'extras.nifty_day.enabled', label: 'Use NIFTY day', kind: 'switch', help: 'NIFTY up on the day.'}]},
-  ];
-  const config = {evaluate_at: 10, volume: {min_ratio: 1.5}, extras: {vwap: {enabled: true}, nifty_day: {enabled: false}}};
-
-  it('sections fold (the first open), help is a tooltip, the extras are one chip list with the on ones open', () => {
-    const out = html(<Groups groups={GROUPS} config={config} problems={[]} onChange={() => {}} />);
-    expect((out.match(/data-testid="setup-section"/g) || []).length).toBe(2);
-    expect(out).toMatch(/data-testid="setup-section" open=""><summary>When and which candle/);
-    expect(out).toMatch(/data-testid="setup-section"><summary>Volume/);
-    expect(text(out.replace(/title="[^"]*"/g, ''))).not.toContain('Volume against its average');
-    expect(out).toContain('title="Volume against its average."');
-    expect(text(out)).toContain('Extras · 1 on');
-    const chips = [...out.matchAll(/data-on="(yes|no)">([^<]+)</g)].map(m => [m[2], m[1]]);
-    expect(chips).toEqual([['VWAP', 'yes'], ['NIFTY day', 'no']]);
-  });
-
-  it('a field with a problem shows it and opens its section', () => {
-    const out = html(<Groups groups={GROUPS} config={config} problems={[{path: 'volume.min_ratio', label: 'Least ratio', text: 'must be at least 1'}]} onChange={() => {}} />);
-    expect(out).toMatch(/data-testid="setup-section" open=""><summary>Volume/);
-    expect(text(out)).toContain('must be at least 1');
-  });
-
-  it('two areas: pick and run first (day, setup editor, days, run, named), the rest after in their order', () => {
-    const c = id => ({id});
-    const order = testCards([c('test-day'), c('test-day-runs'), c('option-lane'), c('test-day-packages')],
-      [c('setup'), c('setup-run'), c('answer'), c('setup-runs'), c('named')]).map(x => x.id);
-    expect(order).toEqual(['test-day', 'setup', 'test-day-runs', 'setup-run', 'named', 'option-lane', 'test-day-packages', 'answer', 'setup-runs']);
   });
 });

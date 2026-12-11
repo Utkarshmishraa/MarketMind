@@ -404,8 +404,6 @@ services:
       MARKET_EVENTS_DIR: *market-events-dir
       MM_SCORECARD_DIR: *scorecard-dir   # owner 12 Nov 2026: GET /api/ideas/paper-scorecard reads the nightly files
       MOOD_HISTORY_DB: /var/lib/core/jobs/mood/mood_history.sqlite3   # T-3747: the mood's rebuilt record (jobs-state, written by the after-close job mood_history), read-only
-      JUMP_RISK_DB: /var/lib/core/jobs/jump_risk/jump_risk.sqlite3   # T-3801: Research > Jump risk (jobs-state, written by the after-close job jump_risk), read-only
-      MM_FUNDAMENTALS_DB: /var/lib/core/jobs/fundamentals/fundamentals.sqlite3   # T-3801: Research > Companies (jobs-state, written by fundamentals_refresh / fundamentals_news), read-only
       MM_ARCHIVE_OUTBOX: /var/lib/core/archive-outbox   # T-3374: Data collection counts archived days as stored, read-only
       SIGNAL_ENGINE_URL: http://collector:8005
       SERVER_KITE_ENV_FILE: /var/lib/core/insight-session/session.env

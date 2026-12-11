@@ -77,18 +77,6 @@ describe('T-1697 the shell loads only what every page needs', () => {
     expect(dashboard).not.toContain('components/trades/TradesPage.jsx');
   });
 
-  it('Backtest\'s other tabs are split in a client module; its server page calls no next/dynamic', () => {
-    const page = fs.readFileSync(path.join(WEB, 'app/research/page.jsx'), 'utf8');
-    expect(page).not.toMatch(/from 'next\/dynamic'/);
-    // T-3273 / T-3404: the page's container loads the Test page (Test a day, Test a setup) as its own chunk; Results is the first view
-    const tabs = fs.readFileSync(path.join(WEB, 'components/backtesting/BacktestPage.jsx'), 'utf8');
-    expect(tabs.startsWith("'use client';")).toBe(true);
-    expect(tabs).toMatch(/import\('[./]+TestTab'\)/);
-    const closure = staticClosure('app/research/page.jsx');
-    for (const lazy of ['components/backtesting/TestTab.jsx', 'components/backtesting/BacktestTestDayRuns.jsx', 'components/backtesting/SetupTest.jsx',
-      'components/backtesting/DetailsDrawer.jsx', 'lib/desk-shared.ts']) expect(closure, lazy).not.toContain(lazy);
-  });
-
   it("the production build keeps each page's CSS modules to that page (no cross-page CSS chunking)", async () => {
     const {default: nextConfig} = await import('../next.config.js');
     expect(nextConfig.experimental.cssChunking).toBe(false);   // T-903: Next 15's own switch

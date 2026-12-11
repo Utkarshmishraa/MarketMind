@@ -101,8 +101,6 @@ def test_never_in_the_freeze_never_beside_a_batch_pass_or_a_test_day():
                                                    batch_running=True)
     assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD,
                                                    rebuild_running=True)
-    acts = loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD, test_day_waiting=True)
-    assert "test_day" in acts and "stale_rebuild" not in acts
     starting = loop.LoopState(started_at=at(SAT, "01:00"))        # the start-up pass is due: the pass goes first
     acts = loop.due_actions(at(SAT, "01:00") + timedelta(minutes=loop.BATCH_START_DELAY_MINUTES), starting,
                             rebuild_requested_at=OLD)
