@@ -26,14 +26,13 @@
 - 11 Dec 09:16 IST · `77e878e8` · deployed, check passed · every service at 77e878e8; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (9):
+**Open P0/P1 tickets** (8):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (todo): Checklist on every idea card
 - T-4389 P1 (todo): Daily 'held back today and what happened'
 - T-4390 P1 (todo): Research early momentum signs
 - T-4391 P1 (in progress): A position with no stop order at Kite must stand out
-- T-4392 P1 (todo): Unplanned service restarts and capture gaps
 - T-4393 P1 (in progress): Failed jobs and a broker permission error
 - T-4395 P1 (blocked): 2027 market holiday list: alerts blocked from 1 January
 - T-4400 P1 (todo): Send an export of Arjun's chat
