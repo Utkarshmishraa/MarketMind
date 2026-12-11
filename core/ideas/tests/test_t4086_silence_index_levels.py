@@ -19,7 +19,7 @@ def test_each_watched_index_is_named_with_its_two_levels_nearest_names_first_and
     card = ds.silence(rows, PARTS, AS_OF)
     levels = [c for c in card["changes"] if c["kind"] == "level"]
     assert [c["text"] for c in levels] == [
-        "NIFTY 50: a candle closing above 25,514.30 can start a call alert; below 25,104.80 is recorded on paper only",
+        "NIFTY 50: a candle closing above 25,514.30 can start a call alert unless NIFTY trends down; below 25,104.80 is recorded on paper only",
         "NIFTY Next 50: a candle closing above 72,895.70 or below 71,537.80 is recorded on paper only, no alert"]   # two shown, the index's plain name
     assert not any(TRADE_VERBS.search(c["text"]) for c in card["changes"]) and card["none_named"] is None
     assert "index levels" in card["basis"] and "Not a recommendation" in card["basis"]

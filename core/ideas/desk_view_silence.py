@@ -79,9 +79,9 @@ def _level_words(root: str, high: str, low: str) -> str:
     if call and put:
         return f"a candle closing above {high} or below {low} can start an option alert"
     if call:
-        return f"a candle closing above {high} can start a call alert; below {low} is recorded on paper only"
+        return f"a candle closing above {high} can start a call alert unless NIFTY trends down; below {low} is recorded on paper only"
     if put:
-        return f"a candle closing below {low} can start a put alert; above {high} is recorded on paper only"
+        return f"a candle closing below {low} can start a put alert unless NIFTY trends up; above {high} is recorded on paper only"
     return f"a candle closing above {high} or below {low} is recorded on paper only, no alert"
 
 

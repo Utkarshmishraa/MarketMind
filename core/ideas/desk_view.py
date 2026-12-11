@@ -526,9 +526,9 @@ def index_level_why(root: str) -> str:
     if call and put:
         return "An option alert can fire when a candle closes above the high or below the low of the last session."
     if call:
-        return "A call alert can fire on a close above the last session's high. A close below its low is paper only."
+        return "A close above the last session's high can raise a call alert unless NIFTY trends down. Below its low is paper only."
     if put:
-        return "A put alert can fire on a close below the last session's low. A close above its high is paper only."
+        return "A close below the last session's low can raise a put alert unless NIFTY trends up. Above its high is paper only."
     return "A close past the last session's high or low is recorded on paper only: no alert."
 
 

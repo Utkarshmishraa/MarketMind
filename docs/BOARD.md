@@ -5,19 +5,20 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 11 Dec 2026 09:01 IST (after `77e878e8e`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 11 Dec 2026 09:38 IST (after `154193e62`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 1 | 1 | 14 |  |
+| Claude | 1 | 1 | 2 | 14 | 1 |
+| Codex |  | 2 |  |  |  |
 | User |  |  |  | 2 |  |
-| **All (19)** | **1** | **1** | **1** | **16** | **0** |
+| **All (23)** | **1** | **3** | **2** | **16** | **1** |
 
 **In Progress:** T-4386 (Claude)
 
-**In Review:** T-4385 (Claude)
+**In Review:** T-4385 (Claude), T-4404 (Codex), T-4406 (Codex)
 
-**Blocked:** T-4387 (Claude)
+**Blocked:** T-4387 (Claude), T-4395 (Claude)
 <!-- status:end -->
 
 ## Tickets
@@ -33,7 +34,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4392 | P1 · Unplanned service restarts and capture gaps | Claude | TODO | 10 Dec: 30 unplanned service restarts, session recorded 52%, one 1-minute bar gap. Find the cause per restart (deploy, memory, watchdog, machine) from the incident records; done when a normal day has none unexplained. |
 | T-4393 | P1 · Failed jobs and a broker permission error | Claude | TODO | System shows 6 failed job runs in 24 h (regime_live_check, session_options among them) and broker logs 'Isin map update failed: PermissionError'. Done when each is fixed or removed and System shows no failed run. |
 | T-4394 | P2 · Slow reads | Claude | TODO | news event classes 2.9 s, ideas event risk 2.1 s, chart 1.1 s, news 1.1 s, signal decision 0.9 s. Done when System shows none over budget. |
-| T-4395 | P2 · 2027 market holiday list | Claude | TODO | System: 2027 session list missing. Add from the NSE circular with URL, title and date retrieved, before 31 Dec 2026. |
+| T-4395 | P1 - 2027 market holiday list: alerts blocked from 1 January | Claude | BLOCKED: NSE has not published the 2027 holiday circular (searched 11 Dec 2026); check again each week, deadline 31 Dec. Third-party lists disagree: not used | System: 2027 session list missing. Add from the NSE circular with URL, title and date retrieved, before 31 Dec 2026. Priority raised from P2 to P1 at owner request, 11 Dec 2026: the app reports no new alerts from 1 January 2027 until the verified 2027 session list is added. Release deadline: before 1 January 2027 IST. Claude retains ownership. Acceptance: add the primary-source NSE calendar with URL, title and retrieval date; verify 2027 trading-day and holiday behavior with targeted session tests and confirm the missing-calendar alert cutoff is resolved after deployment. Preserve fail-closed behavior on unverified days; do not bypass the calendar guard. |
 | T-4396 | P2 · Storage over its keep limits and low space on D: | Claude | TODO | 63 GB free (floor 60). Raw capture 13.6 GB (18 sessions, keep 3), option chain snapshots and live ticks over their limits; last restore test and archive copy skipped by market hours. |
 | T-4397 | P2 · Compact the Docker disk after the close | User | TODO | About 79 GB only comes back with Docker stopped. |
 | T-4398 | P2 · Ideas page is still noisy | Claude | TODO | 'Market mood: not measured yet' repeats on every card and 13 holding reviews crowd Info. Done when unmeasured lines are not repeated and holding reviews sit in one group. |
@@ -42,6 +43,10 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4401 | P3 · Cut code size | Claude | TODO | About 320k lines of Python and 278k of tests. Find what nothing uses after the AI and research removals and delete it with its tests. |
 | T-4402 | P3 · Docs still describe the old market-hours deploy block | Claude | TODO | docs/COMMANDS.md and .claude/skills/mm-deploy/SKILL.md; deploy/ops.conf DEPLOY_SESSION_HOLD=0 is the current rule. |
 | T-4403 | P3 · Quick pre-push check fails on a board-only commit | Claude | TODO | 11 Dec: 'guards - collection failed' blocked a docs push although mm.ps1 guards and the release gate passed on the same commit. Done when a board-only commit pushes without a full gate. |
+| T-4404 | P3 - Retire orphaned channel-ideas presentation model | Codex | IN REVIEW; Codex's removal reviewed by Claude; in this release | Follow-up caller audit corrected initial impact: channel-ideas-model.js has no imports/callers in tracked code; raw-time formatter and obsolete AI label are dead code, not live UI defects. Delete core/web/components/desk/channel-ideas-model.js rather than repair unused behavior. Acceptance: no caller references; module removed; existing screen source tests pass. Tests: t4299-ideas-phone-first-screen Vitest test; tracked caller search; mm guards and impact. Claude peer review and merge requested. Isolated checkout D:/workspace/MarketMind-codex-channel-time based on 154193e62 because original Git metadata is read-only. WSL currently denies access. Prepared one-file deletion on branch codex/channel-time-20261211 in D:/workspace/MarketMind-codex-channel-time, base 154193e62. Independent peer review: ced7a45a5 removed card/tests; no tracked direct or dynamic callers remain. Static checks PASS: diff whitespace, no remaining exported-name callers, Desk directory scan invariant. Commit attempt failed exit 1; no hook bypass. WSL guards explicitly failed E_ACCESSDENIED (and would inspect only base while uncommitted); Vitest, guards, impact and cleanup are NOT passed. Claude: review staged deletion, run required tests/guards/precheck, commit and merge through normal lead workflow. Nothing deployed. |
+| T-4405 | P2 - Remove misleading AI attribution from channel evidence | Claude | SUPERSEDED | SUPERSEDED by T-4404. Caller audit confirmed the obsolete AI label is in an orphaned module, so no live UI defect is established. Remove the unused model with T-4404 instead of changing its labels. |
+| T-4406 | P1 - S1 - Family eligibility cache misses committed WAL changes | Codex | IN REVIEW; Codex's fix reviewed by Claude, tests pass; live check after deploy | Independent review reproduced on isolated SQLite WAL database: after priming paper_families and committing an external demotion without checkpoint, main database mtime stays unchanged, states sees F, cached paper_families remains empty. core/ideas/family_standing.py caches paper_families and views on main-file mtime; refresh clears only its own process. Live option lane reads this eligibility. Scope: family_standing.py and tests/test_family_standing.py. Acceptance: external committed demotions AND promotions refresh eligibility and display without requiring checkpoint; keep connections open in regression. Trading/eligibility owner Claude; Codex peer review requested. Coordinate with T-4387, but cache correctness is independent of promotion-policy choice. Test: `WSL targeted core/ideas/tests/test_family_standing.py with external WAL writer regression; architecture guards and impact precheck`. Owner 11 Dec: Claude resting; Codex takes over fixes. Isolated worktree D:/workspace/MarketMind-t4406, base 154193e62; targeted correctness fix only, no promotion-policy change. Independent review required. |
+| T-4407 | P2 · [perf] read news over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read news 503 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 11 Dec 09:20 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 <!-- dates:start -->
 ## When each ticket changed status
 
@@ -68,4 +73,8 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4401 | 2026-12-11 |  |  |  |
 | T-4402 | 2026-12-11 |  |  |  |
 | T-4403 | 2026-12-11 |  |  |  |
+| T-4404 | 2026-12-11 | 2026-12-11 | 2026-12-11 |  |
+| T-4405 | 2026-12-11 |  |  | 2026-12-11 |
+| T-4406 | 2026-12-11 | 2026-12-11 | 2026-12-11 |  |
+| T-4407 | 2026-12-11 |  |  |  |
 <!-- dates:end -->

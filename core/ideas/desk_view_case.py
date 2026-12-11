@@ -176,10 +176,11 @@ def level_case(root: str, high: float, low: float) -> dict:
     from shared.contracts.kite_names import INDEX_LABELS
     name = INDEX_LABELS.get(root, root)
     from ideas import family_standing
-    why = [f"A {word} alert can fire when a {name} candle closes {where} {level:,.2f}, the last session's {end}."
+    why = [f"A {word} alert can fire when a {name} candle closes {where} {level:,.2f}, the last session's {end}, unless NIFTY trends {against}."
            if family_standing.level_alerts(root, side) else
            f"A {name} close {where} {level:,.2f}, the last session's {end}, is paper only: no {word} alert."
-           for side, word, where, level, end in (("CE", "call (CE)", "above", high, "high"), ("PE", "put (PE)", "below", low, "low"))]
+           for side, word, where, level, end, against in (("CE", "call (CE)", "above", high, "high", "down"),
+                                                          ("PE", "put (PE)", "below", low, "low", "up"))]
     return {"why": why,
             "levels": [x for x in (_level("ce", "CE above", high, "last session high"),
                                    _level("pe", "PE below", low, "last session low")) if x],

@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
-| broker | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
+| ai | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
-| jobs | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
-| market-data | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
-| trades | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
-| web | `3bb3e18b` | 11 Dec 08:43 IST | deploy/gate of 3bb3e18b, check passed |
+| ideas | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| jobs | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| market-data | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| trades | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| web | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 11 Dec 09:16 IST · `77e878e8` · deployed, check passed · T-4385
 - 11 Dec 08:43 IST · `3bb3e18b` · deployed, check passed · every service at 3bb3e18b; no ticket names this commit
 - 11 Dec 07:46 IST · `3a956072` · collector deployed, check passed · collector at 3a956072; no ticket names this commit
 - 11 Dec 07:45 IST · `3a956072` · deployed, check passed · every service at 3a956072; no ticket names this commit
 - 11 Dec 06:31 IST · `6f654f55` · deployed, check passed · every service at 6f654f55; no ticket names this commit
-- 11 Dec 06:24 IST · `9e56abee` · deployed, check passed · every service at 9e56abee; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (10):
+**Open P0/P1 tickets** (12):
 
 - T-4385 P0 (in review): Ideas page promises alerts that will not come
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
@@ -37,7 +37,9 @@
 - T-4391 P1 (todo): A position with no stop order at Kite must stand out
 - T-4392 P1 (todo): Unplanned service restarts and capture gaps
 - T-4393 P1 (todo): Failed jobs and a broker permission error
+- T-4395 P1 (blocked): 2027 market holiday list: alerts blocked from 1 January
 - T-4400 P1 (todo): Send an export of Arjun's chat
+- T-4406 P1 (in review): Family eligibility cache misses committed WAL changes
 
 **Waits on the owner** (3; the Development page's Needs you rule):
 

@@ -235,7 +235,7 @@ function Initialize-MmDataVolumes {
     # T-4337: after a WSL restart the D: bind folders the broker writes (the Kite env file, the market config) show root:root
     # 0775 to uid 10001 and the credential save fails. Hand the top folder to the broker uid again on every up, at the same
     # mode (never wider, never recursive: the secret files inside keep their own owner and mode).
-    $binds = @('server-state', 'server-candles/config')
+    $binds = @('server-state', 'server-candles/config', 'server-candles/tickers')
     $bindMounts = @(); $bindFix = @()
     foreach ($b in $binds) {
         $hostDir = Join-Path $DataRoot $b
