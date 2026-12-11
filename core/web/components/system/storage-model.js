@@ -206,7 +206,7 @@ export const STORE_KIND = Object.freeze({
   'market-events': 'market', 'backtest-cache': 'market',
   decisions: 'decisions', evidence: 'decisions', 'paper-ledger': 'decisions', trades: 'decisions', 'engine-signals': 'decisions',
   'day-checks': 'decisions',
-  'ai-news': 'news', 'ai-knowledge': 'news', 'ai-app': 'news', 'server-news': 'news',
+  'ai-news': 'news', 'ai-app': 'news', 'server-news': 'news',
   'operations-log': 'ops', 'operations-archive': 'ops', 'job-history': 'ops', 'session-exports': 'ops',
   'upgrade-copies': 'copies',
 });
