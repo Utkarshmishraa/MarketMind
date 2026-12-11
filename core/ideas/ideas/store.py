@@ -18,7 +18,7 @@ from ideas.ideas.idea_rows import bar_minutes
 from ideas.ideas.entries import late_words
 from ideas.ideas.messages import IDEA_LINES_KEY, LATE_DETAIL_KEY, MISSED_DETAIL_KEY, action_head, exit_plan_line, render
 from ideas import family_standing
-from ideas.ideas import my_strategies, paper_only, paper_trials
+from ideas.ideas import my_strategies, paper_trials
 from shared.contracts.kite_names import index_root
 from shared.session import IST
 from ideas.inbox import ALERT_ONLY, Inbox
@@ -512,8 +512,7 @@ class IdeaStore(IdeaMigrationsMixin, MarketRowsMixin, OfferChecksMixin, Position
                     # D-013 (owner 12 Nov 2026): also the 44 EMA paper ideas (observe mode stores them silent with the
                     # paper_trial reason; they used to raise nothing). A submit-mode engine idea stays a normal card.
                     # owner 19 Nov 2026: not a paper only family (ideas/family_standing): measured and shown, no alert at all
-                    watched = not test and (idea.silent_reasons.get("*") or {}).get("reason") == paper_only.WATCH_SILENT
-                    trial = watched or not test and not (idea.silent_reasons.get("*") or {}).get(family_standing.SILENT_KEY) and (
+                    trial = not test and not (idea.silent_reasons.get("*") or {}).get(family_standing.SILENT_KEY) and (
                         idea.family in paper_trials.FAMILIES or (
                             paper_trials.is_trial(idea.family)
                             and (idea.silent_reasons.get("*") or {}).get("reason") == paper_trials.SILENT_REASON))
@@ -591,9 +590,8 @@ class IdeaStore(IdeaMigrationsMixin, MarketRowsMixin, OfferChecksMixin, Position
                     if late_entry is not None:   # T-3110: 'Late by N min. Entry was X, price now Y' leads the alert
                         message = f"{late_entry.get('message')}\n{message}"
                     if trial:
-                        label = paper_only.WATCH_LABEL if watched else paper_trials.LABEL
-                        note = f" · {label}{note}"
-                        message = f"{label}: measured on paper, not an entry to take.\n{message}"
+                        note = f" · {paper_trials.LABEL}{note}"
+                        message = f"{paper_trials.LABEL}: measured on paper, not an entry to take.\n{message}"
                     late_notice = None
                     if event.type in self.EARLY_NOTICE_TYPES and not test and ready_cfg is not None:
                         # T-2402 (live 2 Nov: WATCHLIST / APPROACHING shown 44-178 min after their bar, replayed when a
@@ -663,8 +661,8 @@ class IdeaStore(IdeaMigrationsMixin, MarketRowsMixin, OfferChecksMixin, Position
                         lines.append(said["line"])
                         event.detail.setdefault(alert_confidence.DETAIL_KEY, {**said, "tier": alert_confidence.ALL_TIERS})
                     if trial:
-                        lines.append(label)
-                        payload["paper_trial"] = {"label": label, "ticket": None if watched else paper_trials.silent_reason(idea.family)["ticket"]}
+                        lines.append(paper_trials.LABEL)
+                        payload["paper_trial"] = {"label": paper_trials.LABEL, "ticket": paper_trials.silent_reason(idea.family)["ticket"]}
                     if not test and not trial and event.type in ENTRY_TYPES and idea.kind == "OPTION" and idea.stop is not None:   # owner 7 Nov: levels are the plan; on the alert, the card and the message
                         exit_line = exit_plan_line(list(idea.targets or ()), float(idea.stop), idea.exit_state.get(HOLD_UNTIL))
                         lines.append(exit_line)

@@ -294,28 +294,47 @@ def test_switched_off_the_lane_is_exactly_as_before(store):
     assert asyncio.run(runner.run_bar_close(_at(14, 35), deps)) == []
 
 
-def test_a_shock_held_to_paper_for_no_edge_still_tells_the_owner_as_a_watch_notice_never_a_buy_call(store):
-    """Owner 11 Dec 2026 ("I want both ideas, index and stocks"): with no studied edge the shock is recorded on paper and
-    the owner gets one watch notice (sound and banner), its follow-ups under the same words, and no option to take."""
+def test_a_shock_held_to_paper_for_no_edge_tells_the_owner_the_stock_plan_never_a_buy_call_and_follows_it(store):
+    """Owner 11 Dec 2026 ("the underlying and its details like entry, stop and target"): with no studied edge the shock is
+    recorded on paper and the owner gets one watch notice (sound and banner) with the stock's cash plan, then updates."""
     from ideas import alert_budget
     from ideas.alerts import facts
     from ideas.ideas import paper_only
+    from ideas.ideas.option_lane import watch_follow
     seen = {("PAGEIND", "PE"): _detect(_candles(_minutes(CRASH + 5)))}
     deps = _deps(store, _at(14, 35), seen, {})
     deps.edge_gate = lambda family, grade: "no studied edge"
     (result,) = asyncio.run(runner.run_bar_close(_at(14, 35), deps))
     assert result.state == "PAPER" and result.idea_id
-    with store.connect() as conn:
-        silent = conn.execute("SELECT json_extract(payload_json, '$.silent_reasons') FROM ideas WHERE idea_id=?",
-                              (result.idea_id,)).fetchone()[0]
-    assert paper_only.WATCH_SILENT in silent
     (paper_row,) = store.inbox.items(category="OPTION_IDEA")
-    assert facts.from_inbox(paper_row, None, _at(14, 35)) is None            # the paper idea itself raises nothing
+    assert facts.from_inbox(paper_row, None, _at(14, 35)) is None            # the paper option idea itself raises nothing
     (watch_row,) = store.inbox.items(category="STOCK_IDEA")
-    assert watch_row["payload"]["event_type"] == paper_only.WATCH_EVENT and watch_row["payload"]["idea_id"] == result.idea_id
-    assert watch_row["title"].startswith(paper_only.WATCH_LABEL) and "PAGEIND" in watch_row["title"]
-    assert "breaking down" in watch_row["title"] and not watch_row["payload"].get("contract")
-    cfg = alert_budget.load_config()
-    fact = facts.from_inbox(watch_row, cfg, _at(14, 35))
+    pay = watch_row["payload"]
+    plan = pay["detail"]["plan"]
+    assert pay["event_type"] == paper_only.WATCH_EVENT and pay["idea_id"] == result.idea_id and pay["kind"] == "EQUITY"
+    assert plan["side"] == "SELL" and plan["stop"] > plan["entry"] > plan["targets"][0] > plan["targets"][-1]
+    assert 1.0 <= plan["risk_pct"] <= 2.0 and len(plan["targets"]) == 3
+    assert watch_row["title"].startswith(paper_only.WATCH_LABEL) and "PAGEIND breaking down" in watch_row["title"]
+    assert f"stop {plan['stop']:,.2f}" in watch_row["title"] and not pay.get("contract")
+    fact = facts.from_inbox(watch_row, alert_budget.load_config(), _at(14, 35))
     assert fact is not None and fact.severity == alert_budget.ACTION and not fact.entry
 
+
+def test_the_watch_plan_follows_the_cash_price_target_one_then_the_stop_at_cost_never_twice():
+    from ideas.ideas.option_lane import paper, watch_follow
+    from datetime import datetime, timedelta
+    from ideas.clock import IST
+    from shared.contracts.bar import Bar
+    plan = paper.watch_plan(200.0, 199.0, "CE", [1.0, 1.5, 2.33])
+    assert plan == {"side": "BUY", "entry": 200.0, "stop": 198.0, "targets": [202.0, 203.0, 204.65], "risk_pct": 1.0}
+    start = datetime(2026, 12, 11, 11, 0, tzinfo=IST)
+
+    def bar(k, high, low, close=None):
+        return Bar(start + timedelta(minutes=k), 200.0, high, low, close or (high + low) / 2, 10.0)
+    bars = [bar(0, 200.5, 199.5), bar(1, 202.2, 200.2), bar(2, 201.0, 199.9), bar(3, 200.5, 199.9)]   # T1, then back to the entry
+    got = watch_follow.walk(plan, bars, start, start + timedelta(minutes=10))
+    assert [g[0] for g in got] == ["TARGET_1_HIT", "STOP_TRAILED", "STOP_HIT"] and got[2][1] == 200.0
+    assert watch_follow.walk(plan, bars, start, start + timedelta(minutes=10)) == got            # the same walk, the same rows
+    assert [g[0] for g in watch_follow.walk(plan, bars[:2], start, start + timedelta(minutes=2))] == ["TARGET_1_HIT", "STOP_TRAILED"]
+    assert [g[0] for g in watch_follow.walk(plan, [bar(0, 200.5, 197.9)], start, start + timedelta(minutes=5))] == ["STOP_HIT"]
+    assert watch_follow.walk(plan, bars, start, start) == []                                      # an unfinished minute counts for nothing

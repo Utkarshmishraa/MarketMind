@@ -17,8 +17,8 @@ LANE_REASON = "Paper: this rule is being measured before it alerts"
 LANE_SILENT = "lane_paper"   # the idea's silent reason (Idea.silent_reasons["*"]) of a lane source in paper mode
 LANE_MODE = "paper"          # = option_lane.watch.PAPER_MODE: the lane facts' ``mode`` of such a row
 # Owner 11 Dec 2026 ("I want both ideas, index and stocks"): a stock shock held to paper (no studied edge) also tells the
-# owner as a watch notice, and its later events reach the inbox under the same words. Never a buy call.
-WATCH_SILENT = "stock_watch"
+# owner as a watch notice with the stock's own entry, stop and targets (option_lane/paper.watch_plan), followed on the
+# cash price by option_lane/watch_follow.py. Never a buy call.
 WATCH_LABEL = "Watch only, not a buy call"
 WATCH_EVENT = "STOCK_WATCH"
 # T-4012 (19 Nov 2026 scorecard: 57 % of lane decisions were refused or missed and carried no levels, so no refusal could
@@ -46,7 +46,7 @@ def lane_paper(item: dict) -> bool:
     if isinstance(lane, dict) and lane.get("mode") == LANE_MODE:
         return True
     silent = item.get("silent_reasons") if isinstance(item.get("silent_reasons"), dict) else {}
-    return isinstance(silent.get("*"), dict) and silent["*"].get("reason") in (LANE_SILENT, REFUSED_SILENT, WATCH_SILENT)
+    return isinstance(silent.get("*"), dict) and silent["*"].get("reason") in (LANE_SILENT, REFUSED_SILENT)
 
 
 def applies(item: dict) -> bool:
