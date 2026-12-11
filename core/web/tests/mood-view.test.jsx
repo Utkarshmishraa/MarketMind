@@ -96,10 +96,11 @@ describe('the idea row chip and the batched reads', () => {
 
   it('shows the underlying mood beside the row and never changes its band, status or chips', () => {
     const plain = html(null);
-    const withChip = html(STOCK_MOOD);
+    const withChip = html({...STOCK_MOOD, record: {label: {text: "Measured on 30 sessions"}}});
+    expect(html(STOCK_MOOD)).toBe(plain);
     expect(plain).not.toContain('Market mood');
     // T-3812: the row chip says the mood only; what it was read from is in the case's Market mood card
-    expect(withChip).toContain('Market mood: Not enough data · not measured yet<');   // T-3828: the mood's record goes with it
+    expect(withChip).toContain('Market mood: Not enough data<');   // T-3828: the mood's record goes with it
     expect(withChip).not.toContain('1 of 6 parts');
     const strip = s => s.replace(/<span data-testid="desk-row-mood">.*?<\/span><\/span>/, '');
     expect(strip(withChip)).toBe(plain);
@@ -115,7 +116,7 @@ describe('the idea row chip and the batched reads', () => {
     const sections = [{id: 'act', title: 'Act now', open: true, rows: [row, {...row, key: 'idea:2'}]}];
     const out = renderToStaticMarkup(<QueryClientProvider client={client}>
       <DeskRows sections={sections} now={Date.parse('2026-11-16T10:20:00+05:30')} selected={null} onSelect={() => {}} /></QueryClientProvider>);
-    expect(out.match(/Market mood: Not enough data/g)).toHaveLength(2);
+    expect(out).not.toContain("Market mood: Not enough data");
     const reads = client.getQueryCache().getAll().filter(q => String(q.queryKey[1]).startsWith('/api/ideas/mood/stocks'));
     expect(reads.map(q => q.queryKey[2])).toEqual(['TCS']);   // one stocks read for both rows
   });

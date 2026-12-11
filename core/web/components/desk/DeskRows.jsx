@@ -19,13 +19,13 @@ export const rowUnderlying = row => moodSymbol(row.underlying || row.case?.chart
 const UNREAD = Object.freeze({});   // a failed mood read: the row shows 'not available'
 const moodOf = (moods, row) => moods[rowUnderlying(row)] || (moods.failed && rowUnderlying(row) ? UNREAD : null);
 
-function RowMood({mood}) {
-  const v = moodView(mood);
+function RowMood({view: v}) {
   return v ? <Chip tone={v.chip.tone} title={v.chip.title} data-mood-chip="">{v.chip.text}</Chip> : <MoodBadge mood={null} unavailable />;
 }
 
 export function DeskRow({row, now, selected, onSelect, mood = null}) {
   const tone = toneOf(row.status);
+  const view = mood ? moodView(mood) : null;
   return <li className={styles.item} data-testid="desk-row" data-key={row.key} data-band={row.band} data-group={row.group}
     data-measured={isMeasuredOnly(row) ? 'true' : undefined}>
     <div className={styles.line} data-row-card="">
@@ -42,7 +42,8 @@ export function DeskRow({row, now, selected, onSelect, mood = null}) {
           <span key={l} className={styles.lineText}>{l}</span>)}</span> : null}
         {/* T-3747: the underlying's market mood, a labelled chip beside the row (information only, never its band or status) */}
         {/* T-3812: the chip says the mood only; what it was read from is in the case's Market mood card */}
-        {mood ? <span data-testid="desk-row-mood"><RowMood mood={mood} /></span> : null}
+        {/* T-4398: an unmeasured mood is noise on a row (it stays in the case); a failed read still says so */}
+        {mood && (!view || view.measured) ? <span data-testid="desk-row-mood"><RowMood view={view} /></span> : null}
       </button>
     </div>
   </li>;
