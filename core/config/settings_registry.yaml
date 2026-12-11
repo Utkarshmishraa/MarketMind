@@ -9830,7 +9830,7 @@ settings:
     kind: yaml
     file: core/config/family_standing.yaml
     path: paper_only
-  default: []
+  default: [{"family": "MY_DEMA_10_20_15_BREAKDOWN", "decided": "owner, 11 Dec 2026: silence them for now", "after": "2026-12-11", "basis": "292 paper option trades to 11 Dec: -0.28 R, -704 per lot after costs (its test said +0.20 R on 30)"}, {"family": "MY_EMA_9_20_30_BREAKOUT", "decided": "owner, 11 Dec 2026: silence them for now", "after": "2026-12-11", "basis": "275 paper option trades to 11 Dec: -0.17 R, -759 per lot after costs (its test said +0.06 R on 61)"}, {"family": "MY_EMA_9_20_45_BREAKOUT", "decided": "owner, 11 Dec 2026: silence them for now", "after": "2026-12-11", "basis": "199 paper option trades to 11 Dec: -0.13 R, -597 per lot after costs (its test said +0.23 R on 60)"}]
   label: Paper only rule families (the owner's list)
   meaning: 'Owner 19 Nov 2026 21:00 (he accepted the lead''s recommendation, item 1 of the alert scorecard of 19 Nov 2026): the four rule families that lose on the measured record run on paper only while fixes are tested. A listed family keeps running, its ideas are still recorded and scored in the paper ledger and labelled "Paper only: no edge yet" on Ideas and in the Day review with their measured record, but it raises no takeable alert: no sound, no Chrome notification, no Take now row. It leaves the list only by an owner edit made after its paper record, on the sessions after `after`, passes the gate (ideas/family_standing.gate_passed: the paper part of the proof rule, ideas.yaml card_readiness type_proof_*). Never automatic.'
   unit: list

@@ -24,13 +24,25 @@
 # sessions, so none is added. The families of the old engine (15 Oct - 6 Nov, replaced by the lane) are outside `record_since`.
 schema_version: 1
 # Owner 11 Dec 2026 ("no such limit... make sure such alerts do reach as idea... if there is any other restriction remove
-# it too"): nothing is held to paper. Off: the automatic demotion, the paper-only list (DEMA 15 breakdown, 44 EMA, EMA
+# it too"): nothing is held to paper except the three setups listed below (owner, same night: "silence them for now"). Off: the automatic demotion, the paper-only list (DEMA 15 breakdown, 44 EMA, EMA
 # 9/20/30 and 45, strong running trend: all lost on their paper record) and the live-edge rule below. Each idea still shows
 # its grade and record. Their history is in git.
 auto_demote:
   enabled: false
   record_since: "2026-11-09"
-paper_only: []
+paper_only:
+  - family: MY_DEMA_10_20_15_BREAKDOWN
+    decided: "owner, 11 Dec 2026: silence them for now"
+    after: "2026-12-11"
+    basis: "292 paper option trades to 11 Dec: -0.28 R, -704 per lot after costs (its test said +0.20 R on 30)"
+  - family: MY_EMA_9_20_30_BREAKOUT
+    decided: "owner, 11 Dec 2026: silence them for now"
+    after: "2026-12-11"
+    basis: "275 paper option trades to 11 Dec: -0.17 R, -759 per lot after costs (its test said +0.06 R on 61)"
+  - family: MY_EMA_9_20_45_BREAKOUT
+    decided: "owner, 11 Dec 2026: silence them for now"
+    after: "2026-12-11"
+    basis: "199 paper option trades to 11 Dec: -0.13 R, -597 per lot after costs (its test said +0.23 R on 60)"
 
 # Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): only a family with an edge may raise a LIVE idea
 # (family_standing.edge_hold, one rule for the options lane and the idea engine). An edge is the research library grade

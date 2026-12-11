@@ -53,7 +53,14 @@ def ledger(tmp_path):
     return ledger
 
 
-def test_the_shipped_list_is_exactly_the_families_the_owner_named_each_with_its_basis():
+def test_the_shipped_file_silences_exactly_the_three_losing_setups():
+    cfg = fs.load(fs.DEFAULT_CONFIG)
+    assert not cfg.problems and not cfg.edge_on and not cfg.auto
+    assert set(cfg.owner) == {"MY_DEMA_10_20_15_BREAKDOWN", "MY_EMA_9_20_30_BREAKOUT", "MY_EMA_9_20_45_BREAKOUT"}
+    assert all(v["decided"].startswith("owner, 11 Dec 2026") and v["basis"] for v in cfg.owner.values())
+
+
+def test_the_holding_list_names_each_family_with_its_basis():
     cfg = fs.load()
     assert not cfg.problems and set(cfg.owner) == FOUR | {"MY_STRONG_RUNNING_TREND"}   # owner 11 Dec 2026: lost on recorded option quotes
     assert cfg.auto and cfg.since == "2026-11-09"
