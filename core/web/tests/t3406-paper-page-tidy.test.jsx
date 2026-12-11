@@ -5,9 +5,7 @@
 // banner's ALL-CAPS source label not repeated on every card. Fixture bodies only; fails on the old code.
 import {describe, expect, it} from 'vitest';
 import {paperTodayView} from '../components/paper-ledger/paper-today';
-import {checkName, confirmationRows} from '../components/paper-ledger/performance-model';
 import {HIT_LABEL, paperKpis, withoutPageLabel} from '../components/paper-ledger/paper-board';
-import {familyName} from '../components/backtesting/model';
 import {simulationLabel} from '../components/paper-ledger/model';
 
 const row = (family, over = {}) => ({idea_id: `${family}-1`, state: 'closed', symbol: 'SIMSTOCK', label: 'SIMSTOCK NOV 100 CE', family, kind: 'OPTION',
@@ -25,30 +23,12 @@ describe('T-3406 setup names', () => {
     expect(titles).toContain('Breakout');
     expect(titles.join(' ')).not.toMatch(/ema 9 20 45/);
   });
-  it('a family with no server name reads in plain words, EMA kept', () => {
-    expect(familyName('INTRADAY_44EMA_PULLBACK')).toBe('44 EMA pullback (intraday)');
-    expect(familyName('STAGED_BREAKOUT')).toBe('Staged breakout');
-    expect(familyName('PULLBACK')).toBe('Pullback');
-  });
-});
-
-describe("T-3406 'What each check adds' in words", () => {
-  it('names each stamped check for a trader, never the code', () => {
-    const part = n => ({n, mean_net_r: null, sample: 'too few to judge'});
-    const inc = ['group:derivatives', 'loss_filter:cost_share', 'backtest_gate', 'intraday_regime', 'group:execution', 'group:new_thing']
-      .map(c => ({family: 'ALL', confirmation: c, base: part(10), passed: part(5), failed: part(5), delta_mean_net_r: null}));
-    const titles = confirmationRows({blocks: {PAPER_LIVE: {incremental: inc}}}).map(r => r.title);
-    expect(titles).toEqual(['Options data agrees', 'Costs a small share (loss filter)', 'Backtest check passed',
-      "Today's market type agrees", 'Good spread and liquidity', 'New thing']);
-    expect(titles.join(' ')).not.toMatch(/group |loss filter cost|backtest gate|_/);
-    expect(checkName('market_now')).toBe('Market moving the same way');
-  });
 });
 
 describe('T-3406 tiles and the repeated banner', () => {
   it('the Target 1 tile has a short label; the full sentence is its help', () => {
     const live = {status: 'OK', recent: {weeks: 4, net_rupees_1_lot_total: -100, priced: 1, calls: 1, score: {status: 'OK', hit_rate: 0.37, break_even_after_costs: 0.61}}};
-    const hit = paperKpis({live, replay: {status: 'OK', cells: []}}).find(k => k.id === 'hit');
+    const hit = paperKpis({live}).find(k => k.id === 'hit');
     expect(hit.label).toBe(HIT_LABEL);
     expect(HIT_LABEL.length).toBeLessThanOrEqual(16);
     expect(hit.help).toMatch(/target 1 before the stop/);

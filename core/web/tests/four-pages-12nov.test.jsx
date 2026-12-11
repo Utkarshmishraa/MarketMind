@@ -15,8 +15,6 @@ import {nextAction, planLine} from '../components/trades/trades-extras';
 import {OpenRow} from '../components/trades/TradesList';
 import {safeVerdict} from '../components/system/safe-verdict';
 import {SafeToTrade} from '../components/system/HealthView';
-import {edgeRows, experimentalRows, stressRows, winningNow} from '../components/backtesting/winning-now';
-import {winningCard} from '../components/backtesting/FamiliesTab';
 
 const CODE = /\bT-\d|\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
@@ -163,24 +161,3 @@ const FAM = [
   {key: 'VWAP-SHORT', name: 'VWAP · SHORT', grade: 'PROVEN', badge: {word: 'Proven'}, result: '+₹300', trades: '120', raw: {recent: {last_60: {expectancy_rs: -40}}}},
   {key: 'GAP-LONG', name: 'Gap · LONG', grade: 'NO EDGE', badge: {word: 'No edge'}, result: '-₹20', trades: '50', raw: {}},
 ];
-describe('Backtest: winning now', () => {
-  it('shows the options lane under the stress model, the newest result once', () => {
-    const rows = stressRows(STRATEGIES);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({label: 'Options lane · Router plan', value: 'Loses under stress', level: 'act', wins: false});
-    expect(rows[0].sentence).toMatch(/746 trades/);
-  });
-  it('splits the edges by their last 60 sessions and lists the experimental scenarios', () => {
-    expect(edgeRows(FAM).map(r => [r.label, r.value])).toEqual([['Opening range · LONG', 'Winning now'], ['VWAP · SHORT', 'Edge, not lately']]);
-    expect(experimentalRows(STRATEGIES).map(r => [r.label, r.value])).toEqual([['Scenario S2', 'Experimental · on']]);
-  });
-  it('builds the card: one winning ranks watch (UI spec RR4: research is never act-now); says so when the lane is unread', () => {
-    const w = winningNow({rows: FAM, strategies: STRATEGIES});
-    expect(w).toMatchObject({winning: 1, chip: '1 winning', urgency: 'watch'});
-    expect(w.lines.map(l => l.value).join(' ')).not.toMatch(CODE);
-    const unread = winningNow({rows: FAM, strategies: null, strategiesFailed: 'no answer'});
-    expect(unread.lines.at(-1)).toMatchObject({label: 'Options lane', value: 'Could not be read'});
-    expect(winningCard({rows: FAM, strategies: STRATEGIES, loading: true})).toBeNull();
-    expect(winningCard({rows: FAM, strategies: STRATEGIES}).title).toBe('Winning now');
-  });
-});

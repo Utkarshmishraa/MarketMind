@@ -212,7 +212,11 @@ def test_the_exception_refuses_7_nov_if_it_were_a_session_and_a_malformed_or_unv
 def test_both_ways_to_change_the_collector_ask_the_one_rule_and_nothing_else_got_the_exception():
     mm = (ROOT / "scripts" / "mm.ps1").read_text(encoding="utf-8")
     run_docker = (ROOT / "deploy" / "docker" / "Run-Docker.ps1").read_text(encoding="utf-8")
-    assert "Get-CollectorDeployHold" in mm and "Get-CollectorDeployHold -Now $Now" in run_docker
+    assert "Get-DeployHold -Collector" in mm and "Get-DeployHold -Now $Now -Collector" in run_docker
+    # owner 11 Dec 2026: the deploy hold is the one collector rule, lifted only by deploy/ops.conf DEPLOY_SESSION_HOLD=0
+    holds = (ROOT / "deploy" / "docker" / "MarketHoursHold.ps1").read_text(encoding="utf-8")
+    assert "Get-CollectorDeployHold -Now $Now } else { Get-ChangeFreezeHold -Now $Now }" in holds
+    assert "['DEPLOY_SESSION_HOLD'])\" -eq '0'" in holds
     assert "COLLECTOR_SESSION_DEPLOY_ON" not in mm + run_docker              # the date has one reader: mm_policy
     # the collector's rest stays on the plain freeze
     rest = run_docker[run_docker.index("if ($Action -eq 'feed-down' -and $Stack -eq 'prod')"):]
@@ -262,7 +266,7 @@ def test_the_morning_start_is_idempotent_logs_each_action_retries_with_back_off_
     down = []   # nothing runs (the night rest removed the containers)
     d = rc.start_step(state, new, T0, window=window(), rested="2026-10-28", rows=down, maintenance=False,
                       dry_run=False, launch=launched.append, state_dir=tmp_path)
-    assert d["action"] == "start" and launched == [rc.START_ARGV] and rc.START_ARGV[-2:] == ["start", "-NoWait"]
+    assert d["action"] == "start" and launched == [rc.START_ARGV] and rc.START_ARGV[-3:] == ["start", "-NoWait", "-Auto"]
     state = new; new = {}
     d = rc.start_step(state, new, T0 + 60, window=window("08:06"), rested="2026-10-28", rows=down, maintenance=False,
                       dry_run=False, launch=launched.append, state_dir=tmp_path)

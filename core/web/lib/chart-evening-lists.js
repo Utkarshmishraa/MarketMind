@@ -15,10 +15,13 @@ import {fixed} from '@/lib/ui-core/money.js';
 import {chartColor} from '@/lib/chart-palette';
 import {pickRow as pickFacts} from '@/lib/tomorrow-watchlist';
 import {istClock, istDateWeekday} from '@/lib/ist-format';
-import {tierWords} from '@/components/backtesting/research-rules.js';
 import deskRows from './desk-logic/desk-rows.js';
 import {isIndexSymbol} from '@/components/chart/quick-contract';
 import {indexName} from '@/lib/indices';
+
+const TIERS = {PROVEN: ['Proven', 'act'], 'SMALL EDGE': ['Small edge', 'watch'], 'NO EDGE': ['No edge', 'info'],
+  'NOT SCORED YET': ['Not scored yet', 'info']};   // T-3433: a line not scored yet is never graded
+const tierWords = t => TIERS[t] || ['Not scored', 'unknown'];
 
 export const TONIGHT_ID = 'tonight-list';
 export const PROVISIONAL_ID = 'provisional-list';

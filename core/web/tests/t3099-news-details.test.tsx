@@ -8,10 +8,10 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {capturedText, countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, mapStory, NEWS_PAGE_SIZE, pageLimit} from '../components/ai/news/model';
-import {groupBySymbol} from '../components/ai/news/priority';
-import {ROWS_IN_CARD} from '../components/ai/news/news-screens';
-import {HEADLINE_ONLY_NOTE, StoryFull, StoryRows} from '../components/ai/news/NewsBoard';
+import {capturedText, countLine, FIRST_OFFSETS, FIRST_PAGE_SIZE, mapFeed, mapStory, NEWS_PAGE_SIZE, pageLimit} from '../components/news/model';
+import {groupBySymbol} from '../components/news/priority';
+import {ROWS_IN_CARD} from '../components/news/news-screens';
+import {HEADLINE_ONLY_NOTE, StoryFull, StoryRows} from '../components/news/NewsBoard';
 import {getMarketNews} from '../lib/api-client';
 import {newsQuery} from '../hooks/useNews';
 
@@ -107,7 +107,7 @@ describe('T-3099 more stories', () => {
   });
   it('the page opens on every story on both tabs: the linked-only box (India only) starts clear and the first read asks for all', async () => {
     // T-3380: on the drawn board and its first read (it was a text match over NewsBoard's useState line)
-    const {default: NewsBoard} = await import('../components/ai/news/NewsBoard');
+    const {default: NewsBoard} = await import('../components/news/NewsBoard');
     const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
     for (const tab of ['india', 'world'] as const) {
       const client = new QueryClient({defaultOptions: {queries: {retry: false, enabled: false}}});

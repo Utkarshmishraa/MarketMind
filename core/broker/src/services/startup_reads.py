@@ -21,7 +21,7 @@ BROKER_READS: tuple[tuple[str, str], ...] = (
     ("trade_journal", "/kite/trade-journal"),                  # Chart (stored fills; never calls Kite, T-1770)
     ("news_dashboard", "/news?" + NEWS.format(hours=24, limit=20)),
     ("news_page", "/news?" + NEWS.format(hours=72, limit=60)),
-    # T-3292: the News page's first read, its India tab (core/web/components/ai/news, lib/api-client.js getMarketNews:
+    # T-3292: the News page's first read, its India tab (core/web/components/news, lib/api-client.js getMarketNews:
     # region IN, no US macro, two pages in one read, T-3268); the probe timed it 0.6-0.9 s right after a restart
     ("news_india", "/news?window_hours=72&region=IN&large_only=false&include_us_macro=false&min_sources=1&offset=0"
                    "&limit=120&refresh=false"),

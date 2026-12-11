@@ -7,7 +7,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {QueryClient, QueryObserver} from '@tanstack/react-query';
 import {openTradeRowsQuery} from '../hooks/useTradesView';
-import {positionSymbols} from '../components/ai/news/priority';
+import {positionSymbols} from '../components/news/priority';
 
 const rowA = {id: 1, symbol: 'NIFTY25NOV25400CE', underlying: 'NIFTY', qty: 75, account: {account: 'a'}};
 const rowB = {id: 2, symbol: 'BAJAJFINSV25DEC1880CE', underlying: 'BAJAJFINSV', qty: 250, account: {account: 'b'}};

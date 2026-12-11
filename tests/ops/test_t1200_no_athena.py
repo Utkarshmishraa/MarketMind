@@ -22,7 +22,6 @@ HISTORY = (
     "docs/architecture/target-2026-10/MASTER-SPEC.md",   # the frozen target specification
     "evidence/",                            # captured evidence
     "core/evidence/",                        # captured evidence (core)
-    "ai/docs/evaluation/knowledge_heldout_v1.json",   # frozen evaluation corpus (T-118 scores depend on its text)
 )
 SELF = "tests/ops/test_t1200_no_athena.py"
 

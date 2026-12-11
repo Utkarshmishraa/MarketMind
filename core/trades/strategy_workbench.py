@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -227,14 +228,20 @@ _EVENT_CACHE: dict[tuple, tuple[float, dict]] = {}
 _EVENT_LOCK = threading.Lock()
 
 
+SECTOR_LIST = "NIFTY 500"   # NSE's list whose industry column names a stock's sector
+
+
+def broker_base() -> str:
+    return os.getenv("SERVER_API_BASE_URL", "http://127.0.0.1:8000").strip().rstrip("/")
+
+
 _MEMBERS = IndustryMembers()   # T-4230: the one industry read (shared), also used by the ideas Desk strategy cards
 
 
 def _industry_of(root: str, today: date) -> str | None:
     """T-4219: a stock's NSE industry from the NIFTY 500 member list the Portfolio risk concentration reads
-    (pullback_read.sector_fact), read once a day; None when it is not known (an index, a name not on the list, a read
+    (portfolio_risk.sector_fact), read once a day; None when it is not known (an index, a name not on the list, a read
     that failed: never kept, asked again) so that no event is cut on doubt."""
-    from trades.pullback_read import SECTOR_LIST, broker_base
     return _MEMBERS.of(root, today, broker_base(), FEED_TIMEOUT_S, SECTOR_LIST)
 
 

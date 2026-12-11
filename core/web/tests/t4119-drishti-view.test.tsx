@@ -10,9 +10,9 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {drishtiCards} from '../components/ai/news/DrishtiView';
+import {drishtiCards} from '../components/news/DrishtiView';
 import {categoryRows, fitRows, fitTiles, freshnessRows, itemRows, kpiList, labelRows, LABEL_LINE, moodOf, nameRows, noteLines, recordRows, ret, retCell,
-  sampleLine, shareRows, viewState} from '../components/ai/news/drishti-view';
+  sampleLine, shareRows, viewState} from '../components/news/drishti-view';
 import {BODY} from './fixtures/drishti-body';
 import {drishtiQueryOptions} from '../hooks/useDrishtiIntel';
 import {pageTabs} from '../components/shell/nav';
@@ -155,7 +155,7 @@ describe('T-4119 the Drishti view in plain words', () => {
     expect(html).toContain('data-tile="next_1"');
     expect(html).not.toMatch(/T-\d{3,}/);   // no ticket codes on screen
     // the lists are paged by the shared table (never one 7,000 px card): a page size is set on both
-    const src = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'components/ai/news/DrishtiView.tsx'), 'utf8');
+    const src = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'components/news/DrishtiView.tsx'), 'utf8');
     expect(src.match(/pageSize=\{\d+\}/g)).toHaveLength(2);
     expect(src).not.toMatch(/scroll: true/);
   });

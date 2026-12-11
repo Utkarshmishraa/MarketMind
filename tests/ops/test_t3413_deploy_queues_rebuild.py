@@ -39,7 +39,7 @@ def at(day, hhmm):
 
 
 def quiet_state(day=SAT):
-    st = loop.LoopState(started_at=at(day, "00:10"), batch_on_start_done=True, aiad_intake_at=at(day, "23:59"))
+    st = loop.LoopState(started_at=at(day, "00:10"), batch_on_start_done=True)
     st.batch_slots_done.update((day, slot) for slot in loop.SCHEDULE.on(day).batch_slots)
     st.ban_slots_done.update((day, slot) for slot in loop.BAN_SLOTS)
     return st
@@ -101,8 +101,6 @@ def test_never_in_the_freeze_never_beside_a_batch_pass_or_a_test_day():
                                                    batch_running=True)
     assert "stale_rebuild" not in loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD,
                                                    rebuild_running=True)
-    acts = loop.due_actions(at(SAT, "01:30"), quiet_state(), rebuild_requested_at=OLD, test_day_waiting=True)
-    assert "test_day" in acts and "stale_rebuild" not in acts
     starting = loop.LoopState(started_at=at(SAT, "01:00"))        # the start-up pass is due: the pass goes first
     acts = loop.due_actions(at(SAT, "01:00") + timedelta(minutes=loop.BATCH_START_DELAY_MINUTES), starting,
                             rebuild_requested_at=OLD)

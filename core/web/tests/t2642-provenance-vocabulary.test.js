@@ -6,7 +6,6 @@ import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {PROVENANCE, PROVENANCE_LABELS, countsAsPaperProof, provenanceKey, provenanceLabel, provenanceTable} from '../lib/ui-core/provenance.js';
 import {simulationLabel} from '../components/paper-ledger/model.js';
-import {LADDER, stageLineOf, stagesModel} from '../components/backtesting/idea-type-stages.js';
 import {replayNote} from '../components/chart/display.js';
 
 const require = createRequire(import.meta.url);
@@ -50,24 +49,3 @@ const STAGES = {
   'STAGED_BREAKOUT|BUY|OPTION': {type: ['STAGED_BREAKOUT', 'BUY', 'OPTION'], state: 'PAPER TESTING', text: 'Paper testing: 23 of 30 ideas, -Rs 180 avg'},
   'SWING|SELL|EQUITY': {type: ['SWING', 'SELL', 'EQUITY'], state: 'READY FOR USER REVIEW', text: 'Ready for your review: 41 paper ideas, +0.12 R, +Rs 120 avg, backtest certified, awaiting the owner\'s approval'},
 };
-
-describe('T-2642 idea-type lifecycle (server states shown as they are)', () => {
-  it('the Backtest card lists each type with its stage, furthest first', () => {
-    const v = stagesModel({ladder: LADDER, rule: 'Each stage needs the one before it.', types: [...Object.values(STAGES),
-      {type: ['X', 'BUY', 'OPTION'], label: 'X (option buy)', state: null, text: 'Stage unknown: the paper record could not be read'},
-      {type: ['W', 'BUY', 'OPTION'], label: 'W (option buy)', state: 'WATCH', text: 'Watch: paper record not positive (412 ideas, -Rs 210 avg)'}]});
-    expect(v.state).toBe('ok');
-    expect(v.rows.map(r => [r.key, r.value, r.level])).toEqual([
-      ['W|BUY|OPTION', 'Watch', 'watch'], ['SWING|SELL|EQUITY', 'Ready for review', 'act'],
-      ['STAGED_BREAKOUT|BUY|OPTION', 'Paper testing', 'info'], ['X|BUY|OPTION', 'Unknown', 'unknown']]);
-    expect(v.rows[2].sentence).toBe('Paper testing: 23 of 30 ideas, -Rs 180 avg');
-    expect(stagesModel(null, true).state).toBe('na');
-    expect(stagesModel({types: []}).state).toBe('empty');
-  });
-  it('the Desk card evidence names its own type\'s stage', () => {
-    const card = {payload: {family: 'STAGED_BREAKOUT', kind: 'OPTION'}, idea: {}};   // side absent: BUY, as the ledger keys it
-    expect(stageLineOf(card, STAGES)).toEqual({text: 'Paper testing: 23 of 30 ideas, -Rs 180 avg', state: 'PAPER TESTING'});
-    expect(stageLineOf({payload: {family: 'OTHER', kind: 'OPTION'}}, STAGES)).toBeNull();
-    expect(stageLineOf(card, undefined)).toBeNull();   // no server answer: no line is invented
-  });
-});

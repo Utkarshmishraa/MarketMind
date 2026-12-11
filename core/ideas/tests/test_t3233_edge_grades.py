@@ -122,10 +122,9 @@ def test_the_night_job_reads_no_row_before_the_ledger_exists(tmp_path):
     assert day.ledger_rows(PaperLedger(tmp_path / "ledger.sqlite3")) == []
 
 
-def test_strong_running_trend_watches_every_index_and_says_where_its_edge_was_measured():
-    """Owner 8 Nov 2026: its small edge was measured on NIFTY and BANKNIFTY only. Owner 13 Nov 2026 (T-3471): it watches
-    every index, and the note says where the edge was not measured."""
+def test_strong_running_trend_alerts_only_where_the_option_paid():
+    """Owner 11 Dec 2026 (option-profitable setups only): it watches NIFTY and BANKNIFTY, and the note says why."""
     rows = yaml.safe_load(REAL.read_text(encoding="utf-8"))
     row = next(r for r in rows["strategies"] if r["id"] == "strong-running-trend")
-    assert sorted(row["watchlist"]) == sorted(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "SENSEX", "BANKEX"])
+    assert sorted(row["watchlist"]) == ["BANKNIFTY", "NIFTY"]
     assert "FINNIFTY and MIDCPNIFTY lost" in row["live_note"] and "not tested" in row["live_note"]

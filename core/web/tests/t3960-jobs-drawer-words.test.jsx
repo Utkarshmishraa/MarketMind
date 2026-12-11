@@ -4,7 +4,7 @@
 // and ISO days in words, and puts Restart after the state and figures. SIMULATED board card; behaviour only.
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {mapSystemCard} from '../components/ai/model';
+import {mapSystemCard} from '../components/system/board-model';
 import {serviceCards} from '../components/system/system-screens';
 import {ServiceRowDrawer, serviceRow} from '../components/system/ServiceCards';
 

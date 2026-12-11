@@ -32,10 +32,10 @@ const withQuery = el => renderToStaticMarkup(<QueryClientProvider client={new Qu
 const withTitles = html => `${html} ${[...html.matchAll(/ title="([^"]*)"/g)].map(m => m[1]).join(' ')}`;
 import {FIXTURE_RENDERERS, OptionsPrint, SCREEN_DATA} from './market-insight-screen-fixtures.jsx';
 import * as MI from './market-insight-fixtures.js';
-import {mapStory} from '../components/ai/news/model';
-import {groupBySymbol} from '../components/ai/news/priority';
-import {newsCardPlan, worldCardPlan} from '../components/ai/news/news-screens';
-import {toCard} from '../components/ai/news/NewsBoard';
+import {mapStory} from '../components/news/model';
+import {groupBySymbol} from '../components/news/priority';
+import {newsCardPlan, worldCardPlan} from '../components/news/news-screens';
+import {toCard} from '../components/news/NewsBoard';
 import {watchlistCards} from '../components/dashboard/pickCards';
 import {eventsView} from '../components/dashboard/model';
 import {EventsBody} from '../components/dashboard/parts.jsx';
@@ -65,11 +65,6 @@ const TRADES_VIEW = {rev: 'e1', builtAt: '2026-11-16T11:00:00+05:30', parts: {
 const WB_STRATEGY = {strategy_id: 's1', source: 'PERSONAL', underlying: 'BANKNIFTY', structure: 'LONG_FUTURE + LONG_PUT',
   legs: [{leg_key: 'a', side: 'BUY', instrument: 'FUT', tradingsymbol: 'BANKNIFTY26NOVFUT', quantity: 30}],
   math: {state: 'ok', payoff: {state: 'ok', net: -5000, max_profit: 'UNLIMITED', max_loss: 4000, breakevens: [52100]}, mark: {state: 'ok', quality: 'OK', greeks: {}}}};
-const FAMILIES = {rows: [{key: 'TRIAL_NIFTY_ORB60-CE', family: 'TRIAL_NIFTY_ORB60', side: 'CE', trades: 35, t1_rate: 0.4, expectancy_rs: -12, grade: {grade: 'NO EDGE'}},
-  {key: 'SCENARIO_S2A-PE', family: 'SCENARIO_S2A', side: 'PE', trades: 2121, t1_rate: 0.04, expectancy_rs: 5, grade: {grade: 'SMALL EDGE'}}],
-  untested: [{family: 'TRIAL_BANKNIFTY_ST30'}, {family: 'S03_VOL_COMPRESSION'}]};
-const SCORECARD = {status: 'OK', session: '2026-11-16', totals: {alerts: 9, t1: 3, stopped: 4},
-  splits: {scenario: {S2A: {alerts: 3}, S3: {alerts: 6}}, family: {TRIAL_NIFTY_ORB60: {alerts: 2}}, regime: {uptrend: {alerts: 9}}}};
 
 const F = vi.hoisted(() => ({view: null}));
 vi.mock('@/hooks/useSystemView', async (orig) => ({...(await orig()), useSystemView: () => F.view}));
@@ -117,8 +112,8 @@ const PAGES = [
   }],
   // owner 19 Nov 2026: News > Drishti (key figures, the record of each label, the fit, companies, stories; SIMULATED fixture)
   ['News › Drishti (key figures, record of each label, companies, stories)', async () => {
-    const {drishtiCards} = await import('../components/ai/news/DrishtiView.tsx');
-    const {kpiList} = await import('../components/ai/news/drishti-view.ts');
+    const {drishtiCards} = await import('../components/news/DrishtiView.tsx');
+    const {kpiList} = await import('../components/news/drishti-view.ts');
     const {BODY} = await import('./fixtures/drishti-body.ts');
     return renderWithQuery(<>{kpiList(BODY).map(k => <i key={k.id}>{k.label} {k.value ?? ''} {k.change ?? ''} {k.help ?? ''}</i>)}
       {drishtiCards(BODY).map(c => <article key={c.id}><h2>{c.title}</h2>{c.chip}{c.body}{c.footer}</article>)}</>);
@@ -151,18 +146,8 @@ const PAGES = [
     const {StrategiesBoard} = await import('../components/trades/strategies/StrategiesView.jsx');
     return renderWithQuery(<StrategiesBoard data={{strategies: [WB_STRATEGY], single_legs: [], suggestions: []}} />).replace(/<details /g, '<details open ');
   }],
-  ['Research › Results (idea types)', async () => {
-    const {FamiliesTable} = await import('../components/backtesting/FamiliesTab.jsx');
-    const {familyRows} = await import('../components/backtesting/view-model.js');
-    return renderWithQuery(<FamiliesTable rows={familyRows(FAMILIES, '2026-11-16T06:07:00+05:30')} view={null} />);
-  }],
-  ['Research › Paper (lane scorecard split by scenario)', async () => {
-    const {scorecardView} = await import('../components/paper-ledger/scorecard.js');
-    const v = scorecardView(SCORECARD);
-    return `<div>${[v.title, v.headline, ...v.splits.flatMap(x => [x.label, ...x.rows.map(r => r.name)])].join(' · ')} and the paper scores of each study period</div>`;
-  }],
   // owner 16 Nov 2026: the bell's history, the rail's compact rows, Home's index switcher and Every index, the
-  // experimental cards on Ideas and Research › Paper's experimental and lane paper tables
+  // experimental cards on Ideas
   ['Alerts (bell history, live rail rows)', async () => {
     const {default: AlertHistory} = await import('../components/alerts-global/AlertHistory.jsx');
     const {AlertRow} = await import('../components/alerts-global/AlertBox.jsx');
@@ -181,8 +166,7 @@ const PAGES = [
     const rows = everyIndexRows([{symbol: 'NIFTY', last: 25210, percent_change: 0.4, high: 25250, low: 25100, last_session: {high: 25200, low: 25000}}], {chosen: 'NIFTY'});
     return renderWithQuery(<><HomeIndexBar value="NIFTY" onChoose={() => {}} /><EveryIndexBody rows={rows} chosen="NIFTY" /></>);
   }],
-  ['Ideas (an option sell, a hedge) and Research › Paper (experimental, lane paper)', async () => {
-    const {paperIdeaCards} = await import('../components/paper-ledger/PaperIdeas.jsx');
+  ['Ideas (an option sell, a hedge)', async () => {
     const sell = {key: 'exp:sells:NIFTY:X', band: 'watch', kind: 'strategy', experimental: true, producer: 'sells', label: 'Sell NIFTY 24000 PE (SIMULATED)',
       status: 'Experimental', lines: [], paper: {state: 'open', pnl: -120, reason: null},
       facts: [{name: 'Credit', value: '₹3,000 for 1 lot of 75'}, {name: 'Risk', value: 'Loss is not limited: a naked short option'},
@@ -190,10 +174,8 @@ const PAGES = [
     const hedge = {key: 'exp:hedges:RELIANCE:collar', band: 'watch', kind: 'strategy', experimental: true, producer: 'hedges', template: 'collar',
       label: 'Collar · RELIANCE (SIMULATED)', status: 'Experimental', lines: ['you hold 40, one lot covers 500: this over-hedges'],
       facts: [{name: 'You receive', value: '₹1,200'}, {name: 'Protection', value: 'below 1,300.00 (5.0% under)'}, {name: 'Upside cap', value: '1,500.00 (8.0% above)'}]};
-    const lane = {key: 'idea:P1', band: 'watch', kind: 'idea', status: 'Paper', label: 'Buy NIFTY 25500 CE (SIMULATED)', numbers: [{name: 'Entry', value: '88.00'}]};
     const now = Date.parse('2026-11-16T10:40:00+05:30');
-    return renderWithQuery(<>{[sell, hedge].map(r => <DeskCase key={r.key} row={r} now={now} />)}
-      {paperIdeaCards({rows: [sell, hedge, lane]}).map(c => <article key={c.id}><h2>{c.title}</h2>{c.body}</article>)}</>);
+    return renderWithQuery(<>{[sell, hedge].map(r => <DeskCase key={r.key} row={r} now={now} />)}</>);
   }],
 ];
 

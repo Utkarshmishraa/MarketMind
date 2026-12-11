@@ -4,8 +4,8 @@
 import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DrawerProvider} from '../components/ui/Drawer';
-import {ACCEPTED_LAG, mapStory} from '../components/ai/news/model';
-import {StoryFull} from '../components/ai/news/NewsBoard';
+import {ACCEPTED_LAG, mapStory} from '../components/news/model';
+import {StoryFull} from '../components/news/NewsBoard';
 
 const NOW = Date.parse('2026-11-06T11:20:00Z');
 

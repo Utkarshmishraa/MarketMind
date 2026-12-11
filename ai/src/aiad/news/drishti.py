@@ -31,7 +31,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
-from aiad.knowledge import sanitize as clean
+from aiad.news import sanitize as clean
 from aiad.providers.drishti import contracts as dc
 
 SOURCE_ID = "drishti-news"

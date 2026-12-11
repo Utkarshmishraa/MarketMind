@@ -96,7 +96,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'DesiredStack.ps1')     # T-2442: Get-MmMissingImages, the one image pre-flight
 . (Join-Path $PSScriptRoot 'ReleaseSteps.ps1')     # owner 12 Nov 2026: Test-MmReleaseFast (RELEASE_FAST_UNTIL)
 . (Join-Path $PSScriptRoot 'LogCopy.ps1')          # T-3477: Write-MmLogCopy, the last lines before a recreate; T-3522 Write-MmJobsCpuTarget
-. (Join-Path $PSScriptRoot 'AiHostFirewall.ps1')   # T-3533: Set-MmAiHostFirewall, ai may reach the host only on Ollama's port
+. (Join-Path $PSScriptRoot 'AiHostFirewall.ps1')   # T-3533: Set-MmAiHostFirewall, ai may not reach the host
 $LocalData = Join-Path $PSScriptRoot '..\..\local-data'
 $DeployLane = 'run-docker'; $DeployEvidence = ''
 if ($DryRun) {
@@ -143,10 +143,10 @@ function Assert-MmSessionUnchanged([string]$Stage) {
     # deploy restarts only the services a change reaches). -StartOnly and the dev stack are not changes in session.
     if ($Stack -ne 'prod' -or $StartOnly) { return }
     $opened = $null
-    if ($Action -eq 'feed-up') { $h = Get-CollectorDeployHold -Now $Now; if ($h.Held) { $opened = $h } }
+    if ($Action -eq 'feed-up') { $h = Get-DeployHold -Now $Now -Collector; if ($h.Held) { $opened = $h } }
     elseif ($Action -eq 'feed-down') { $h = Get-ChangeFreezeHold -Now $Now; if ($h.Held) { $opened = $h } }
     elseif ($Action -in @('up', 'build', 'down') -and -not $script:SessionAtStart -and -not $AllowInSession) {
-        $h = Get-ChangeFreezeHold -Now $Now; if ($h.Held) { $opened = $h }
+        $h = Get-DeployHold -Now $Now; if ($h.Held) { $opened = $h }
     }
     if (-not $opened) { return }
     if ($maintenance) { Remove-Item -LiteralPath $maintenance -ErrorAction SilentlyContinue }
@@ -169,7 +169,7 @@ if ($Action -eq 'feed-up' -and $Stack -eq 'prod') {
     # nothing), so it is allowed any time. 4 Nov 08:38 IST: refusing it for a running collector made `mm start` report
     # "collector start FAILED" while the collector ran healthy on its recorded image.
     . (Join-Path $PSScriptRoot 'MarketHoursHold.ps1')
-    $feedHold = Get-CollectorDeployHold -Now $Now
+    $feedHold = Get-DeployHold -Now $Now -Collector
     if ($feedHold.Held -and -not $StartOnly) {
         throw "T-2123: the collector is not changed $($feedHold.Start)-$($feedHold.End) IST on trading day $($feedHold.Day) (no override); deploy it after $($feedHold.End) IST: scripts\mm.ps1 deploy collector <sha>"
     }
@@ -188,7 +188,7 @@ if ($Action -in @('up', 'build', 'down') -and $Stack -eq 'prod') {
     # restart with a passed gate of this commit (scripts\mm.ps1 deploy picks the services the change reaches);
     # market-data only with the owner's reason; never a whole-stack up/build/down (it would restart market-data and
     # recreate every container); the collector is its own project (refused above).
-    $hold = Get-ChangeFreezeHold -Now $Now
+    $hold = Get-DeployHold -Now $Now
     $script:SessionAtStart = [bool]$hold.Held
     if ($hold.Held) {
         $when = "$($hold.Clock) IST on trading day $($hold.Day) ($($hold.Calendar))"
@@ -445,11 +445,6 @@ $researchRegistryDir = Join-Path $LocalData 'research\registry'
 New-Item -ItemType Directory -Force -Path $researchRegistryDir | Out-Null
 $researchRegistryDir = (Resolve-Path -LiteralPath $researchRegistryDir).Path
 $env:MARKETMIND_RESEARCH_REGISTRY_DIR = $researchRegistryDir.Replace('\', '/')
-# T-3650: the fine-tune round results (the training runs write them), read-only in ai for the AI page's round cards
-$modelEvalDir = Join-Path $LocalData 'models\eval'
-New-Item -ItemType Directory -Force -Path $modelEvalDir | Out-Null
-$modelEvalDir = (Resolve-Path -LiteralPath $modelEvalDir).Path
-$env:MARKETMIND_MODEL_EVAL_DIR = $modelEvalDir.Replace('\', '/')
 $redirectFile = Join-Path $dataRoot 'kite-redirect-url'
 if ($KiteRedirectUrl) {
     # Same rule as run-docker.sh: https://<host>/kite-callback, or http only on this machine.
@@ -501,14 +496,8 @@ try {
         # T-3495: on an always host the container rests with the stack; ai-on / ai-off start / stop it then (AiMode.ps1)
         $stackResting = Test-Path -LiteralPath (Join-Path $dataRoot 'watchdog\resting')
         $aiSwitch = Get-MmAiSwitch -Action $Action -AiAlways $aiAlways -ContainerUp $aiContainerUp -StackResting $stackResting
-        if ($aiSwitch -eq 'model') {
-            # T-1258: the container owns news ingestion here and stays up; on/off only loads or unloads the model in
-            # Ollama (ai-router warm, T-1169's bounded keep-alive), never stops the container
-            $warmArgs = @('warm'); if ($Action -eq 'ai-off') { $warmArgs += '--unload' }
-            & docker exec "$($env:MARKETMIND_NAME_PREFIX)-ai" ai-router @warmArgs
-            if ($LASTEXITCODE -ne 0) { throw "ai-router $($warmArgs -join ' ') failed in the ai container" }
-            $word = if ($Action -eq 'ai-on') { 'loaded (warm)' } else { 'unloaded' }
-            Write-Host "AI is on: the model is $word; the ai container keeps running for news (ai-mode always)." -ForegroundColor Green
+        if ($aiSwitch -eq 'none') {
+            Write-Host 'The news service keeps running with the stack (ai-mode always); nothing to switch.' -ForegroundColor Green
             return
         }
         if ($Action -eq 'ai-on') {
@@ -519,13 +508,13 @@ try {
             & docker @dockerArgs @aiProfile up --detach --no-build @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose up of the AI services failed' }
             [void](Set-MmAiHostFirewall -Project $Project -RepoRoot $repoRoot -AiContainer "$($env:MARKETMIND_NAME_PREFIX)-ai")   # T-3533
-            Write-Host 'AI is on: the ai service (its screens are the AI tab of the web app). Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
+            Write-Host 'The news service is on. Stop it with scripts\mm.ps1 ai off.' -ForegroundColor Green
         } else {
             # T-3477: its docker log goes with the container: the whole-day copy takes the last lines first
             Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
             & docker @dockerArgs @aiProfile rm --stop --force @AiServices
             if ($LASTEXITCODE -ne 0) { throw 'docker compose rm of the AI services failed' }
-            Write-Host 'AI is off: the ai service stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
+            Write-Host 'The news service stopped; trading services untouched. Start it with scripts\mm.ps1 ai on.' -ForegroundColor Green
         }
         return
     }
@@ -591,8 +580,7 @@ try {
         # file that Compose mounts read-only into the ideas and broker services; it is never displayed or logged.
         # T-367: core's client may use only the capabilities core calls (no list = every capability, also future ones).
         # tests/ops/test_t367_ai_core_capabilities.py maps every core -> ai call to one of these.
-        $aiadMiaCapabilities = @('market/explain_decision', 'market/answer_question', 'market/pullback_read', 'market/second_opinion', 'text/generate', 'knowledge/publish',
-            'knowledge/search', 'knowledge/purge', 'knowledge/intake', 'news/read', 'model/warm', 'channel/read', 'channel/ingest')   # T-4238: the channel watch relay (re-run -Action aiad-token to apply the list)
+        $aiadMiaCapabilities = @('knowledge/intake', 'news/read')
         $capabilityArgs = @($aiadMiaCapabilities | ForEach-Object { '--capability'; $_ })
         $tokenFile = Join-Path $dataRoot 'aiad-client\client-token'
         if (Test-Path -LiteralPath $tokenFile) {
@@ -836,7 +824,7 @@ try {
         Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
     }
     if (-not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) { Assert-MmSessionUnchanged 'while it built' }   # T-3802 review B1
-    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-ChangeFreezeHold -Now $Now).Held) {
+    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-ChangeFreezeHold -Now $Now).Held -and ($StartOnly -or (Get-DeployHold -Now $Now).Held)) {
         # second review 17 Nov: a start (start-desired, the morning start) inside the session only starts stopped
         # containers; it never recreates a running one, whatever image the record names (market-data included)
         $dockerArgs = @(Add-MmNoRecreate -Words $dockerArgs)

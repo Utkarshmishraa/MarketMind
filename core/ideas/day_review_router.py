@@ -13,7 +13,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, HTTPException, Query, Request, Response
 
 from ideas import clock as clk
-from ideas import ask_contract, day_review, day_table
+from ideas import owner_read, day_review, day_table
 from ideas.http_perf import json_body
 from shared.session import IST
 from ideas.paper_ledger import PaperLedger, ledger_path
@@ -82,7 +82,7 @@ def build_router(store, trading_db: "str | Path", tracker_url: str | None = None
     async def day_table_of(request: Request, session: Date | None) -> dict:
         """The day table of a session (default: the last completed one), owner only: every idea of the day, alerted or not, with
         what happened to it. A finished session's table is stored for the research code (FeedbackStore.keep_table)."""
-        if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+        if request.headers.get(owner_read.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, "Only the owner's own browser can see this.")
         from ideas.session_outcomes_inputs import outcome_costs as _costs, outcome_positions as _positions
         chosen = session or await asyncio.to_thread(day_review.last_completed)

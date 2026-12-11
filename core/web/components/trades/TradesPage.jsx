@@ -34,7 +34,6 @@ import {useDataset, useServedSchedule} from '@/hooks/query-core';
 import {extraKpis, oneCountTotals, shortKpiLabels} from './trades-extras';
 import {DayNotes, advisoryPastDay, hasDayNotes} from './ListExtras';
 import TradebookImport from './TradebookImport';
-import PullbackRead from './PullbackRead';
 import PortfolioRisk from './PortfolioRisk';
 import ScenarioCard, {SCENARIO_TITLE} from './ScenarioCard';
 import YourDay, {YOUR_DAY_TITLE} from './YourDay';   // T-3769: the midday check-in and the post-market review of your day   // T-3771: what your open book would be worth after a chosen move
@@ -113,8 +112,6 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const carry = open && selected.row.file?.carry_check ? [{id: 'carry', title: 'Carry check', lead: true,
     body: <CarryCheck read={selected.row.file.carry_check} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
-  const pullback = selected?.kind === 'open' ? [{id: 'pullback', title: 'Pullback read', lead: true, chip: <Chip tone="info">AI</Chip>,
-    body: <PullbackRead positionId={selected.row.id} />}] : [];
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
   const alerts = {id: 'alerts', title: bookTitle('Alerts on your trades'), body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
@@ -135,7 +132,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const changes = canTrack ? [{id: 'what-changed', title: bookTitle('What changed'), chip: <Chip tone="info">Experimental</Chip>,
     body: <WhatChanged tier="position" now={now} focus={selected ? {positionId: selected.row.id, name: shortContract(selected.row.name)} : null} />}] : [];
   // the day's advisories are about your whole day, so with a trade selected they follow its cards; with none they lead (TO12)
-  return selected ? [file, ...ladder, ...carry, ...recover, ...pullback, ...advisories, alerts, ...changes, risk, scenario, day]
+  return selected ? [file, ...ladder, ...carry, ...recover, ...advisories, alerts, ...changes, risk, scenario, day]
     : [...advisories, file, alerts, ...changes, risk, scenario, day];
 }
 

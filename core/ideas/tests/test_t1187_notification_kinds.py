@@ -33,8 +33,7 @@ def _row(kind, category="PERSONAL_TRADE", status="ALERT_ONLY", **payload):
 def _inbox_kinds() -> set[str]:
     rows = [_row(k) for k in ("PERSONAL_OPENED", "TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED",
                               "EARLY_EXIT_WARNING", "TARGET_1_HIT", "TARGET_2_HIT", "TARGET_3_HIT", "TARGET_HIT",
-                              "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "WATCH_LOST", "PULLBACK_READ",
-                              "PULLBACK_HOLDING", "PULLBACK_FAILING", "PULLBACK_UNCLEAR")]
+                              "STOP_NEAR", "STOP_HIT", "TRAILING_STOP_HIT", "WATCH_LOST")]
     rows += [_row(k, "OPTION_IDEA", "PENDING_APPROVAL", idea_id="I-SIM") for k in ("IDEA", "NEW_IDEA", "ACTIVATED")]
     rows.append(_row("NOT_OFFERED", "OPTION_IDEA", "ALERT_ONLY", idea_id="I-SIM", position_id=None))   # T-3110
     rows.append(_row("IDEA_CANCELLED", "OPTION_IDEA", idea_id="I-SIM", position_id=None,

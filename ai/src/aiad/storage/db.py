@@ -246,3 +246,10 @@ def migrate(conn: sqlite3.Connection) -> int:
             conn.execute(sql)
             conn.execute("INSERT INTO schema_migrations(version) VALUES (?)", (version,))
     return max(r[0] for r in conn.execute("SELECT version FROM schema_migrations"))
+
+
+def connect_db(path: str, timeout: float = 3.0) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, timeout=timeout)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
+    return conn

@@ -1,7 +1,6 @@
 import {test, expect, type Page} from './support/test';
 import {AT, MONITOR, PREMARKET_PLAN, mockBackends} from './support/dashboard-fixtures';
 import {SHELL_NOW, mockShell} from './support/shell-fixtures';
-import {BOARD_AI_ON} from './support/ops-board-fixture';
 import {routeBacktestView} from './support/backtest-view-fixture';
 
 // Live finding on production f314c097 (23 Oct 2026): the whole page moved sideways when a drawer opened on Dashboard,
@@ -66,16 +65,5 @@ for (const w of [851, 1366]) {
     await page.goto('/research');
     await expect(page.getByTestId('backtest-family-row').first()).toBeVisible({timeout: 40_000});
     await openEachDrawer(page, ['[data-testid="backtest-family-row"]']);
-  });
-
-  test(`System › AI at ${w} px: opening a KPI or card drawer never moves the page`, async ({page}) => {
-    await page.setViewportSize({width: w, height: 768});
-    await page.clock.setFixedTime(SHELL_NOW);
-    await mockShell(page);
-    await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: SHELL_NOW.toISOString()})));
-    await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', models: [{name: 'qwen2.5:7b-instruct'}]})));
-    await page.goto('/ai');
-    await expect(page.locator('.ui-kpis[data-kpi-ready="true"]')).toBeVisible({timeout: 40_000});
-    await openEachDrawer(page, ['.ui-kpi:not([data-kpi-hidden])', '.ui-grid > .ui-card button.ui-card-title']);
   });
 }

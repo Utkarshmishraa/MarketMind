@@ -1,1 +1,0 @@
-report_summary([1, 2, 3, 4]) prints "avg=2.0" but the average of those numbers is 2.5. The formatting in report_summary looks wrong. Fix it.

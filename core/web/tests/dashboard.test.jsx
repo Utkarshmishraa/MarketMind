@@ -385,6 +385,13 @@ describe('from the desk', () => {
 });
 
 describe('no chart request before opening; research drawer on demand', () => {
+  it('the drawer links to the Live chart page and shows the price with its age', () => {
+    const t = text(renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} />));
+    expect(t).toContain('Open in Live chart');
+    expect(t).toContain('Kite · 15:14:59 · 10 s');   // owner 12 Nov 2026: the price tile's source and age line
+    expect(liveChartHref('M&M')).toBe('/charts?symbol=M%26M');
+  });
+
   it('the page polls no chart endpoint and renders no chart or drawer until a company is opened', () => {
     const { html } = page(ist(D, '11:00:00'));
     expect(html).not.toMatch(/<canvas|<svg[^>]*class="[^"]*recharts|company research/);
@@ -398,29 +405,6 @@ describe('no chart request before opening; research drawer on demand', () => {
       expect(src, file).not.toMatch(/lightweight-charts|recharts|chart-data|watch\/chart|ideas\/[^'"`]*\/chart/);
       if (file !== 'ResearchDrawer.jsx') expect(src, file).not.toMatch(/askResearch\(/);
     }
-  });
-  it('the drawer links to the Live chart page and states research is context only', () => {
-    const t = text(renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={null} error="" onLocalPc={false} />));
-    expect(t).toContain('Open in Live chart');
-    expect(t).toContain('Kite · 15:14:59 · 10 s');   // owner 12 Nov 2026: the price tile's source and age line
-    expect(t).toContain('does not approve a trade');
-    expect(liveChartHref('M&M')).toBe('/charts?symbol=M%26M');
-  });
-  it('T-2451: the server\'s fixed sentences carry the rule-text label, never the AI label', () => {
-    const research = { answer: 'Relevant source evidence is shown below.', answer_source: 'rule_text', results: [] };
-    const html = renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={research} error="" />);
-    expect(html).not.toContain('data-ai-label');
-    expect(text(html)).toContain('MarketMind rule text');
-    // an answer without a source field is not assumed to be AI either
-    const bare = renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={{ answer: 'x', results: [] }} error="" />);
-    expect(bare).not.toContain('data-ai-label');
-  });
-  it('T-2451: a model answer keeps the AI label with its provider', () => {
-    const research = { answer: 'BEL reported an order.', answer_source: 'model', model: 'qwen3:8b', local: true, results: [] };
-    const html = renderToStaticMarkup(<DrawerBody symbol="BEL" item={universe.items[0]} indexName="NIFTY 50" now={ist(D, '15:15:09')} research={research} error="" />);
-    expect(html).toContain('data-ai-label="on"');
-    expect(text(html)).toContain('AI · qwen3:8b · local');
-    expect(text(html)).not.toContain('MarketMind rule text');
   });
 });
 

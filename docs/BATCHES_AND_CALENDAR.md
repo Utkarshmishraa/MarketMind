@@ -125,8 +125,6 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `tomorrow_watchlist` | `ideas.tomorrow_watchlist` | close + 30 min | trading days | latest | 5 min | - |
 | `holding_review` | `ideas.holding_review` | close + 30 min | trading days | latest | 10 min | - |
 | `evening_stream_list` | `ideas.evening_stream_list` | close + 30 min | trading days | latest | 5 min | - |
-| `knowledge_refresh` | `jobs.ai_intake` | close + 30 min | trading days | latest | 15 min | - |
-| `news_vectors` | `jobs.ai_intake` | close + 30 min | trading days | latest | 15 min | - |
 | `budget_report` | `ideas.budget_report` | close + 30 min | trading days | each | 5 min | - |
 | `raw_retention` | `backtest.tools.raw_retention` | close + 30 min | trading days | latest | 60 min | - |
 | `kite_archive` | `backtest.tools.kite_archive` | close + 30 min | trading days | each | 10 min | - |
@@ -143,7 +141,6 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `backtest_verdicts` | `backtest.core.live_verdict` | close + 30 min | trading days | latest | 30 min | - |
 | `edge_table` | `backtest.research.edge_model` | close + 30 min | trading days | latest | 30 min | - |
 | `forward_paper_trial` | `backtest.tools.forward_paper_trial` | close + 30 min | trading days | each | 60 min | - |
-| `test_day_run` | `backtest.sandbox.day_runs` | close + 30 min | trading days | latest | 125 min | - |
 | `run_retention` | `backtest.sandbox.run_retention` | close + 30 min | trading days | latest | 15 min | - |
 | `user_strategies_replay` | `strategy_lab.user_replay` | close + 30 min | trading days | latest | 40 min | - |
 | `lab_strategies_replay` | `strategy_lab.replay` | close + 30 min | trading days | latest | 40 min | - |
@@ -151,15 +148,8 @@ Configured jobs (the close is `market_close_ist` in batches.yaml settings; gener
 | `research_rules` | `backtest.research_rules` | close + 30 min | trading days | latest | 255 min | - |
 | `decay_monitor` | `backtest.research.decay` | close + 30 min | trading days | latest | 5 min | - |
 | `alert_confidence` | `ideas.alert_confidence_job` | close + 30 min | trading days | latest | 5 min | - |
-| `second_opinion_retrain` | `ideas.second_opinion_job` | close + 30 min | trading days | latest | 5 min | - |
-| `pullback_outcomes` | `jobs.pullback_outcomes` | close + 30 min | trading days | latest | 15 min | market-data |
-| `pullback_prompt_eval` | `jobs.pullback_prompt_eval` | close + 30 min | trading days | latest | 55 min | - |
-| `fundamentals_refresh` | `fundamentals.job` | close + 30 min | trading days | latest | 30 min | - |
-| `fundamentals_news` | `fundamentals.news_stream` | close + 30 min | trading days | latest | 30 min | - |
-| `jump_risk` | `ideas.jump_risk.job` | close + 30 min | trading days | latest | 15 min | - |
 | `time_profile` | `backtest.tools.research_night` | close + 30 min | trading days | latest | 30 min | - |
 | `day_state` | `backtest.tools.research_night` | close + 30 min | trading days | latest | 15 min | - |
-| `coverage` | `backtest.tools.research_night` | close + 30 min | trading days | latest | 15 min | - |
 | `mood_history` | `ideas.mood.history_job` | close + 30 min | trading days | latest | 30 min | - |
 | `research_loop` | `ideas.research_loop` | close + 30 min | trading days | latest | 165 min | - |
 | `fo_bhavcopy_fetch` | `backtest.tools.fo_bhavcopy` | close + 30 min | trading days | latest | 10 min | - |

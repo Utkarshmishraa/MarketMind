@@ -54,10 +54,6 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(news_events, "threading", SimpleNamespace(Thread=InlineThread))
     InlineThread.started = 0
 
-    def no_double_index(_snapshot):
-        raise AssertionError("the AI service's own stories must not be published back into the AI service's knowledge store")
-
-    monkeypatch.setattr(knowledge_repository, "index_market_snapshot", no_double_index)
     knowledge_repository.ensure_knowledge_schema()   # the server creates its tables at start-up
     news_events._state.clear()
     news_reader._DOWN.clear()
@@ -130,18 +126,18 @@ def test_aiad_off_projects_nothing_and_labels_the_events_stale(monkeypatch, env)
     aiad_answers(monkeypatch, httpx.ConnectError("refused"))
     fresh = news_events.current()
     assert events(env) == []
-    assert fresh["status"] == "STALE" and "AI is off: start it on System" in fresh["reason"]   # T-1812
+    assert fresh["status"] == "STALE" and "News service did not answer (ConnectError)" in fresh["reason"]
 
 
 def test_no_aiad_on_the_machine_is_stale_without_starting_anything(monkeypatch, env):
     monkeypatch.setattr(ai_gateway, "configured", lambda: False)
     assert news_events.refresh() is False and InlineThread.started == 0
-    assert news_events.freshness()["reason"] == "The AI service is not configured on this machine (no client token)"
+    assert news_events.freshness()["reason"] == "The news service is not configured on this machine (no client token)"
 
 
 def test_before_the_first_projection_the_events_are_labelled_stale(env):
     assert news_events.freshness() == {"status": "STALE", "source": "aiad", "asOf": None,
-                                       "reason": "news events not yet refreshed from the AI service since the server started"}
+                                       "reason": "news events not yet refreshed from the news service since the server started"}
 
 
 def test_an_old_projection_turns_stale(monkeypatch, env):
@@ -187,7 +183,7 @@ def test_a_failed_projection_is_logged_and_shown_in_the_label(monkeypatch, env):
     monkeypatch.setattr(news_events, "_log", SimpleNamespace(
         exception_event=lambda event, **fields: logged.append((event, fields))))
 
-    def broken(_snapshot, index_knowledge=True):
+    def broken(_snapshot):
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(knowledge_repository, "project_market_knowledge_from_snapshot", broken)
@@ -210,6 +206,6 @@ def test_a_cached_analysis_shows_the_news_label_as_of_the_read(monkeypatch, env)
     monkeypatch.setattr(market_data_service, "_cache_get", lambda _key: cached)
     served = market_data_service.analyze_ticker("RELIANCE")
     news = [layer for layer in served["decisionCoverage"] if layer["layer"] == "News"][0]
-    assert news["freshness"]["status"] == "STALE" and "AI is off" in news["freshness"]["reason"]
+    assert news["freshness"]["status"] == "STALE" and "News service did not answer" in news["freshness"]["reason"]
     assert "freshness" not in served["decisionCoverage"][0]
     assert cached["decisionCoverage"][1]["freshness"] == stored_ok   # the cached analysis itself is not changed

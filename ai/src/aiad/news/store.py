@@ -1,6 +1,6 @@
 """ai's news store (T-1158/T-1159): one row per story under its dedup key, aliases, run history and a writer lease.
 
-File: AI_NEWS_DB, else <ai data dir>/news.sqlite3 (WAL + busy_timeout through the knowledge store's connect_db).
+File: AI_NEWS_DB, else <ai data dir>/news.sqlite3 (WAL + busy_timeout through connect_db).
 Retention: stories not seen for AI_NEWS_RETENTION_DAYS (default 90, T-1067) are pruned after each run, except a
 company's results and corporate actions (aiad.news.retention), and every prune is counted in news_retention_runs.
 core's server keeps
@@ -19,9 +19,8 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from aiad.knowledge.store import connect_db
 from aiad.news.contracts import RETENTION_DAYS_DEFAULT, STALE_AFTER_SECONDS, NewsEvidence
-from aiad.news.vectors import KEEP_DAYS
+from aiad.storage.db import connect_db
 
 LEASE_SECONDS = 15 * 60
 MAX_SCAN = 5000
@@ -64,7 +63,7 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             rag_indexed INTEGER NOT NULL DEFAULT 0, payload_json TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_news_items_published ON news_items(published_at);
         CREATE TABLE IF NOT EXISTS news_aliases (alias_key TEXT PRIMARY KEY, dedup_key TEXT NOT NULL);
-        -- T-3220: a story's content hash (aiad.knowledge.sanitize.fingerprint): the same text under another link is the
+        -- T-3220: a story's content hash (aiad.news.sanitize.fingerprint): the same text under another link is the
         -- same story (pruned with it)
         CREATE TABLE IF NOT EXISTS news_fingerprints (fingerprint TEXT PRIMARY KEY, dedup_key TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS news_runs (run_at TEXT PRIMARY KEY, status TEXT NOT NULL, source_ok INTEGER NOT NULL,
@@ -80,14 +79,10 @@ def connect(timeout: float = 3.0) -> sqlite3.Connection:
             captured_at TEXT NOT NULL, dedup_key TEXT NOT NULL, row_sha256 TEXT NOT NULL,
             PRIMARY KEY (item_id, capture_date));
         CREATE INDEX IF NOT EXISTS idx_news_archive_captures_date ON news_archive_captures(capture_date);
-        -- T-3119: the uncited after-close summaries are retired; the cited briefing below is the one AI text of a story
-        -- T-3109: one meaning vector per report (aiad.news.vectors), and one checked briefing per story (aiad.news.briefing)
-        CREATE TABLE IF NOT EXISTS news_vectors (dedup_key TEXT PRIMARY KEY, published_ts REAL NOT NULL, model TEXT NOT NULL,
-            vector BLOB NOT NULL, embedded_at TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS idx_news_vectors_published ON news_vectors(published_ts);
-        CREATE TABLE IF NOT EXISTS news_briefings (story_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, lines_json TEXT NOT NULL,
-            dropped_json TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, created_at TEXT NOT NULL);
-        -- T-3109: the symbols a story's briefing is written ahead for (the broker's holdings, today's ideas); symbols only
+        -- the AI meaning vectors and story briefings went with the AI removal; their space is freed
+        DROP TABLE IF EXISTS news_vectors;
+        DROP TABLE IF EXISTS news_briefings;
+        -- your names (the broker's holdings and today's ideas), symbols only
         CREATE TABLE IF NOT EXISTS news_watch (id INTEGER PRIMARY KEY CHECK (id = 1), symbols_json TEXT NOT NULL,
             updated_at TEXT NOT NULL);
         -- T-4079: the parts of that list the broker could not read on its last push and kept from an earlier read
@@ -188,7 +183,7 @@ def merge_stories(old: dict, new: dict, *, keep_first: bool = True) -> dict:
 
 def content_print(story: dict) -> str | None:
     """T-3220: the story's content hash, or None when its text is too short to show a copy (headline only)."""
-    from aiad.knowledge.sanitize import FINGERPRINT_MIN_BODY, fingerprint
+    from aiad.news.sanitize import FINGERPRINT_MIN_BODY, fingerprint
 
     from aiad.news import official
 
@@ -282,10 +277,6 @@ def prune(conn: sqlite3.Connection, now: datetime) -> dict:
         conn.execute("DELETE FROM news_fingerprints WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items)")   # T-3220
         from aiad.news import filing_match
         filing_match.prune(conn)   # T-4067
-        # T-3109: vectors and briefings go with their story, and vectors past their 30 days (aiad.news.vectors.KEEP_DAYS)
-        conn.execute("DELETE FROM news_vectors WHERE dedup_key NOT IN (SELECT dedup_key FROM news_items) OR published_ts < ?",
-                     (now.timestamp() - KEEP_DAYS * 86400,))
-        conn.execute("DELETE FROM news_briefings WHERE story_key NOT IN (SELECT dedup_key FROM news_items)")
         from aiad.news import history
         history.prune(conn, window, now)   # T-3609: an article's history goes with its story, after the same window
         conn.execute("DELETE FROM news_runs WHERE run_at NOT IN (SELECT run_at FROM news_runs ORDER BY run_at DESC LIMIT 200)")
@@ -303,16 +294,6 @@ def record_run(conn: sqlite3.Connection, now: datetime, result: dict) -> None:
         conn.execute("INSERT OR REPLACE INTO news_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (_iso(now), result["status"], result["source_ok"], result["source_total"], result["raw"],
                       result["stored"], result["new"], json.dumps(result.get("errors", [])[:20])))
-
-
-def unindexed(conn: sqlite3.Connection, limit: int = 200) -> list[dict]:
-    rows = conn.execute("SELECT payload_json FROM news_items WHERE rag_indexed = 0 ORDER BY ingested_at LIMIT ?", (limit,)).fetchall()
-    return [_stored(r[0]) for r in rows]
-
-
-def mark_indexed(conn: sqlite3.Connection, keys: list[str]) -> None:
-    with conn:
-        conn.executemany("UPDATE news_items SET rag_indexed = 1 WHERE dedup_key = ?", [(k,) for k in keys])
 
 
 # T-3210 / T-3224 (perf probe 11 Nov: the News page's "about" read, four ai pages, took 0.9-1.3 s in session): the tag
@@ -705,3 +686,37 @@ def page(conn: sqlite3.Connection, *, region: str = "IN", large_only: bool = Fal
             "market_mood": market_mood(merged), "ingestion": info, "fetched_at": info.get("last_ok_at"),
             "retention_days": retention_days(), "reports_total": sum(len(g[1]) for g in candidates),
             "hidden_not_news": len(window) - len(news)}
+
+
+# ---- your names (told by the broker; followed by mood and company research) ----
+
+def save_watch(conn: sqlite3.Connection, symbols: list[str], now: datetime, *, kept: list[dict] | None = None) -> int:
+    """``kept`` (T-4079): the parts the broker could not read this time and sent from an earlier read, with that read's time."""
+    clean = sorted({str(s).strip().upper() for s in symbols if re.fullmatch(r"[A-Za-z0-9&_. -]{1,40}", str(s).strip())})[:500]
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO news_watch VALUES (1, ?, ?)", (json.dumps(clean), now.astimezone(UTC).isoformat()))
+        conn.execute("INSERT OR REPLACE INTO news_watch_kept VALUES (1, ?)", (json.dumps(list(kept or [])),))
+    return len(clean)
+
+
+def watch_symbols(conn: sqlite3.Connection) -> set[str]:
+    row = conn.execute("SELECT symbols_json FROM news_watch WHERE id = 1").fetchone()
+    return set(json.loads(row[0])) if row else set()
+
+
+def watch_freshness(conn: sqlite3.Connection, now: datetime) -> dict:
+    """T-4079: how old the watch list is and which of its parts are kept from an earlier read, each with its age in
+    minutes and a plain note (the broker keeps a part's last good names when a read fails, never sends an empty list)."""
+    row = conn.execute("SELECT updated_at FROM news_watch WHERE id = 1").fetchone()
+    kept_row = conn.execute("SELECT kept_json FROM news_watch_kept WHERE id = 1").fetchone()
+    updated_at = row[0] if row else None
+
+    def minutes_since(stamp: str) -> int:
+        return max(0, int((now - datetime.fromisoformat(stamp)).total_seconds() // 60))
+
+    kept = []
+    for part in json.loads(kept_row[0]) if kept_row else []:
+        age = minutes_since(part["as_of"])
+        kept.append({"part": part["part"], "as_of": part["as_of"], "age_minutes": age,
+                     "note": f"Your {part['part']} could not be read just now: the names from {age} min ago are kept."})
+    return {"updated_at": updated_at, "age_minutes": minutes_since(updated_at) if updated_at else None, "kept": kept}

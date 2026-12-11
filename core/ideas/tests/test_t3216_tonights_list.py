@@ -89,7 +89,6 @@ def test_a_stock_option_on_a_listed_underlying_says_so_and_another_name_does_not
 
 def test_the_mark_changes_nothing_about_which_ideas_sound(tmp_path, monkeypatch):
     _config(monkeypatch)
-    monkeypatch.setattr("ideas.ai_validation.submit_idea", lambda *a, **k: None)
     seen = {}
     for name, listed in (("with", True), ("without", False)):
         (tmp_path / name).mkdir()

@@ -48,12 +48,10 @@ def test_the_copies_still_verify_and_the_nightly_snapshot_still_drills():
 
 
 def test_the_ai_off_marker_never_counts_as_unmigrated_data():
-    # 10 Dec 2026: `mm ai off` wrote its marker into local-data/docker/aiad-state and every deploy and start then refused
-    # (T-946: "the D: folders aiad-state hold data and no verified migration is recorded")
+    # 10 Dec 2026: `mm ai off` (retired the same day) wrote its marker into local-data/docker/aiad-state and every deploy
+    # and start then refused (T-946); a marker left on a machine stays excluded
     import json
-    import re
     from pathlib import Path
     docker = Path(__file__).resolve().parents[2] / "deploy" / "docker"
-    marker = re.search(r"AiManualOffName = '([^']+)'", (docker / "AiMode.ps1").read_text(encoding="utf-8")).group(1)
     volumes = json.loads((docker / "data-volumes.json").read_text(encoding="utf-8"))["volumes"]
-    assert marker in next(v for v in volumes if v["key"] == "aiad-state")["exclude"]
+    assert "ai-manual-off" in next(v for v in volumes if v["key"] == "aiad-state")["exclude"]

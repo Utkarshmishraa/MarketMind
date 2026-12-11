@@ -29,14 +29,12 @@
       {"pattern": "^/api/ideas/(?:personal|risk-day|risk-budget|pretrade|strategy-basket)(?:/|$)", "why": "ideas: the personal reads, the account's day risk (alert bar 'Open 2 · risk at stops') and budget; T-4070: the owner's basket of Strategy ideas (a saved plan, no broker contact); T-3757: the check before you trade (it carries today's Room)"},
       {"pattern": "^/api/ideas/operations/logs(?:/|$)", "why": "T-3414 (owner 12 Nov): every service's log lines in one read; T-3477 (owner 13 Nov): /logs/day, every container's whole-day docker log; they can name accounts, symbols the owner trades and failures, so owner only"},
       {"pattern": "^/api/ideas/system/kite-api(?:/|$)", "why": "T-3418 (owner 12 Nov): the Kite API list with its switches and test reads; never visible to testers or outside users"},
-      {"pattern": "^/api/ideas/(?:jump-risk|companies|coverage-matrix)(?:/|$)", "why": "T-3721: Research > Coverage (which idea kinds alerted under which market condition: counts of the owner's own alert record); T-3801 (owner 17 Nov): Research > Jump risk and Companies (per-stock jump figures, the company research store with its AI-extracted facts); owner only until the owner decides whether a viewer may see them"},
       {"pattern": "^/api/ideas/channel(?:-ideas|-report)?(?:/|$)", "why": "T-4238 (owner 19 Nov): the studied channel's ideas with our evidence (Ideas card, Research line) and the Chrome extension's two calls (window, ingest: each also needs the owner's local channel token); trade ideas with levels from a third party, owner only (compliance: no public broadcast)"},
       {"pattern": "^/api/ideas/mood(?:/|$)", "why": "T-3747 (review 17 Nov): the market mood (a bullish / bearish read per index and per stock, with the owner's watch and position names on Insights); owner only until the owner decides whether a viewer may see it (compliance, D-006)"},
       {"pattern": "^/api/ideas/signal-plan(?:/|$)", "why": "T-2792 (5 Nov): the signal plan of a contract the owner holds, asked by the Tracker inside the stack; no screen reads it (found by the every-read guard)"},
       {"pattern": "^/api/ideas/backtest/go-live(?:/|$)", "why": "T-2873 (owner 6 Nov): the owner go-live button's press record (who, when, family, certificate, action); the presses themselves are owner-only writes"},
       {"pattern": "^/api/ideas/alerts/delivery(?:/|$)", "why": "T-3102 (6 Nov): which of the owner's alerts reached his Chrome and when he opened them; written and read by the owner's tab only"},
       {"pattern": "^/api/ideas/backtest/view/my-strategies(?:/|$)", "why": "T-3144 (owner 6 Nov), T-3273: Backtest > My strategies (the prepared tab): the owner's own live setups, settings, forward results and the day against his trades; owner only from the start"},
-      {"pattern": "^/api/ideas/setup-test(?:/|$)", "why": "T-3103 (owner 6 Nov): Backtest > Test a setup: the owner's own setups, tries and results; owner only from the start"},
       {"pattern": "^/api/ideas/list/why-quiet/day(?:/|$)", "why": "T-3111 (found by the every-read guard): the day's story lists every alert with an idea, the ones on the owner's own trades included (which contract he held, when his stop rang); the family counts of /list/why-quiet stay public"},
       {"pattern": "^/api/broker/(?:portfolio|orders)(?:/|$)", "why": "broker: holdings and orders"},
       {"pattern": "^/api/broker/zerodha/(?:positions|holdings|orders|trades|margins|funds|profile|portfolio-analysis|portfolios)(?:/|$)", "why": "broker: the Kite account reads; T-2508 R2: + the holdings' portfolio analysis and portfolio list (found by the every-read guard)"},
@@ -57,7 +55,6 @@
     {"sources": ["/fno", "/fno/:path*", "/signals", "/analysis"], "destination": "/home", "why": "user 8 Oct: these never had a page; old bookmarks land on Home"},
     {"sources": ["/settings", "/session", "/batches", "/audit", "/ledger-maintenance"], "destination": "/system", "why": "their screens are tabs of System"},
     {"sources": ["/ai/news"], "destination": "/news", "why": "T-1403: News is /news again"},
-    {"sources": ["/chat"], "destination": "/ai", "why": "T-1225: the old AI web app is retired; T-3409: its home is the AI page"},
     {"sources": ["/holdings"], "destination": "/trades?tab=holdings", "why": "live check 29 Oct: /holdings was a 404; Holdings is Trades > Holdings (/trades?tab=holdings, lib/page-names.ts)"}
   ],
   "removed": [

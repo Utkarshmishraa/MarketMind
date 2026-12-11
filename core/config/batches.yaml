@@ -105,11 +105,6 @@ loop:
   # started in this window (08:50 = 10 min before the pre-open; Muhurat 13:55), stopped at the F&O close (15:40: the
   # last 5 minutes of F&O were never recorded at the old 15:35), restarted after a crash at most max_starts times a day
   recorder: {start_ist: "CM_CAS.open-25m", stop_ist: "FO.close", max_starts: 5}
-  # T-1206: ai's knowledge intake (POST http://ai:8766/v1/knowledge/intake with the ai client token), the deleted
-  # aiad-intake timers' cadence: every 2 min from 08:45 (30 min before the open; Muhurat 13:45) to 15:45 (5 min after
-  # the F&O close) on a session day, every 30 min otherwise. AI off (the ai service not running) = skipped, logged once.
-  aiad_intake: {session_from_ist: "CM_CAS.open-30m", session_to_ist: "FO.close+5m", session_every_minutes: 2,
-                other_every_minutes: 30}
   # T-2764 (owner 5 Nov 2026: a few fixed reads, not every 5 minutes): GIFT NIFTY reads (POST
   # http://market-data:8004/api/market/gift-nifty/record?slot=..: one read-only Kite /quote) on verified trading days
   # only: basis ~15:25 (10 min after the index close: GIFT then vs NIFTY's close is the basis), night 21:30, morning
@@ -594,38 +589,6 @@ jobs:
     config_error_exit_codes: [2]              # idea database not found / ideas.yaml unreadable
     require_output: false                     # the file is the output; a missing one has its own fallback
 
-  - name: knowledge_refresh
-    # T-2143 (owner 29 Oct: "RAG is not visible and not used"): ai's knowledge index refresh (POST
-    # http://ai:8766/v1/knowledge/refresh with the ai client token): repairs and merges the search index, drops
-    # expired cached searches, records one run that System > AI and System > Jobs show. CPU only (hashed vectors, no
-    # embedding model, no GPU), seconds on the live store; after the close only (the chain), never in the session.
-    # AI off: skipped, done (owner 10 Dec 2026). An intake holding the store (409) fails this run; the chain's back-off tries again. No Kite
-    # call, never an order.
-    module: jobs.ai_intake
-    args: ["--refresh"]
-    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    require_output: true
-
-  - name: news_vectors
-    # T-3109 / T-3119: asks ai to give the day's news reports their meaning vectors (POST http://ai:8766/v1/news/embed with
-    # the ai client token): one queued task on ai's own briefing worker, in the chain because Qwen's day is done here and
-    # well before chain_summary, because the night rest stops Ollama after the chain. AI off: skipped, done
-    # (owner 10 Dec 2026). Reads stored news only, no Kite call, never an order.
-    module: jobs.ai_intake
-    args: ["--news-vectors"]
-    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    require_output: true
-
   - name: budget_report
     # T-491: the evening budget report. Weighted p95 of each service's GET reads during the IST session day against
     # core/config/ui/perf-budget.json apiP95Ms (the release gate's T-1515 numbers), from the Operations collector's
@@ -917,28 +880,10 @@ jobs:
     config_error_exit_codes: [2]              # no replay data root found
     require_output: false                     # a session with no activated idea records n=0 rows
 
-  - name: test_day_run
-    # T-3101 (owner 6 Nov 2026: "are you not running it daily?": it never was; only the Run this day button started one):
-    # the session as a whole recorded day through the live idea lanes (backtest.sandbox.day_runs daily -> run_day, one
-    # low-priority child; SIMULATED / TEST, its own folder under MM_TEST_DAY_RUNS_DIR), then at most one recent recorded
-    # day that has no run yet. About 25 min per day (T-1595). Recorded data only, no Kite, never an order. A failed or
-    # refused day fails this job, so the chain summary and Backtest > Test a day both say it.
-    module: backtest.sandbox.day_runs
-    args: ["daily", "--session", "{session}"]
-    schedule: {after_close_minutes: 30, hold: night}   # in the after-close chain, listed after the night's backtest
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 7500                     # both steps of the session and of one older day at their real length
-    max_retries: 0
-    kite_heavy: true                          # CPU beside the live stack: under the live-window guard
-    config_error_exit_codes: [2]              # no runs folder configured
-    require_output: false
-
   - name: run_retention
     # T-3112 / T-3124 (owner 6 Nov 2026: data on D: is deleted only once a verified copy is on the external drive): the
-    # Test a day and Test a setup run folders beyond what their pages list are packed into the archive outbox, and their
-    # files are removed only behind Mirror-Archive.ps1's verified external-drive receipt (backtest.sandbox.run_retention).
-    # Listed after test_day_run, so tonight's run counts among the newest. Local files only, no Kite, never an order.
+    # old recorded-day run folders and old stores (backtest.sandbox.store_retention) are packed into the archive outbox,
+    # and removed only behind Mirror-Archive.ps1's verified external-drive receipt. Local files only, no Kite, never an order.
     module: backtest.sandbox.run_retention
     args: ["night"]
     schedule: {after_close_minutes: 30}       # in the after-close chain
@@ -1041,103 +986,6 @@ jobs:
     max_retries: 0
     kite_heavy: false
 
-  - name: second_opinion_retrain
-    # T-3651 (owner 15 Nov 2026): the weekly retrain of the market-data second opinion (ideas/second_opinion_job.py): the
-    # labelled fact log to ai/'s small model. In the chain every session day; it trains only off-market and only after the
-    # week's last session (shared.session), else exits 0 NOT_DUE. AI off exits 0. Seconds; no Kite, never a gate or an order.
-    module: ideas.second_opinion_job
-    args: []
-    schedule: {after_close_minutes: 30}      # in the after-close chain
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 300
-    max_retries: 0
-    kite_heavy: false
-    require_output: false
-
-  - name: pullback_outcomes
-    # Owner 7 Nov 2026: what happened after each pullback read: did the line hold through the day and the next two
-    # sessions, and the leg's price at those closes (ai/ builds the record from it). One 5-minute read per instrument
-    # through market-data's history gateway, idempotent; AI off exits 0, the next run scores the same reads. Never an order.
-    # Listed before research_loop: that job can hold the chain for up to 165 minutes and stays the last step before chain_summary (T-2733).
-    module: jobs.pullback_outcomes
-    depends_on: [market-data]
-    args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: true
-    require_output: false                    # a day with no read is a normal result
-
-  - name: pullback_prompt_eval
-    # T-3623 (owner 15 Nov 2026): score the pullback read's prompt versions on ai/'s fixed test set (development-span touches,
-    # known outcomes): accuracy against saying 'fails' every time, Brier, hallucinations, p50/p90. A version replaces the one
-    # in use only when it beats it. Asks shared.session first and refuses in the change-freeze window. GPU only (local model),
-    # no Kite, no market data; AI off exits 0 and the next night runs it. Never an order.
-    module: jobs.pullback_prompt_eval
-    depends_on: []
-    args: []
-    schedule: {after_close_minutes: 30}      # the chain start (16:00 IST); runs in chain order
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3300
-    max_retries: 0
-    kite_heavy: false
-    require_output: false
-
-  - name: fundamentals_refresh
-    # Company research (audit 2026-11-16 Phase 0, owner 16 Nov "work on missing", "scraping allowed" politely): the small
-    # watchlist of config/fundamentals.yaml. Per company: ai's stored exchange filings, BSE announcements and the company's IR
-    # page, each new document fetched politely (honest User-Agent, robots.txt, per-source daily cap, a refusal disables the
-    # source), its text sent to ai for extraction (ai is up until the night rest ends the chain), facts and short quotes into
-    # fundamentals.sqlite3 (jobs-state), the order book reconciled. Off-market only (fundamentals.yaml hold_ist, jobs.blackout).
-    # Every source and the AI fail on their own; a failed run never blocks alerts, the collector or the chain. No Kite call,
-    # never an order.
-    module: fundamentals.job
-    schedule: {after_close_minutes: 30, hold: night}   # in the chain, before the NSE archive fetch; never in the day hold
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800     # at most 10 companies x 5 documents, 5 s apart, plus the AI's extraction of each
-    max_retries: 0            # the next night tries again (a waiting extraction is read again then)
-    config_error_exit_codes: [2]
-    require_output: false     # a night with no new filing is a normal result
-
-  - name: fundamentals_news
-    # T-3747 (owner 16 Nov 2026): facts from the STORED news stream of the watch names (ai's watch list: holdings and
-    # today's ideas, plus config/fundamentals.yaml companies): each new main-subject story of the last news_stream.days
-    # days (its stored title and summary, no publisher fetched) to ai for extraction, its provenance and record into
-    # fundamentals.sqlite3 by the filing refresh's own rule (unknown stays unknown). Off-market only (the same hold).
-    # Shown in News > Insights as extracted facts with their links. AI off: documents wait (PENDING). Never an order.
-    module: fundamentals.news_stream
-    schedule: {after_close_minutes: 30}      # the chain start, in chain order (no web fetch: only the local AI's extraction)
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800     # at most 25 names x 5 stories, each one AI extraction
-    max_retries: 0
-    config_error_exit_codes: [2]
-    require_output: false     # a night with no new story is a normal result
-
-  - name: jump_risk
-    # T-3801 (owner 17 Nov 2026: Research > Jump risk was empty): per index and F&O stock of the ideas day store's newest
-    # session, the measured jump figures from the stored day bars (ideas/jump_risk/job.py over backtest.quant.jump_risk:
-    # jumps against a robust volatility, the overnight share, realised volatility now against its history, the worst gap,
-    # each with n, window and dates; the Merton P law only for config/jump_risk.yaml model_fit_symbols) into jobs-state
-    # jump_risk/jump_risk.sqlite3 (the ideas service reads it read-only). Seconds; no Kite call, no web fetch.
-    # Information only: never an alert, a gate or an order.
-    module: ideas.jump_risk.job
-    args: ["--session", "{session}"]
-    schedule: {after_close_minutes: 30}      # in the chain, in chain order
-    not_before: day_bars_final               # reads the session's final day bars
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 0                           # the next night measures again
-    kite_heavy: false
-    config_error_exit_codes: [2]             # jump_risk.yaml unreadable, idea database missing or no stored day bars
-    require_output: false
-
   - name: time_profile
     # T-3763: per index and F&O stock, the 20- and 60-session 50th / 95th / 98th percentile of volume and of range for each
     # 5-minute bucket of the day, from the stored 5-minute bars of the sessions before the next one (backtest/tools/research_night.py
@@ -1169,22 +1017,6 @@ jobs:
     max_retries: 0
     kite_heavy: false
     config_error_exit_codes: [2]             # no replay data root or no stored NIFTY 50 5-minute bars
-    require_output: false
-
-  - name: coverage
-    # T-3721: the market-condition x idea-kind matrix of what the live ideas store alerted over the sessions it recorded, and which
-    # empty or thin cells could be calibrated now, into backtest/night/coverage.json (Research > Coverage reads it). Reads the idea
-    # database's stored rows SELECT-only (shared.contracts.idea_store_read) and NIFTY 50's bars; no Kite call. A gap is a fact
-    # about what alerted, never a claim that a rule would be right there; information only.
-    module: backtest.tools.research_night
-    args: ["coverage", "--session", "{session}"]
-    schedule: {after_close_minutes: 30}      # in the chain, after day_state
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 0
-    kite_heavy: false
-    config_error_exit_codes: [2]             # no replay data root, no NIFTY 50 bars or no idea database
     require_output: false
 
   - name: mood_history

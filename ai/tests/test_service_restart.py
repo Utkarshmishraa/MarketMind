@@ -35,7 +35,6 @@ def test_serve_waits_for_a_busy_port_then_binds(tmp_path, monkeypatch):
     sock = ran["sockets"][0]
     assert sock.getsockname()[1] == port
     assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR) or hasattr(socket, "SO_EXCLUSIVEADDRUSE")
-    assert (tmp_path / "session_token").is_file()
     sock.close()
 
 
@@ -56,7 +55,6 @@ def test_serve_gives_up_with_a_clear_message_when_the_port_stays_taken(tmp_path,
         blocker.close()
     assert exit_info.value.exit_code == 1
     assert f"Port {port} is not available" in capsys.readouterr().out
-    assert not (tmp_path / "session_token").exists()       # a failed start never replaces a good token
 
 
 def test_serve_in_tests_leaves_no_live_news_clock_running():

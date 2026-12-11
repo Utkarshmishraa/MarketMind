@@ -11,8 +11,8 @@ What sounds, per position and session:
   * the first target reached (RUNNER); T2 to T6 are the state line;
   * "price not believable" once per level; the opening wait's note never;
   * one alert per dip at the 20 EMA line (owner's review 7 Nov 2026, final report section 5; BANKNIFTY 58000 CE 6 Nov: 4
-    trailing hits on the 5m line 10:40-11:52 plus a pullback read): the first stop hit inside the line's band sounds and
-    carries the pullback read (trades/pullback_read.stop_read_words); further stop hits inside the band and the read's own
+    trailing hits on the 5m line 10:40-11:52): the first stop hit inside the line's band sounds and
+    covers the dip; further stop hits inside the band and
     first alert are History only until the dip ends (a stop hit away from the line, or a target reached). The 'deeper'
     rule still sounds a real fall. Stops away from the line are unchanged.
 TRAIL_MOVED, TARGETS_EXTENDED and PLAN_RESTARTED change details of the state: History only. Every other kind (opened, closed,
@@ -38,7 +38,6 @@ from shared.contracts.kite_names import ordinal as _ordinal
 
 FOLDED = 3   # personal_events.delivered: kept in History, never sent to the alert service (0 pending, 1 sent, 2 rejected)
 STATE_DETAILS = ("TRAIL_MOVED", "TARGETS_EXTENDED", "PLAN_RESTARTED")
-PULLBACK_READ = "PULLBACK_READ"   # trades/pullback_read.py: the read's first alert of a leg in a session
 STOP_CHANGES = frozenset({"TRAIL_MOVED", "STOP_TRAILED", "STOP_TO_COST", "USER_STOP_MOVED", "PLAN_RESTARTED"})
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "ideas.yaml"
 log = logging.getLogger(__name__)
@@ -87,14 +86,12 @@ def decide(memory: dict | None, kind: str, level, day: str, *, quiet: bool = Fal
         if key is not None:
             out["stops"].append(key)
         if at_line and out["dip"]:
-            return False, "a stop hit in the same dip at the line: its first alert carried the pullback read", out
+            return False, "a stop hit in the same dip at the line: its first alert covered the dip", out
         if at_line:
             out["dip"] = at_line
-            return True, "a new stop hit at the line, with the pullback read", out
+            return True, "a new stop hit at the line", out
         out["dip"] = None
         return True, "a new stop hit", out
-    if kind == PULLBACK_READ and out["dip"]:
-        return False, "the stop alert at the line carried this read", out
     if kind == "STOP_NEAR":
         if key is not None and (key in out["stops"] or key in out["near"]):
             return False, "this stop was already reported today", out

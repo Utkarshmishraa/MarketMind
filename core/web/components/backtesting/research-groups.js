@@ -20,7 +20,7 @@ export const RULE_GROUPS = Object.freeze([
   {id: 'other', title: 'Other rules', test: /./},
 ]);
 const RANK = Object.freeze({PROVEN: 0, 'SMALL EDGE': 1, 'NO EDGE': 2});
-const EDGE = g => g === 'PROVEN' || g === 'SMALL EDGE';
+export const EDGE = g => g === 'PROVEN' || g === 'SMALL EDGE';
 const rank = g => RANK[g] ?? 3;
 
 /** "OSC_RSI7_30_70_FAST_STOCKS" -> {base: 'OSC_RSI7_30_70', universe: 'stocks', fast: true}. */

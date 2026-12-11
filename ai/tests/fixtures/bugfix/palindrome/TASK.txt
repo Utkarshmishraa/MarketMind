@@ -1,1 +1,0 @@
-is_palindrome("RaceCar") returns False but should be True; the docstring says case is ignored. Fix is_palindrome.

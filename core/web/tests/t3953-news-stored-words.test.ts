@@ -6,8 +6,8 @@
 // "Stored" with the same reason. Fails on the old code: one fixed sentence for every reason, "OK all read" on the tile.
 // The answers are SIMULATED in the server's shape (the reasons are the live 19 Nov ones).
 import {describe, expect, it} from 'vitest';
-import {newsState, storedReadWhy} from '../components/ai/news/intel';
-import {newsKpis} from '../components/ai/news/news-screens';
+import {newsState, storedReadWhy} from '../components/news/intel';
+import {newsKpis} from '../components/news/news-screens';
 
 const STORE = 'the AI news store could not be read (OperationalError); showing the last stored headlines (read-only)';
 const SLOW = 'AI service did not answer (ReadTimeout); showing the last stored headlines (read-only)';

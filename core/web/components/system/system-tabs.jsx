@@ -3,7 +3,7 @@
 //   Health (/system)            can I trade and is everything running: readiness, services, data, the nightly jobs
 //   Kite and accounts (?view=kite)  the Kite keys, both accounts' logins, API use, broker accounts
 //   Setup (?view=setup)         the options lane's strategies, every setting and switch, the stores and backups
-// The old tab addresses land on their new page and card (OLD_VIEWS: the card id after #); System › AI is /ai. Plain
+// The old tab addresses land on their new page and card (OLD_VIEWS: the card id after #). Plain
 // module: the server page reads viewOf / redirectFor; the shell header's tabs are components/shell/nav.js PAGE_TABS.
 export const SYSTEM_VIEWS = Object.freeze([
   ['health', 'Health', 'Can you trade, every service, data age, slow pages and tonight’s jobs'],
@@ -20,13 +20,11 @@ export const OLD_VIEWS = Object.freeze({
   strategies: {view: 'setup', at: 'strategy-now'},
 });
 /** System › AI moved to its own page. */
-export const AI_PAGE = '/ai';
 
 export const viewOf = value => (SYSTEM_VIEWS.some(([id]) => id === value) ? value : 'health');
 
 /** The URL an old address moves to (its other query parameters kept), or null for a current address. */
 export function redirectFor(params = {}) {
-  if (params.tab === 'ai') return AI_PAGE;
   const old = OLD_VIEWS[params.view];
   if (!old) return null;
   const q = new URLSearchParams();

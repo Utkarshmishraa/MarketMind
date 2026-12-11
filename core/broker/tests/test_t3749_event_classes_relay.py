@@ -5,7 +5,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.controllers import knowledge_controller
+from src.controllers import news_feed_controller
 from src.services import ai_gateway, news_reader
 
 VIEW = {"store_status": "OK", "schema": "aiad.news.event_classes.v1", "credits": 0, "by_kind": []}
@@ -21,7 +21,7 @@ class Answer:
 
 def _client():
     app = FastAPI()
-    app.include_router(knowledge_controller.router)
+    app.include_router(news_feed_controller.router)
     return TestClient(app)
 
 

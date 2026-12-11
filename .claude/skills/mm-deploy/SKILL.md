@@ -8,11 +8,9 @@ description: Release and deploy MarketMind to the live Docker stack (deploy at a
 Commands: `docs/COMMANDS.md` ("Start here: scripts/mm.ps1", "Deploy", "Release"). Always through `scripts/mm.ps1`.
 
 ## Before
-1. Clock and calendar (owner 17 Nov 2026, T-3802: only the collector deploy is blocked in market hours): a gated
-   `mm.ps1 deploy <sha>` runs at any time. Inside the session hold (08:15-15:45 IST on a trading day) it restarts only
-   the app services the change reaches and prints which restart and which keep running; market-data only with the
-   owner's written reason (`-OwnerReason '<why>'`); the collector waits for `mm.ps1 deploy collector <sha>` after the
-   session. An ideas restart pauses the Desk and alerts for about a minute: say so before deploying it in session.
+1. No hold on deploys (owner 11 Dec 2026, `deploy/ops.conf` DEPLOY_SESSION_HOLD=0): `mm.ps1 deploy <sha>` and
+   `mm.ps1 deploy collector <sha>` run at any time. In market hours say first what pauses: an ideas restart stops the
+   Ideas page and alerts for about a minute; a collector restart loses the ticks of the time it is down.
 2. Gate rule: every deploy needs the change-impact gate on the exact SHA (`mm.ps1 gate`; low priority in session, never
    the full suite there). Check memory for the latest owner rule before deciding.
 3. The SHA is committed on `develop`, the board rows are updated, and `bash scripts/cleanup-check.sh` passes.

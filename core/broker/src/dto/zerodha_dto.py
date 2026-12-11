@@ -46,7 +46,6 @@ class HoldingInsightDTO(BaseModel):
     timestamp: str
     technical: HoldingTechnicalDTO
     fundamental: HoldingFundamentalDTO
-    aiCommentary: str
     chartCommentary: str
 
 
@@ -110,4 +109,3 @@ class PortfolioAnalysisDTO(BaseModel):
     activeBroker: str = "zerodha"
     activeAccount: str = ""
     generatedAt: str
-    aiTelemetry: dict = {}

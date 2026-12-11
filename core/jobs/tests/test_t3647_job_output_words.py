@@ -93,12 +93,12 @@ def test_t3872_the_loops_own_actions_print_their_data_in_words(tmp_path):
         calls.append((command, kw))
         return Process(b'{"status": "OK", "observed": 0, "indexed": 0}\nNews read: nothing new\n')
 
-    proc = loop.start_action("aiad_intake", ["python", "-m", "jobs.ai_intake"], output_dir=tmp_path, popen=popen,
+    proc = loop.start_action("ban_list", ["python", "-m", "jobs.ban_list"], output_dir=tmp_path, popen=popen,
                              out=type("S", (), {"buffer": out})())
     proc.relay_reader.join(10)
     assert out.getvalue().decode("utf-8").splitlines() == [
-        "INFO  Job ai news intake reported: status OK, observed 0, indexed 0", "INFO  News read: nothing new"]   # no closing line every 30 min
-    assert (tmp_path / "ai_news_intake.log").read_text(encoding="utf-8").splitlines() == [
+        "INFO  Job ban list reported: status OK, observed 0, indexed 0", "INFO  News read: nothing new"]   # no closing line every 30 min
+    assert (tmp_path / "ban_list.log").read_text(encoding="utf-8").splitlines() == [
         '{"status": "OK", "observed": 0, "indexed": 0}']                       # the raw answer is kept
     kw = calls[0][1]
     assert kw["stdout"] == subprocess.PIPE and "stderr" not in kw            # stderr stays the container's own
@@ -119,7 +119,7 @@ def test_t3872_the_session_recorder_lines_carry_no_ticket_code():
 
 
 def test_t3807_a_printed_line_without_an_owner_level_says_info_and_one_with_a_level_is_left_alone():
-    """Old code: the jobs container's printed lines ('Job ai news intake reported: ...', 'tomorrow's watchlist, morning
+    """Old code: the jobs container's printed lines ('Job ban list reported: ...', 'tomorrow's watchlist, morning
     rebuild: BUILT') carried no level among lines that all start INFO / WARN / ALERT."""
     assert plain_output.with_level("tomorrow's watchlist, morning rebuild: BUILT") == "INFO  tomorrow's watchlist, morning rebuild: BUILT"
     for line in ("INFO  already said", "WARN  degraded, carries on", "ALERT the owner must act"):

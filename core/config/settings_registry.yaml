@@ -448,327 +448,6 @@ settings:
     retrieved: '2026-10-22'
   note: 'T-1240 (22 Oct 2026): every value in this row re-read from the evidence sources and found equal. CM_CAS.open resolves to 09:15 in config/session_schedule.yaml (NSE-CAS-2026-08 era).'
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.pullback_read_run
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: enabled
-  default: true
-  label: 'Pullback read: on or off'
-  meaning: 'OWNER DECISION 7 Nov 2026 (docs/DECISIONS.md, AI assists on live positions): a held position near its 20 EMA in a trend the same way starts one AI read of the rule facts. No edge was found at the line (ema-pullback-stops.txt); every read is scored and states its record. false stops new reads; stored reads stay. It starts a read, never an order or a gate.'
-  unit: true/false
-  range: 'true / false'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py PullbackWatch.tick.'
-  decided_by: USER
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the owner''s switch.'
-- id: rules.pullback_read_model_probability
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: model_probability
-  default: true
-  label: 'Pullback read: numeric model hold probability on or off'
-  meaning: 'T-3207 (owner 7 Nov 2026): beside the AI read, a numeric model states how often a dip like this held its failure level the rest of the session and through two more sessions, with the measured range of its probability band, labelled MODEL. Stocks only. It passed the seven tests fixed before any fit (backtest/tools/pullback_model_bench.py; walk-forward 2019 to 28 Apr 2024, AUC 0.660 same day; most of it is time left and distance: 0.655 from those alone). false sends no numbers and shows none. It never sizes, approves or places anything.'
-  unit: true/false
-  range: 'true / false'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): The owner''s on/off decision; nothing about the market to measure.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py PullbackWatch._start_read; ai/src/aiad/intelligence/pullback_model.py.'
-  decided_by: USER
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED as a switch: the model is scored on every live read (ai pullback_store.model_record).'
-- id: rules.pullback_read_band_atr
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: band_atr
-  default: 0.5
-  label: 'Pullback read: how near the line, in ATR'
-  meaning: 'Owner 7 Nov 2026: within this many ATR of the 5 or 15 minute 20 EMA starts a read; the same distance past the line is the level that proves it wrong. The study''s definition, fixed before any result was read; no edge found, so it starts a read only.'
-  unit: ATR
-  range: '0.1 to 2'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'shared/contracts/ema_pullback.py near.'
-  decided_by: USER
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: owner''s value, tested as no better than a random time.'
-- id: rules.pullback_read_add_cap_lots
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: add_cap_lots
-  default: 1
-  label: 'Pullback read: hard cap on an add suggestion, in lots'
-  meaning: 'Owner 7 Nov 2026 asked for a hard cap and the label UNCALIBRATED. A read naming more lots than this is rejected and says so; 0 offers no add. The tested add had a worst day 86 % larger. It is words for the owner to weigh, never an order.'
-  unit: lots
-  range: '0 to 20'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): A hard ceiling on what an add suggestion may say, set low on purpose as caution; a limit chosen, not a market threshold.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'ai/src/aiad/intelligence/pullback.py check_answer.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: 1 is the lead''s cautious starting value, no replay behind it.'
-- id: rules.pullback_read_ai_limit_seconds
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: ai_limit_seconds
-  default: 120
-  label: 'Pullback read: the stated time limit for the AI'
-  meaning: 'Past this the read says AI read not available and the rule facts stand. Queue wait and model time together.'
-  unit: seconds
-  range: '10 to 300'
-  risk_class: DISPLAY
-  status: NOT_APPLICABLE
-  enforcement: ADVISORY
-  enforcement_evidence: 'ai/src/aiad/api/pullback_routes.py create_read.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'Operations value; no exchange, SEBI or broker source applies.'
-- id: rules.pullback_read_timeframes
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: timeframes
-  default: 
-  - 5m
-  - 15m
-  label: 'Pullback read: which clocks start a read'
-  meaning: 'Owner 7 Nov 2026: the 5 and 15 minute 20 EMA.'
-  unit: list
-  range: '5m, 15m'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): Which bar clocks start a read: a design choice of where the read looks, not a fitted value.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_trend_fast
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: trend.fast
-  default: 20
-  label: 'Pullback read: the line'
-  meaning: 'The EMA a dip comes to, and the fast side of the trend.'
-  unit: bars
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_trend_slow
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: trend.slow
-  default: 50
-  label: 'Pullback read: the trends slow EMA'
-  meaning: 'Trend the same way: EMA20 over EMA50, the studys definition.'
-  unit: bars
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_trend_rising_bars
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: trend.rising_bars
-  default: 5
-  label: 'Pullback read: how far back the line must have risen'
-  meaning: 'Trend the same way also needs EMA20 above its value this many closed candles ago.'
-  unit: bars
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_atr_period
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: atr_period
-  default: 14
-  label: 'Pullback read: the ATR'
-  meaning: 'Wilder ATR of the same clock, for the band and the failure level.'
-  unit: bars
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'shared/contracts/ema_pullback.py line_state.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_volume_recent_bars
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: volume_on_dip.recent_bars
-  default: 3
-  label: 'Pullback read: volume, recent candles'
-  meaning: 'The studys volume falling on the dip: these candles against those before.'
-  unit: bars
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py volume_fact.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_volume_prior_bars
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: volume_on_dip.prior_bars
-  default: 10
-  label: 'Pullback read: volume, candles before'
-  meaning: 'The candles the recent volume is set against.'
-  unit: bars
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "The pullback read (how near the line, which trend, which volume) is a fact line, never a gate. The owner's band was tested as no better than a random time."
-    next: "Neighbour grid of band, trend and volume windows on the pullback replay, select 2018-2021, confirm later; the finding is probably FLAT."
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py volume_fact.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_max_pending_reads
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: max_pending_reads
-  default: 3
-  label: 'Pullback read: reads waiting at once'
-  meaning: 'A position with a read waiting starts no second, and at most this many wait on the model, so the queue cannot grow in a market-wide dip.'
-  unit: reads
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py _trigger_pass.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_own_record_days
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: own_record_days
-  default: 60
-  label: 'Pullback read: look-back of your own record'
-  meaning: 'The owners closed legs of this trade type shown as a fact.'
-  unit: days
-  range: 'whole number'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): The look-back of the owner''s own record shown beside a read; a reporting window, not a market threshold.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py own_record_fact.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
-- id: rules.pullback_read_tested_record
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/pullback_read.yaml
-    path: tested_record
-  default: "Tested record: over 7.5 years a touch of the line was no better than a random time; on 15 live sessions a wider stop and an added lot had a worst day 86 % larger."
-  label: 'Pullback read: the tested record line'
-  meaning: 'Always shown beside a read and any add suggestion (ema-pullback-stops.txt, 7 Nov 2026; docs/DECISIONS.md).'
-  unit: text
-  range: 'not empty'
-  risk_class: DISPLAY
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): Words shown on screen, not a value; nothing to measure.'
-  enforcement: ADVISORY
-  enforcement_evidence: 'trades/pullback_read.py panel.'
-  decided_by: ARCHITECT
-  how_to_change: 'Edit the file.'
-  note: 'UNCALIBRATED: the study''s definition or the lead''s starting value; it starts or words a read, never an order or a gate.'
 - id: rules.my_strategies_run
   group: rules
   source:
@@ -4997,6 +4676,23 @@ settings:
   decided_by: USER
   how_to_change: Edit deploy/ops.conf outside the freeze window (08:15-15:45 on trading days); ask Claude, the change is logged.
   note: 'T-1519 (24 Oct 2026): design value for the safe Restart button, not a market fact, so NOT_APPLICABLE. Enforced twice: decisions refuses to record a request over budget and the host watchdog re-checks before it restarts.'
+- id: ops.deploy_session_hold
+  group: ops
+  source:
+    kind: conf
+    file: deploy/ops.conf
+    key: DEPLOY_SESSION_HOLD
+  default: '0'
+  label: Hold deploys in market hours
+  meaning: 0 lets deploys, rollbacks and the collector deploy run at any time; 1 holds them inside the change freeze.
+  unit: flag
+  range: 0 or 1
+  risk_class: SAFETY_LIMIT
+  status: NOT_APPLICABLE
+  enforcement: ENFORCED
+  decided_by: USER
+  how_to_change: Edit deploy/ops.conf.
+  note: 'Owner, 11 Dec 2026: "make sure there is no restriction on deployment". An operating decision, not a market fact. A collector restart in market hours loses the ticks of the time it is down.'
 - id: ops.collector_session_deploy_on
   group: ops
   source:
@@ -5237,24 +4933,6 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   enforcement_evidence: deploy/docker/watchdog.py vm_size_warning, heavy_target; tests/ops/test_memory_budget.py
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'Owner 10 Dec 2026.'
-- id: ops.local_ai_start
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: LOCAL_AI_START
-  default: 0
-  label: Start the local AI program
-  meaning: 1 = the stack starts Ollama; 0 = never started, so nothing uses the GPU.
-  unit: flag
-  range: 0-1
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py local_ai_start; tests/ops/test_memory_budget.py
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Owner 10 Dec 2026.'
@@ -5622,11 +5300,6 @@ settings:
       start_ist: CM_CAS.open-25m
       stop_ist: FO.close
       max_starts: 5
-    aiad_intake:
-      session_from_ist: CM_CAS.open-30m
-      session_to_ist: FO.close+5m
-      session_every_minutes: 2
-      other_every_minutes: 30
     gift_nifty:
       basis_read_ist: INDEX.close+10m
       night_read_ist: '21:30'
@@ -5734,61 +5407,6 @@ settings:
   enforcement_evidence: deploy/docker/rest_cycle.py keep_ai_tonight / _rest; deploy/docker/watchdog.py started_since_rest; tests/ops/test_t3220_rest_keeps_ai_off_days.py
   decided_by: USER
   how_to_change: Edit deploy/ops.conf; the next rest reads it.
-- id: ops.ai_on_use
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: AI_ON_USE
-  default: '0'
-  label: Start the AI only when it is used
-  meaning: 'T-3495 (owner 13 Nov 2026: ai should go down with the stack and be up only when required or used). 1 = the host watchdog starts the ai container and Ollama when the ideas service asks the AI for something while they are not running, and for one short news run every AI_NEWS_EVERY_MINUTES while the stack rests; ai it started stops after AI_IDLE_STOP_MINUTES without a use (never inside the change freeze). 0 = ai runs only with the stack or by hand (mm ai on).'
-  unit: 0 or 1
-  range: 0-1
-  risk_class: OPERATIONS
-  status: NOT_APPLICABLE
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision / ai_demand_step (run by deploy/docker/watchdog.py); core/ideas/ai_demand.py; tests/ops/test_t3495_ai_on_use.py
-  decided_by: USER
-  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-- id: ops.ai_idle_stop_minutes
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: AI_IDLE_STOP_MINUTES
-  default: '20'
-  label: AI stops after this long unused
-  meaning: T-3495. Minutes without a use (a start or an AI request from the ideas service) after which the watchdog stops an ai container it started (and Ollama while the stack rests). 0 = never stopped for idling.
-  unit: minutes
-  range: 0-240
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-  note: 'First value 13 Nov 2026: a news batch and its embeddings took a few minutes in the 7-12 Nov runs; no measured series of off-market AI use yet.'
-- id: ops.ai_news_every_minutes
-  group: ops
-  source:
-    kind: conf
-    file: deploy/ops.conf
-    key: AI_NEWS_EVERY_MINUTES
-  default: '180'
-  label: News run while the stack rests, every
-  meaning: T-3495. While the stack rests (nights, weekends, holidays) the watchdog starts ai and Ollama for one news batch this often (counted from the rest or the last run); the idle stop ends the run. 0 = no scheduled run.
-  unit: minutes
-  range: 0-1440
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'T-1023 (16 Nov 2026): An operations pace or bound of the app itself (no market behaviour is measured by it); tuned from the service''s own health figures, never fitted on market data.'
-  enforcement: ENFORCED
-  enforcement_evidence: deploy/docker/rest_cycle.py ai_demand_decision; tests/ops/test_t3495_ai_on_use.py
-  decided_by: ARCHITECT
-  how_to_change: Edit deploy/ops.conf; the next watchdog run reads it.
-  note: 'Owner 13 Nov 2026: weekend news in short scheduled runs, not 24x7. First value: every 3 hours.'
 - id: ops.deploy_lock_max_minutes
   group: ops
   source:
@@ -7298,30 +6916,6 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
-  - name: knowledge_refresh
-    module: jobs.ai_intake
-    args:
-    - --refresh
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    require_output: true
-  - name: news_vectors
-    module: jobs.ai_intake
-    args:
-    - --news-vectors
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: false
-    require_output: true
   - name: budget_report
     module: ideas.budget_report
     args:
@@ -7348,8 +6942,8 @@ settings:
     timeout_seconds: 3600
     max_retries: 1
     kite_heavy: false
-    require_output: true
     memory_heavy: true
+    require_output: true
   - name: kite_archive
     module: backtest.tools.kite_archive
     args:
@@ -7365,8 +6959,8 @@ settings:
     - 3
     require_output: true
     critical: true
-    collector: true
     memory_heavy: true
+    collector: true
   - name: backtest_fetch
     module: backtest.core.cli
     depends_on:
@@ -7565,23 +7159,6 @@ settings:
     config_error_exit_codes:
     - 2
     require_output: false
-  - name: test_day_run
-    module: backtest.sandbox.day_runs
-    args:
-    - daily
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 7500
-    max_retries: 0
-    kite_heavy: true
-    config_error_exit_codes:
-    - 2
-    require_output: false
   - name: run_retention
     module: backtest.sandbox.run_retention
     args:
@@ -7677,83 +7254,6 @@ settings:
     timeout_seconds: 300
     max_retries: 0
     kite_heavy: false
-  - name: second_opinion_retrain
-    module: ideas.second_opinion_job
-    args: []
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 300
-    max_retries: 0
-    kite_heavy: false
-    require_output: false
-  - name: pullback_outcomes
-    module: jobs.pullback_outcomes
-    depends_on:
-    - market-data
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 1
-    kite_heavy: true
-    require_output: false
-  - name: pullback_prompt_eval
-    module: jobs.pullback_prompt_eval
-    depends_on: []
-    args: []
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 3300
-    max_retries: 0
-    kite_heavy: false
-    require_output: false
-  - name: fundamentals_refresh
-    module: fundamentals.job
-    schedule:
-      after_close_minutes: 30
-      hold: night
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 0
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: fundamentals_news
-    module: fundamentals.news_stream
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 1800
-    max_retries: 0
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: jump_risk
-    module: ideas.jump_risk.job
-    args:
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    not_before: day_bars_final
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 0
-    kite_heavy: false
-    config_error_exit_codes:
-    - 2
-    require_output: false
   - name: time_profile
     module: backtest.tools.research_night
     args:
@@ -7774,22 +7274,6 @@ settings:
     module: backtest.tools.research_night
     args:
     - day-state
-    - --session
-    - '{session}'
-    schedule:
-      after_close_minutes: 30
-    trading_days_only: true
-    catch_up: latest
-    timeout_seconds: 900
-    max_retries: 0
-    kite_heavy: false
-    config_error_exit_codes:
-    - 2
-    require_output: false
-  - name: coverage
-    module: backtest.tools.research_night
-    args:
-    - coverage
     - --session
     - '{session}'
     schedule:
@@ -9077,7 +8561,7 @@ settings:
   risk_class: TRADING_RULE
   status: NOT_APPLICABLE
   enforcement: ENFORCED
-  enforcement_evidence: 'backtest/core/__init__.py history_from -> engine.Context.history_from: modelled_trades skips earlier sessions, equity_trades opens no idea before it, the survivorship records start at it; backtest/tools/index_study_common.py research_split (development from it) -> development_windows / study_windows, research_rules and every pre-registered study; setup_search years and splits; pullback_model_bench rows and test years. Part of the backtest version (gate_store.gate_config_version), so a change rebuilds the stored results. A missing or unreadable date raises.'
+  enforcement_evidence: 'backtest/core/__init__.py history_from -> engine.Context.history_from: modelled_trades skips earlier sessions, equity_trades opens no idea before it, the survivorship records start at it; backtest/tools/index_study_common.py research_split (development from it) -> development_windows / study_windows, research_rules and every pre-registered study; setup_search years and splits. Part of the backtest version (gate_store.gate_config_version), so a change rebuilds the stored results. A missing or unreadable date raises.'
   decided_by: USER
   how_to_change: 'Edit history_from in core/config/backtest.yaml; the next nightly rebuild recomputes every stored backtest result from the new date. Ask your developer or assistant.'
   note: 'Owner 13 Nov 2026 (~08:40 IST): "to cut short our time we should backtest only from 2018-2026". An owner choice to shorten the nightly rebuild and research runs, not a market fact, so NOT_APPLICABLE. The 13 Nov research run read development 2016-06..2021-12 and confirmation 2022-01..2024-04-29; development is now 2018-01-01..2021-12-31, the confirmation window and the research holdout (2024-04-30) are unchanged.'
@@ -9351,10 +8835,6 @@ settings:
       - STOP_PRICE_DOUBT
       - WATCH_LOST
       - ENTRY_DETECTED
-      - PULLBACK_READ
-      - PULLBACK_HOLDING
-      - PULLBACK_FAILING
-      - PULLBACK_UNCLEAR
     idea_action:
       categories:
       - OPTION_IDEA
@@ -9572,47 +9052,24 @@ settings:
         TARGET_APPROACHING: 900
         EARLY_EXIT_WARNING: 3600
         LIQUIDITY_WORSENED: 900
-        PULLBACK_HOLDING: 0
-        PULLBACK_FAILING: 0
-        PULLBACK_UNCLEAR: 0
     supersedes:
-      PULLBACK_HOLDING:
-      - PULLBACK_READ
-      - PULLBACK_FAILING
-      - PULLBACK_UNCLEAR
-      PULLBACK_FAILING:
-      - PULLBACK_READ
-      - PULLBACK_HOLDING
-      - PULLBACK_UNCLEAR
-      PULLBACK_UNCLEAR:
-      - PULLBACK_READ
-      - PULLBACK_HOLDING
-      - PULLBACK_FAILING
-      ACTIVATED:
-      - IDEA
-      - NEW_IDEA
       STOP_HIT:
       - STOP_NEAR
       - STOP_APPROACHING
       - IDEA
       - NEW_IDEA
       - ACTIVATED
-      - PULLBACK_READ
-      - PULLBACK_HOLDING
-      - PULLBACK_FAILING
-      - PULLBACK_UNCLEAR
       TRAILING_STOP_HIT:
       - STOP_NEAR
       - STOP_APPROACHING
       - IDEA
       - NEW_IDEA
       - ACTIVATED
-      - PULLBACK_READ
-      - PULLBACK_HOLDING
-      - PULLBACK_FAILING
-      - PULLBACK_UNCLEAR
       PLAN_EXIT_REACHED:
       - PLAN_EXIT_NEAR
+      ACTIVATED:
+      - IDEA
+      - NEW_IDEA
       TARGET_HIT:
       - IDEA
       - NEW_IDEA
@@ -9713,34 +9170,6 @@ settings:
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'Calibration on later sessions: local-data/reviews/2026-11-07-system-review/alert-noise-search.txt. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence.'
-- id: alerts.second_opinion
-  group: alerts
-  source:
-    kind: yaml
-    file: core/config/alerts.yaml
-    path: second_opinion
-  default:
-    enabled: true
-    agree_margin_pct: 5
-    explainer: "off"
-  label: 'Second opinion on alerts: numbers + market data'
-  meaning: 'Owner 15 Nov 2026. A badge on each sent idea alert on Ideas: "Numbers + market data agree", "disagree" or "measuring", from a small model over the option chain, news and past alerts known before the alert, and a small Act now sort tilt by it (agree first, disagree last among otherwise equal rows). agree_margin_pct: how far the model''s chance must sit from the base rate to say agree or disagree. Never blocks, delays or silences an alert. explainer (T-3656, owner 16 Nov 2026): who sees the Round 3 explainer''s words on the numeric verdict in the Ideas AI note: owner (the default until the 50-case human review passes), off or all.'
-  unit: block
-  range: 'enabled true or false; agree_margin_pct between 0 and 50 (percentage points); explainer owner, off or all'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: NEEDS_DATA
-    data: partial
-    why: "The badge agreeing or not with the numbers (5-point margin). Small data, retrained weekly."
-    next: "Re-fit at 40 development sessions with a pre-registered margin grid."
-    earliest: "about 15 Jan 2027 (40 forward sessions after 17 Nov 2026; the session calendar is verified only to 31 Dec 2026)"
-  enforcement: ADVISORY
-  enforcement_evidence: 'ideas/alerts/second_opinion.py views (the badge) and ideas/desk_view.py rank (the tie-break); no gate, alert, sound or approval reads it.'
-  decided_by: USER
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3651. UNCALIBRATED: small data, measuring (backfill 15 Oct - 13 Nov 2026, development span 15 Oct - 5 Nov; the 5 points are a starting value, not fitted). The weekly retrain (batches.yaml second_opinion_retrain) grows the sample; promotion to a stronger signal is an owner decision after 40-60 sessions.'
 - id: alerts.idea_flow
   group: alerts
   source:
@@ -10401,7 +9830,7 @@ settings:
     kind: yaml
     file: core/config/family_standing.yaml
     path: paper_only
-  default: [{"family": "MY_DEMA_10_20_15_BREAKDOWN", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"}, {"family": "INTRADAY_44EMA_PULLBACK", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"}, {"family": "MY_EMA_9_20_30_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"}, {"family": "MY_EMA_9_20_45_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"}]
+  default: [{"family": "MY_DEMA_10_20_15_BREAKDOWN", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "138 sent since 9 Nov, 17 % reached target 1, -1,024 per lot after costs (interval -1,422 to -627), 6 sessions; research grade no edge, forward t -1.6"}, {"family": "INTRADAY_44EMA_PULLBACK", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "43 sent since 9 Nov, 23 % reached target 1, -687 per lot after costs (interval -1,133 to -240), 5 sessions; backtest -643 / -553 a trade on 33,605 modelled trades, no edge"}, {"family": "MY_EMA_9_20_30_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "55 sent since 9 Nov, -74 per lot after costs, 8 sessions; research development t -7.1, forward 264 signals t -2.0, grade no edge"}, {"family": "MY_EMA_9_20_45_BREAKOUT", "decided": "owner, 19 Nov 2026 21:00", "after": "2026-11-19", "basis": "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"}, {"family": "MY_STRONG_RUNNING_TREND", "decided": "owner, 11 Dec 2026: only option-profitable setups go live", "after": "2026-12-10", "basis": "recorded option quotes to 8 Dec: NIFTY and BANKNIFTY 6 trades, 1 won, -2,759 per lot; other indexes 17 trades, 1 won, -5,367 per lot"}]
   label: Paper only rule families (the owner's list)
   meaning: 'Owner 19 Nov 2026 21:00 (he accepted the lead''s recommendation, item 1 of the alert scorecard of 19 Nov 2026): the four rule families that lose on the measured record run on paper only while fixes are tested. A listed family keeps running, its ideas are still recorded and scored in the paper ledger and labelled "Paper only: no edge yet" on Ideas and in the Day review with their measured record, but it raises no takeable alert: no sound, no Chrome notification, no Take now row. It leaves the list only by an owner edit made after its paper record, on the sessions after `after`, passes the gate (ideas/family_standing.gate_passed: the paper part of the proof rule, ideas.yaml card_readiness type_proof_*). Never automatic.'
   unit: list
@@ -10418,11 +9847,11 @@ settings:
     kind: yaml
     file: core/config/family_standing.yaml
     path: live_edge
-  default: {enabled: true, grades: ["Proven", "Small edge"], families: []}
+  default: {enabled: true, grades: ["Proven", "Small edge"], families: [{family: STAGED_BREAKOUT, symbols: [NIFTY, BANKNIFTY, SENSEX], basis: "index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot"}]}
   label: Only a family with an edge raises a live idea
-  meaning: 'Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): a live idea needs the research library grade Proven or Small edge, or a family on the owner''s list with its measured basis (ideas/family_standing.edge_hold). Every other family is still recorded and scored on paper, labelled Paper, never a takeable alert. A missing block or an unreadable file holds every family; enabled false lifts the rule. Measured on the paper ledger 9 Nov - 9 Dec 2026: no family passes the forward proof rule yet.'
+  meaning: 'Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): a live idea needs the research library grade Proven or Small edge, or a family on the owner''s list with its measured basis (ideas/family_standing.edge_hold). Every other family is still recorded and scored on paper, labelled Paper, never a takeable alert. A missing block or an unreadable file holds every family; enabled false lifts the rule. A setup recorded as losing on the option itself is never live, whatever its grade (owner 11 Dec 2026). A listed family with symbols is live on those symbols only: the staged index call on NIFTY, BANKNIFTY and SENSEX, not proven.'
   unit: block
-  range: 'enabled true/false; grades a list of Proven, Small edge; families a list of rows family + basis'
+  range: 'enabled true/false; grades a list of Proven, Small edge; families a list of rows family + basis, optionally symbols'
   risk_class: TRADING_RULE
   status: OWNER_CHOICE
   choice: 'The owner asked for fewer, better ideas on 9 Dec 2026; no market claim beyond the measured ledger record.'
@@ -13047,48 +12476,6 @@ settings:
   decided_by: ARCHITECT
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
   note: 'House choices fixed before any result was read; no exchange source sets them. ewma_lambda 0.94 is the RiskMetrics daily value (J.P. Morgan / Reuters, RiskMetrics Technical Document, 4th ed. 1996), used here as a house choice, not fitted to Indian data.'
-- id: ops.fundamentals_refresh
-  group: data
-  source:
-    kind: yaml
-    file: core/config/fundamentals.yaml
-    path: fundamentals
-  label: Company research refresh
-  meaning: 'Owner 16 Nov 2026 ("work on missing", "scraping allowed" politely). The after-close job fundamentals_refresh reads the watchlist in companies (NSE symbol, BSE code, ISIN, the company IR page once the owner names it): ai''s stored exchange filings, BSE announcements and the IR page, each source with its own switch (enabled), hard daily request cap (daily_request_cap; robots.txt reads count) and pause between requests to one host. A source that answers 401 / 403 / 429 / 451 or a login or captcha page is disabled until the owner re-enables it (python -m fundamentals.job --enable-source <id>). At most max_companies companies and max_documents_per_company new documents each per run, filings of the last listing_days days; ai_extract sends each new text to ai for extraction (ai_timeout_seconds); hold_ist is the window (schedule anchors) inside which the job never runs on a day that is or may be a session. Rs 0: no paid or metered service and no paid fallback. news_stream (T-3747): the after-close job fundamentals_news extracts facts from the stored news of the watch names (ai''s watch list plus companies), days back, max_names, max_stories_per_name per run; no publisher is fetched. Decision support only.'
-  unit: block
-  range: see keys
-  risk_class: OPERATIONS
-  status: OWNER_CHOICE
-  choice: 'Request caps, pauses, the watchlist and the hold window are politeness and scope choices (no exchange or regulator source sets them); the reconcile tolerance has its own row.'
-  enforcement: ENFORCED
-  enforcement_evidence: core/fundamentals/job.py (held, refresh) and core/fundamentals/intake.py PoliteFetcher (switch, daily cap counted in fundamentals.sqlite3, robots.txt, refusal disables); core/fundamentals/tests/test_intake.py, test_job.py
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: rules.fundamentals_reconcile_tolerance
-  group: rules
-  source:
-    kind: yaml
-    file: core/config/fundamentals.yaml
-    path: fundamentals.reconcile.tolerance_pct
-  default: 2.0
-  label: Order book reconciliation tolerance
-  meaning: 'Closing order book = opening + new firm orders - revenue executed - cancellations + adjustments. A residual within this percent of the reported closing book is RECONCILED, beyond it UNEXPLAINED (shown, never hidden). Display only: no alert, gate or size reads it.'
-  unit: percent
-  range: 0-20
-  risk_class: OPERATIONS
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: NEEDS_DATA
-    data: not_recorded
-    why: "A data-quality tolerance between two reported order-book numbers; to be measured on the first companies' reported books (audit 16 Nov 2026, section 6.3), not an arbitrary rounding."
-    next: "Record reported versus reconciled order books for 20 companies, then set the tolerance from the differences seen."
-    earliest: "20 companies' reported against reconciled order books (plan item order_book_pairs)"
-  enforcement: ADVISORY
-  enforcement_evidence: core/fundamentals/backlog.py reconcile; core/fundamentals/tests/test_store_records.py
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'To be measured on the first companies'' reported books (audit 2026-11-16 section 6.3).'
 - id: data.news_extract_model
   group: data
   source:
@@ -13518,38 +12905,6 @@ settings:
   enforcement_evidence: 'core/ideas/channel_router.py require_channel_token, make_token; core/ideas/tests/test_t4238_channel_router.py'
   decided_by: USER
   how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-- id: data.jump_risk_measure
-  group: data
-  source:
-    kind: yaml
-    file: core/config/jump_risk.yaml
-    path: jump_risk
-  default:
-    enabled: true
-    window_sessions: 500
-    min_returns: 120
-    jump_k_sd: 4.0
-    rv_sessions: 20
-    model_fit_symbols:
-    - NIFTY
-    model_bootstrap: 20
-  label: 'Jump risk: how it is measured'
-  meaning: 'Research > Jump risk: returns measured per index and F&O stock (window), the fewest returns shown (below = not enough data), a jump = a return beyond k robust standard deviations (bipower variation) from the median, realised volatility "now" over the last N returns, the names the Merton model is fitted for and its bootstrap refits. Information only: no alert, gate, size or approval reads it.'
-  unit: sessions / returns / sd / names
-  range: 'window 250-2500; min_returns 60-500; k 3-6; rv 10-60'
-  risk_class: DISPLAY
-  status: UNCALIBRATED
-  calibration:
-    class: MARKET
-    state: DUE_STUDY
-    data: exists
-    why: "How jump risk is measured (500-session window, 4 standard deviations, bipower variation). Chosen from the cited method."
-    next: "Count of flagged jumps by threshold 3, 4, 5 sd on 10 years of NIFTY days against known event days."
-  enforcement: ADVISORY
-  enforcement_evidence: ideas/jump_risk/ (display only; no alert, gate or size reads it)
-  decided_by: ARCHITECT
-  how_to_change: 'Changes are checked and logged: ask your developer or assistant to make the change.'
-  note: 'T-3801 (17 Nov 2026): first choices. The jump threshold follows Mancini 2009 (Scand. J. Statistics 36(2):270-296) with bipower variation (Barndorff-Nielsen and Shephard 2004, J. Financial Econometrics 2(1):1-37); k itself is a choice. The Merton fit is limited to NIFTY by the pricing review of 17 Nov 2026 (stable only there).'
 - id: data.mood_weights
   group: data
   source:
@@ -14460,9 +13815,10 @@ code_constants:
   - {file: core/trades/order_rate.py, name: KITE_LIMITS, class: MARKET_FACT, value: {per_second: 10, per_minute: 400, per_day: 5000, modifications_per_order: 25}, status: VALIDATED,
      meaning: "D-015 stage 0: Kite Connect's order limits per API key (10 orders a second, 400 a minute, 5000 a day across all segments, 25 modifications per order, then the order must be cancelled and re-placed; 429 over the limit); the dry-run rate planner never lets an order past them (MarketMind''s own lower caps are tracker.pre_trade)",
      evidence: [{"url": "https://kite.trade/docs/connect/v3/exceptions/", "title": "Kite Connect v3: Exceptions and errors, rate limits", "retrieved": "2026-11-21"}]}
+  - {file: core/ideas/alerts/watchdog_silent.py, class: OPERATIONS, names: ["COLLECTOR_TIMEOUT_S"],
+     reason: "How long the silent-watchdog check waits for the collector's answer."}
   - {file: core/backtest/core/engine.py, class: OPERATIONS, names: ["LATE_START_DAYS"],
      reason: "T-3806 (review S3, 17 Nov 2026): an underlying whose first real option bar comes more than 30 days after the REAL_OPTION layer's earliest is listed in the run summary (before_layer_data.late_start) as a capture to check; report-only, never a gate, a count or a trading value"}
-  - {file: core/ideas/jump_risk/job.py, class: PROTOCOL, names: ["EXIT_CONFIG"], reason: "T-3801: the jump-risk job's exit code for an unreadable config, a missing idea database or no stored day bars, the jobs runner's config_error_exit_codes convention."}
   - {file: core/ideas/mood/service.py, class: OPERATIONS, names: ["UPSTREAM_S", "STOCK_CACHE_MAX", "WAITED_LOG_S", "AI_RETRY_S"],
      reason: "T-3747 (review 17 Nov): the market mood's upstream read deadline (a slow source is a missing part, never a slow page) and how many stock moods it keeps in memory; plumbing of an information-only read, no trading value. T-4029: a read that waited this long for its build is logged with the reason. News > Insights flicker (owner 19 Nov 2026): a failed ai read keeps its last good answer and is asked again after AI_RETRY_S seconds"}
   - {file: core/ideas/mood/recorder.py, class: OPERATIONS, names: ["CONFIG_RETRY_SECONDS"],
@@ -14475,12 +13831,6 @@ code_constants:
      reason: "Review C workstream A8 (17 Nov 2026): a replay alert matches a live one when it fires within one 1-minute close (60 s) of it; a report's matching tolerance, never a gate or a trading value"}
   - {file: core/ideas/alerts/news_sources.py, class: OPERATIONS, names: ["CHECK_SECONDS", "FETCH_TIMEOUT_S", "POLLS_SILENT", "SILENT_AFTER_MINUTES"],
      reason: "T-3738 (18 Nov 2026): the silent alert when an official news feed has no good read: UNCALIBRATED house bounds (60 min or 3 polls, whichever is longer, from the cash open; polled every 300 s, 2 s read timeout); the alert is silent and gates nothing, no trading value"}
-  - {file: core/ideas/alerts/second_opinion.py, class: OPERATIONS, names: ["FETCH_TIMEOUT_S", "MAX_READS_PER_RUN", "NEWS_WAIT_SECONDS", "RETRY_SECONDS", "EXPLAIN_TIMEOUT_S", "DEDUP_MINUTES"],
-     reason: "T-3651: the second opinion's background reads (timeout, reads per run, how long the facts wait for the at-send news read, score retry pacing): plumbing after the alert is out, no trading value. T-3656: the explainer read's timeout and the window that folds alerts of one symbol, side and family into one opportunity for the research figures (counting only, never a gate)"}
-  - {file: core/ideas/desk_view.py, class: DISPLAY, names: ["AGREEMENT_NONE"],
-     reason: "T-3651: the Act now sort place of a row without a second opinion (with measuring); ordering only, every row stays"}
-  - {file: core/ideas/second_opinion_job.py, class: OPERATIONS, names: ["CATCH_UP_DAYS", "EXIT_CONFIG_ERROR"],
-     reason: "T-3651: the weekly retrain's catch-up after a missed week and its config exit code; no trading value"}
   - {file: core/market_data/chain_facts.py, class: OPERATIONS, names: ["LOOKBACK_MINUTES", "MAX_AGE_MINUTES"],
      reason: "T-3651: the window the second opinion's chain changes are measured over and the oldest snapshot still read as the chain at T; information beside an alert (UNCALIBRATED), never a gate"}
   - {file: core/ideas/ideas/option_lane/signal_hold.py, class: OPERATIONS, names: ["STALE_AFTER_S", "_RANGES"],
@@ -14725,16 +14075,10 @@ code_constants:
      meaning: "below this a held-out cell supports no verdict beyond 'no edge'"}
   - {file: core/strategy_lab/user_replay.py, name: ATR_LEN, class: TRADING_VALUE, value: 14, status: UNVALIDATED,
      meaning: "ATR length (Wilder's 14, a convention)"}
-  - {file: core/ideas/ai_validation.py, class: OPERATIONS, names: ["COOLDOWN_SECONDS", "DEADLINE_SECONDS", "IDEA_FRESHNESS_SLACK_SECONDS", "MAX_PENDING"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ai_text.py, class: OPERATIONS, names: ["ANSWER_BUDGET_S", "EXPLAIN_BUDGET_S", "GENERATE_BUDGET_S", "NETWORK_MARGIN_S", "OFF_PROBE_TIMEOUT_S", "OFF_RECHECK_S"],
-     reason: "T-2451: the time budget sent to ai with each AI text request and the network margin on top; T-3040: how often and how long the model read is tried while the AI is off: plumbing with no trading value"}
   - {file: core/ideas/alert_acks.py, class: OPERATIONS, names: ["ACK_WINDOW_MAX_DAYS", "ACK_WINDOW_SESSIONS", "DEFAULT_LOOKBACK_HOURS", "DEFAULT_SNOOZE_MINUTES", "MAX_DISMISS", "MAX_FIELD"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/budget_report.py, class: OPERATIONS, names: ["EXIT_CONFIG_ERROR", "MIN_PATH_READS", "TOP_PATHS"],
      reason: "process exit code and report sizes (minimum reads per path, paths listed): plumbing with no trading value"}
-  - {file: core/ideas/ai_demand.py, class: OPERATIONS, names: ["WRITE_EVERY_S"],
-     reason: "T-3495: how often the AI use mark for the host watchdog is rewritten at most: plumbing with no trading value"}
   - {file: core/ideas/operations_logs.py, class: OPERATIONS, names: ["DAY_SCAN_MAX_BYTES", "LOG_CACHE_FULL_S", "LOG_CACHE_OVERLAP_S", "PINNED_MAX", "SCAN_MAX"],
      reason: "T-3414: how many log rows the Logs read scans, returns and pins; T-3477: the bytes one Whole day answer reads; 19 Nov 2026: how far back a Logs poll re-reads and how often its kept rows are rebuilt (LogRowCache): plumbing with no trading value"}
   - {file: core/ideas/operations.py, class: OPERATIONS, names: ["SLOW_CACHE_SECONDS", "SLOW_SETTLED_SAVE_SECONDS", "SLOW_SETTLED_VERSION"],
@@ -14843,14 +14187,10 @@ code_constants:
      reason: "T-1491: how many open ideas on their own stored levels one slow pass reads (a read bound; no trading value)"}
   - {file: core/ideas/day_review.py, class: OPERATIONS, names: ["BY_MAX", "CACHE_MAX_SESSIONS", "DISK_MAX_SESSIONS", "CACHE_TTL_S", "LOOKBACK_DAYS", "NOTE_MAX"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/ideas/ask_evidence_router.py, class: OPERATIONS, names: ["ASK_AI_WAIT_S", "ASK_CONTRACT_PART_S", "ASK_PART_TIMEOUT_S", "FAMILY_KEEP_S", "IDEAS_MAX", "NEWS_BUILD_S", "NEWS_KEEP_S", "NEWS_LIMIT"],
-     reason: "T-2450 Ask MarketMind: read deadlines, a cache window and list sizes of the facts card: plumbing with no trading value"}
   - {file: core/ideas/events.py, class: OPERATIONS, names: ["HEARTBEAT_SECONDS", "MAX_IDS", "QUEUE_SIZE", "RING_SIZE", "TELEMETRY_GAP_SECONDS"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/events.py, class: PROTOCOL, names: ["SCHEMA"],
      reason: "schema versions, exit codes, enum orderings, a reproducibility seed or a fixed contract with another module: not a tunable value"}
-  - {file: core/ideas/explain.py, class: OPERATIONS, names: ["MAX_CHARS"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/market_client.py, class: OPERATIONS, names: ["INDICES_KEEP_S", "INDICES_SERVE_STALE_S"],
      reason: "T-3262: the index strip's kept-answer windows (each read re-labels the rows from their own Kite timestamps): plumbing with no trading value"}
   - {file: core/ideas/memory_policy.py, class: OPERATIONS, names: ["LIVE_CONTEXTS", "WORKER_THREADS", "LIQUIDITY_CACHE_MAX", "SEEN_KEYS_MAX"],
@@ -14889,8 +14229,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/idea_detail.py, class: OPERATIONS, names: ["EVENTS_MAX"],
      reason: "owner 9 Nov 2026: how many of an idea's own alerts and status changes its case lists (a display bound; no trading value)"}
-  - {file: core/ideas/desk_ai_explain.py, class: OPERATIONS, names: ["CACHE_MAX", "EXPLAIN_INLINE_WAIT_S", "FAILED_HOLD_S", "GENERATION_QUEUE_MAX", "PENDING_RETRY_S", "PREGEN_AI_FRESH_S", "PREGEN_IDS_MAX"],
-     reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/ideas/ideas/intraday_regime.py, class: OPERATIONS, names: ["DEFAULTS"],
      reason: "the fallback of ideas.yaml intraday_regime.max_age_minutes when the file cannot be read (the same 15 minutes; a label's age limit, no trading value)"}
   - {file: core/ideas/ideas/intraday_regime.py, class: PROTOCOL, names: ["TREND_DIRECTION"],
@@ -15200,10 +14538,6 @@ code_constants:
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
   - {file: core/trades/api.py, class: OPERATIONS, names: ["_LOOP_SILENCE", "_PERSONAL_SILENCE_MIN"],
      reason: "timeouts, caches, retry/backoff pacing, buffer and batch sizes or text limits: plumbing with no trading value"}
-  - {file: core/trades/pullback_read.py, class: OPERATIONS, names: ["OI_SAMPLE_SECONDS", "OI_SAMPLES_KEPT"],
-     reason: "T-3204: how often the pullback read samples the near-month future's open interest from the stream and how many samples it keeps (one session at one a minute); plumbing, no trading value"}
-  - {file: core/trades/pullback_read.py, name: OI_LOOKBACK_MINUTES, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
-     meaning: "T-3204: the pullback read states the future's open-interest and price change over this many minutes (a fact shown beside the read, never a gate or an order); the lead's starting value, no exchange source or replay behind it"}
   - {file: core/trades/strategies.py, class: OPERATIONS, names: ["FEED_TIMEOUT_S", "FEED_REUSE_S"],
      reason: "T-3552: how long the strategies read waits for the ideas forward event feed (then every source is said UNKNOWN) and how long one good answer is reused by the strategies, workbench and portfolio reads; request plumbing, no trading value"}
   - {file: core/trades/option_forwards.py, class: OPERATIONS, names: ["REUSE_S", "READ_TIMEOUT_S"],
@@ -15216,8 +14550,6 @@ code_constants:
      reason: "owner 16 Nov 2026: how many calendar days back the strategy workbench looks for the last closed session (the session calendar decides which day that is; a long holiday run included); a search window for the off-market last close, no trading value"}
   - {file: core/trades/portfolio_risk.py, class: OPERATIONS, names: ["CLOSES_CALENDAR_DAYS"],
      reason: "T-3528: how many calendar days of market-data's recorded daily bars the portfolio risk read asks for, enough to hold the 60-session correlation window (risk_budget.yaml exposure.correlation_sessions) and its holidays; a read window, no trading value"}
-  - {file: core/trades/pullback_replay.py, class: OPERATIONS, names: ["HISTORY_CANDLES"],
-     reason: "Off-market measuring tool only: candles of history behind each line in the replay, long past what an EMA50 remembers of its seed; no trading value."}
   - {file: core/trades/live_ticks.py, class: OPERATIONS, names: ["RESTING_BACKOFF_S"],
      reason: "T-3305: the off-market retry waits of the trades tick feed while the collector rests (shared.session quiet spell): retry/backoff pacing, no trading value"}
   - {file: core/trades/account_reads.py, class: OPERATIONS, names: ["PEER_STARTING_BACKOFF_S"],

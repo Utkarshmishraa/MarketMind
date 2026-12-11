@@ -1,17 +1,15 @@
-"""T-3112 / T-3124: retention of the Test a day and Test a setup run folders, only behind a verified external-drive copy.
+"""T-3112 / T-3124: retention of the recorded-day run folders and old stores, only behind a verified external-drive copy.
 
-    python -m backtest.sandbox.run_retention night      (the after-close chain's job run_retention, after test_day_run)
+    python -m backtest.sandbox.run_retention night      (the after-close chain's job run_retention)
 
 Measured 8 Nov 2026 (jobs-state, read-only du): test-day 1.9 GB in 8 runs, 103-294 MB each, of which the run's sandbox
 copy of the decisions store (sandbox/orchestrator.sqlite3) is 249 MB of a 279 MB run and report_work/ 26 MB; the report
 files the page reads (report.json, REPORT.md, events.jsonl, manifest.json) about 5 MB. One run is added every night.
-Test a setup runs: about 1.2 MB each (T-3103), none on the live machine yet.
 
 Owner rule (6 Nov 2026): data on D: is deleted only once a verified copy is on the external drive E:. This uses the one
 mechanism the Kite archive days use (shared.contracts.archive_copy, deploy/docker/Mirror-Archive.ps1):
 
-1. A run that has to shrink is packed once into the archive outbox (``<outbox>/test-day=<run_id>/`` or
-   ``setup-run=<run_id>/``): every file of the run gzip-compressed (a sandbox store packs to about a quarter: 64 MB sample
+1. A run that has to shrink is packed once into the archive outbox (``<outbox>/test-day=<run_id>/``): every file of the run gzip-compressed (a sandbox store packs to about a quarter: 64 MB sample
    -> 13.8 MB at level 6, 8 Nov 2026) plus ``manifest.json`` with each stored file's SHA-256 and the original's.
 2. The 04:30 Mirror-Archive.ps1 copies the package to E:\\MarketMind-archive (never pruned there), verifies every file
    on D: and on E:, and writes the receipt ``mirrored.json`` into the package.
@@ -20,11 +18,10 @@ mechanism the Kite archive days use (shared.contracts.archive_copy, deploy/docke
    what went where (each file's SHA-256), and the D: package goes (its verified copy is on E:). No package, no receipt,
    a changed file or no drive = nothing is removed (the reason is in the night's output).
 
-What stays (the page's lists, core/backtest/sandbox/day_runs.py days_view and core/backtest/setup_runs.py all_runs):
+What stays (core/backtest/sandbox/day_runs.py days_view):
 
-* never touched: a run that is queued or running, the newest KEEP_DESK_STORES runs the Test a day page lists and the
-  run the Desk TEST mode opens by default (testDayLatest: the newest finished run with a window), and the newest
-  setup_runs.RUNS_SHOWN setup runs;
+* never touched: a run that is queued or running, the newest KEEP_DESK_STORES listed runs and the run the Desk TEST
+  mode opens by default (testDayLatest: the newest finished run with a window);
 * the other runs the Test a day page lists (one per recorded day, day_runs.DAYS_SHOWN days) keep their report files
   (REPORT_KEEP) and lose the sandbox store and report work files: the page still shows what the day found, and says the
   Desk cannot open it (day_runs.state_of desk_store false);
@@ -54,7 +51,7 @@ from shared.contracts import archive_copy
 
 PACKAGE_SCHEMA = "mm.run_archive.v1"
 ARCHIVED_FILE = "archived.json"
-TEST_DAY, SETUP_RUN = "test-day", "setup-run"
+TEST_DAY = "test-day"
 KEEP_DESK_STORES = 5          # one trading week of whole Test a day runs (the Desk TEST slider needs the sandbox store)
 MAX_WAITING_PACKAGES = 5      # no E: drive for days: stop packing (each package is ~25 % of a run more on D:)
 GZIP_LEVEL = 6
@@ -93,9 +90,8 @@ def build_package(run: Path, kind: str, outbox: Path, now: datetime) -> Path:
                 shutil.copyfileobj(fh, gz, 1 << 20)
         entries.append({"file": stored, "path": rel, "sha256": archive_copy.sha256_file(out), "bytes": out.stat().st_size,
                         "raw_sha256": archive_copy.sha256_file(src), "raw_bytes": src.stat().st_size})
-    _write_json(tmp / "manifest.json", {"schema": PACKAGE_SCHEMA, "kind": kind, "run_id": run.name, "label": day_runs.LABEL
-                                        if kind == TEST_DAY else "TEST A SETUP (RESEARCH)", "created_at": now.isoformat(),
-                                        "files": entries})
+    _write_json(tmp / "manifest.json", {"schema": PACKAGE_SCHEMA, "kind": kind, "run_id": run.name, "label": day_runs.LABEL,
+                                        "created_at": now.isoformat(), "files": entries})
     if final.exists():
         shutil.rmtree(final)   # an older package of this run without a receipt (prune_run checks that first)
     os.replace(tmp, final)
@@ -157,7 +153,7 @@ def _final(run: Path) -> bool:
 
 
 def _waiting_packages(outbox: Path) -> int:
-    return sum(1 for p in outbox.glob("*=*") if p.name.split("=", 1)[0] in (TEST_DAY, SETUP_RUN)
+    return sum(1 for p in outbox.glob("*=*") if p.name.split("=", 1)[0] == TEST_DAY
                and not (p / archive_copy.RECEIPT).is_file())
 
 
@@ -175,13 +171,12 @@ def test_day_plan(runs_list: list[dict], days: list[str]) -> tuple[set[str], set
 
 
 def night(now: datetime | None = None, *, runs: Path | None = None, requests: Path | None = None,
-          setup_runs_dir: Path | None = None, outbox: Path | None = None, days: list[str] | None = None) -> dict:
-    """One pass over both kinds; {test_day: [...], setup_runs: [...], notes: [...]}."""
-    from backtest import setup_runs
+          outbox: Path | None = None, days: list[str] | None = None) -> dict:
+    """One pass: {test_day: [...], stores: [...], notes: [...]}."""
     now = now or _now()
-    runs, setup_runs_dir = runs or day_runs.runs_dir(), setup_runs_dir or setup_runs.runs_dir()
+    runs = runs or day_runs.runs_dir()
     outbox = outbox or archive_copy.outbox()
-    result: dict = {"test_day": [], "setup_runs": [], "notes": []}
+    result: dict = {"test_day": [], "notes": []}
     if not outbox.is_dir():
         result["notes"].append(f"no archive outbox at {outbox}: nothing packed or removed")
         return result
@@ -204,12 +199,6 @@ def night(now: datetime | None = None, *, runs: Path | None = None, requests: Pa
                 if not _valid_test_day(run.name) or run.name in whole or not _final(run):
                     continue
                 one(run, TEST_DAY, REPORT_KEEP if run.name in report else STUB_KEEP, "test_day")
-    if setup_runs_dir is not None and setup_runs_dir.is_dir():
-        folders = sorted((p for p in setup_runs_dir.iterdir() if p.is_dir() and setup_runs.RUN_ID.match(p.name)),
-                         key=lambda p: p.name, reverse=True)
-        for run in folders[setup_runs.RUNS_SHOWN:]:
-            if _final(run):
-                one(run, SETUP_RUN, STUB_KEEP, "setup_runs")
     # DB audit 17 Nov 2026: the old gate-store versions and the migration backups, behind the same verified copy
     from backtest.sandbox import store_retention
     result["stores"] = store_retention.night(now, outbox=outbox)
@@ -225,7 +214,7 @@ def _valid_test_day(name: str) -> bool:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Test a day / Test a setup run retention behind a verified E: copy.")
+    parser = argparse.ArgumentParser(description="Recorded-day run and old-store retention behind a verified E: copy.")
     parser.add_argument("command", choices=("night",))
     parser.parse_args(argv)
     print(json.dumps(night(), sort_keys=True), flush=True)

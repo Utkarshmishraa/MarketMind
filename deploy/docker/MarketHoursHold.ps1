@@ -134,6 +134,20 @@ function Get-CollectorDeployHold {
     return ConvertTo-MmHold (Invoke-MmHoldRule -Now $Now -CollectorDeploy)
 }
 
+function Get-DeployHold {
+    # Owner 11 Dec 2026 ("make sure there is no restriction on deployment"): with deploy\ops.conf DEPLOY_SESSION_HOLD=0 a
+    # deploy, rollback or collector deploy is not held in market hours; anything else keeps the change freeze. Other
+    # values hold as before. Under the test clock only a test's own MM_OPS_CONF can lift it.
+    param([string]$Now = '', [switch]$Collector)
+    $hold = if ($Collector) { Get-CollectorDeployHold -Now $Now } else { Get-ChangeFreezeHold -Now $Now }
+    $path = if ($env:MM_OPS_CONF) { $env:MM_OPS_CONF } elseif ("$env:MM_TEST_CLOCK".Trim() -eq '1') { '' } else { Join-Path $PSScriptRoot '..\ops.conf' }
+    if ($hold.Held -and $path -and "$((Read-MmOpsConf -Path $path)['DEPLOY_SESSION_HOLD'])" -eq '0') {
+        $hold.Held = $false
+        if ($Collector) { $hold.Exception = 'deploy in market hours (deploy\ops.conf DEPLOY_SESSION_HOLD=0): the collector restart loses the ticks of the time it is down' }
+    }
+    return $hold
+}
+
 function Get-MarketHoursHold {
     # another job's window through the same rule; -Start / -End are 'HH:MM' or schedule anchors. The default is the
     # nightly-maintenance hold, 30 min before the cash open to 5 min after the F&O close (08:45-15:45 on a regular day).

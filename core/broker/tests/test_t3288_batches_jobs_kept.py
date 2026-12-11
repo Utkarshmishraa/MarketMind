@@ -12,7 +12,7 @@ if str(CORE_ROOT) not in sys.path:
 import httpx  # noqa: E402
 
 from src.core import swr  # noqa: E402
-from src.services import ai_gateway, development_workspace, knowledge_client  # noqa: E402
+from src.services import ai_gateway, development_workspace  # noqa: E402
 
 
 def test_jobs_reads_are_kept_and_a_stale_answer_is_served_while_one_read_replaces_it(monkeypatch):
@@ -26,7 +26,7 @@ def test_jobs_reads_are_kept_and_a_stale_answer_is_served_while_one_read_replace
                               request=httpx.Request(method, "http://ai" + path))
     monkeypatch.setenv("AI_CLIENT_TOKEN", "test-token")
     monkeypatch.setattr(ai_gateway, "request", fake)
-    monkeypatch.setattr(knowledge_client, "_JOBS", None)
+    monkeypatch.setattr(ai_gateway, "_JOBS", None)
 
     def ids():
         return {job["id"]: job for job in development_workspace.batch_snapshot()["jobs"]}
@@ -34,8 +34,8 @@ def test_jobs_reads_are_kept_and_a_stale_answer_is_served_while_one_read_replace
     for _ in range(4):
         assert ids()["aiad-news"] == first["aiad-news"]
     assert len(calls) == 1                       # old code: five reads, five AI service calls
-    later = swr.time.monotonic() + knowledge_client.JOBS_FRESH_SECONDS + 1
-    knowledge_client._JOBS._clock = lambda: later   # past the fresh window, inside the stale one
+    later = swr.time.monotonic() + ai_gateway.JOBS_FRESH_SECONDS + 1
+    ai_gateway._JOBS._clock = lambda: later   # past the fresh window, inside the stale one
     done = []
     reader = threading.Thread(target=lambda: done.append(ids()))
     reader.start()

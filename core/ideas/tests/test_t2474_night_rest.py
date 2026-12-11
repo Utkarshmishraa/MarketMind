@@ -63,8 +63,7 @@ def make(store, rest, http_get=ai_down):
     async def status_get():
         return STATUS
     now = FRI_NIGHT.astimezone(timezone.utc)
-    return ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
-                              aiad_cfg=lambda: ("http://ai:8766", "tok"), http_get=http_get, ttl=10.0,
+    return ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store, http_get=http_get, ttl=10.0,
                               monotonic=lambda: 0.0, now=lambda: now, rest=lambda at: rest)
 
 
@@ -91,12 +90,3 @@ def test_apply_rest_turns_only_a_not_answering_collector_into_resting():
     running = [{"id": "collector", "health": "OK"}]
     ops_board.apply_rest(running, {"collector": True})
     assert "resting" not in running[0]
-
-
-@pytest.mark.asyncio
-async def test_aiad_answering_without_its_model_runtime_is_not_ready(store):
-    async def up(url, headers, timeout):
-        return 200, {"runtime": {"state": "NO_RUNTIME", "runtime_reachable": False, "text_ready": False,
-                                 "loaded": [], "gpus": []}}
-    board = await make(store, {"collector": False, "stack": False}, up).get()
-    assert card(board, "ai")["health"] == "WARN" and board["ai"]["runtime"]["runtime_reachable"] is False

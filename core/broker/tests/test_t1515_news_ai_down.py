@@ -31,7 +31,7 @@ def test_a_slow_name_lookup_is_cut_at_the_deadline_and_not_repeated(monkeypatch,
     took = time.monotonic() - t
     assert took < 2.0, f"the first read waited {took:.1f} s for AI service (deadline 0.5 s)"
     assert first["freshness"]["status"] == "STALE"
-    assert "AI service did not answer (TimeoutError)" in first["freshness"]["reason"]
+    assert "News service did not answer (TimeoutError)" in first["freshness"]["reason"]
     t = time.monotonic()
     second = news_reader.list_news("IN", False, True, 1, 0, 18, False)
     assert time.monotonic() - t < 0.5 and len(calls) == 1, "AI service was asked again inside the retry window"
@@ -46,4 +46,4 @@ def test_aiad_is_asked_again_after_the_retry_window(monkeypatch, stored):
     assert len(calls) == 1
     news_reader._DOWN["until"] = time.monotonic() - 1   # the window has passed
     out = news_reader.list_news("IN", False, True, 1, 0, 18, False)
-    assert len(calls) == 2 and out["freshness"]["reason"].startswith("AI is off: start it on System")   # T-1812
+    assert len(calls) == 2 and out["freshness"]["reason"].startswith("News service did not answer")

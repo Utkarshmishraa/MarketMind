@@ -12,7 +12,7 @@ from contextlib import contextmanager
 import pytest
 
 from trades import day_score, idea_match, order_history, personal_closed, personal_legs, personal_sync, personal_trades
-from trades import booked_days, personal_views, pullback_read, trade_advice
+from trades import booked_days, personal_views, trade_advice
 from trades.tests.test_t2683_closed_read_bounded import LEGS, _legs
 from trades.tests.test_t977_order_history import DAY, world  # noqa: F401 (fixture)
 
@@ -45,7 +45,7 @@ def _row_by_row(monkeypatch):
 
     def tuples(conn, sql, args=()):
         return [tuple(r) for r in conn.execute(sql, args).fetchall()]
-    for module in (personal_trades, personal_views, personal_closed, personal_legs, personal_sync, pullback_read,
+    for module in (personal_trades, personal_views, personal_closed, personal_legs, personal_sync,
                    order_history, idea_match, booked_days):
         monkeypatch.setattr(module, "packed_dicts", dicts)
     for module in (day_score, trade_advice):

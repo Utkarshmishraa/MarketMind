@@ -15,8 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import shared.session
-from jobs import loop
-from ideas import day_runs_router, test_mode
+from ideas import test_mode
 from backtest.sandbox import day_runs
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -174,45 +173,3 @@ def test_desk_at_serves_the_queue_as_it_stood_at_the_slider_time(spool):
 
 
 # ----------------------------------------------------------------------------- the TEST API and the jobs loop
-
-def _client(available: bool, monkeypatch, clock):
-    gate = {"available": available, "reason": "ENABLED" if available else "MARKET_SESSION_LIVE",
-            "disabled_reason": None if available else "TEST data is off while the market session is live."}
-    monkeypatch.setattr(test_mode, "status", lambda *a, **k: gate)
-    app = FastAPI()
-    app.include_router(day_runs_router.build_router(clock=lambda: clock))
-    return TestClient(app)
-
-
-def test_api_is_read_only_labelled_and_only_the_record_is_read_in_session(spool, monkeypatch):
-    req, runs = spool
-    shut = _client(False, monkeypatch, ist(DAY, "10:00"))
-    # T-3955: in the session the record of past runs is still read (the list, a run's report: labelled TEST); the Desk
-    # view of a run's ideas and starting a run stay refused while TEST data is off
-    listed = shut.get("/api/ideas/test-day/runs")
-    assert listed.status_code == 200 and listed.json()["test"] is True and listed.json()["label"] == day_runs.LABEL
-    assert listed.json()["runs"] == [] and listed.json()["freeze"]["held"] is True
-    assert shut.get(f"/api/ideas/test-day/runs/{DAY}_20261022T123000Z/report").status_code == 404   # no such run yet
-    r = shut.get(f"/api/ideas/test-day/runs/{DAY}_20261022T123000Z/desk?at=2026-10-22T09:30:00%2B05:30")
-    assert r.status_code == 403 and "MARKET_SESSION_LIVE" in r.json()["detail"]
-    refused = shut.post("/api/ideas/test-day/runs", json={"session": DAY})
-    assert refused.status_code == 403 and "MARKET_SESSION_LIVE" in refused.json()["detail"]
-    assert not list(req.glob("*.json"))                                         # nothing was queued
-    c = _client(True, monkeypatch, ist(DAY, "18:00"))
-    started = c.post("/api/ideas/test-day/runs", json={"session": DAY})
-    assert started.status_code == 202 and started.json()["state"] == "QUEUED"
-    assert c.post("/api/ideas/test-day/runs", json={"session": DAY}).status_code == 409
-    body = c.get("/api/ideas/test-day/runs").json()
-    assert body["test"] is True and body["label"] == day_runs.LABEL and body["days"] == [DAY, "2026-10-21"]
-    assert [r["state"] for r in body["runs"]] == ["QUEUED"] and body["freeze"]["held"] is False
-    run_id = started.json()["run_id"]
-    assert c.get(f"/api/ideas/test-day/runs/{run_id}/report").status_code == 404
-    assert c.get(f"/api/ideas/test-day/runs/{run_id}/desk?at=09:30").status_code == 422
-
-
-def test_jobs_loop_starts_the_worker_only_while_a_request_waits_outside_the_freeze(open_air):
-    evening, frozen = ist(DAY, "18:00"), ist(DAY, "10:00")
-    assert "test_day" in loop.due_actions(evening, loop.LoopState(), test_day_waiting=True)
-    assert "test_day" not in loop.due_actions(evening, loop.LoopState(), test_day_waiting=False)
-    assert "test_day" not in loop.due_actions(frozen, loop.LoopState(), test_day_waiting=True)
-    assert loop.TEST_DAY[1][2:] == ["backtest.sandbox.day_runs", "work"]

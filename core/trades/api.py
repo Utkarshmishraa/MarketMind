@@ -135,7 +135,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
 
     from trades.personal_trades import PersonalTracker
     from trades.personal_routes import personal_router
-    from trades.pullback_read import pullback_router
     _personal = PersonalTracker(_repo)  # personal trades: the user's own positions, evidence only (PERSONAL)
     from trades.order_history import OrderRecorder
     _orders = OrderRecorder(_repo, _personal.cfg)   # T-977: shares the personal sync's the server / Orchestrator settings
@@ -292,7 +291,6 @@ def create_app(repo: TradeRepository | None = None) -> FastAPI:
     from trades.record_by_kind import RecordByKind, record_router
     app.include_router(record_router(RecordByKind(_personal)))  # T-3760: your record per kind of trade (your own, not advice)
     app.include_router(dry_run_router(_dry_run))  # T-4130: dry-run orders, SIMULATED, nothing sent
-    app.include_router(pullback_router(_personal))  # owner 7 Nov: the Pullback read panel, stored reads only
     from trades.at_open import holdings_router
     app.include_router(holdings_router(_personal))  # T-2959: the holdings at the GIFT NIFTY implied open (RESEARCH)
     from trades.holdings_hedges import hedge_read_router

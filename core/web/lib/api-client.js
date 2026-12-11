@@ -533,11 +533,6 @@ export async function getLivePrices(symbols = []) {
 
 export const backendFetch = tracedFetch;
 
-export async function askResearch({query, symbol, sourceType, asOf}) {
-  const response = await tracedFetch('/api/broker/knowledge/ask', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({query,symbol:symbol || null,source_type:sourceType || null,as_of:asOf || null})});
-  if(!response.ok) throw new Error('Research source request failed');
-  return response.json();
-}
 
 // ── Session control (operator's daily actions; read-only towards trading) ──
 async function sessionPost(path, body) {

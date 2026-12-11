@@ -6,7 +6,7 @@
 // first, then today's ideas, then by how much there is to say; a company with nothing of its own is one name in the
 // "Nothing new" line. Words and regrouping of the served read only: no score, prediction or advice is made here.
 import {indexEntry} from '@/lib/indices.js';
-import {CATEGORY_WORD} from '@/components/ai/news/intel';
+import {CATEGORY_WORD} from '@/components/news/intel';
 import {classEffectRows, classWords, extractedRows, moodLine, partRows, positioningRows, recordTableRows} from './mood-model';
 
 const glance = rows => rows.map(r => ({key: r.key, label: r.label, value: r.value, tone: r.tone, sentence: r.sentence}));

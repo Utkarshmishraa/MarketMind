@@ -5,7 +5,7 @@
 // is deploy/ops.conf PERF_CAPTURE_ENABLED) or the board does not carry it. Retire: docs/ARCHITECTURE.md section 11 "Retire the dev perf capture".
 import {Chip} from '@/components/ui';
 import GlanceRows from '@/components/ui/GlanceRows';
-import {fmtMs} from '@/components/ai/model';
+import {fmtMs} from '@/components/system/board-model';
 import {PAGE_NAMES} from '@/lib/page-names';
 import {indexName, isIndex} from '@/lib/indices';
 import styles from './SystemScreens.module.css';

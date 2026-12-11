@@ -11,14 +11,13 @@
 // T-1655: this file (chart, reads) is downloaded only when a quick view opens; the provider, the hook, <ContractLink>
 // and the drawer entry (the app's one drawer, ui/Drawer, T-1666) live in ./quick-view-context.jsx.
 import {useMemo} from 'react';
-import AskAbout from '@/components/ask/AskAbout';
 import {useAgeNow} from '@/components/ui/use-now';
 import {QUICK_VIEW_RANGE, QUICK_VIEW_TIMEFRAME, useContractQuickViewData} from '@/hooks/useContractQuickView';
 import {useContractQuickView} from './quick-view-context';
 import PairedChart from './PairedChart';
 import {paneLevels, resolvePair} from './pairing';
 import EmptyState from '@/components/ui/EmptyState';
-import {InstrumentNews} from '@/components/ai/news/NewsIntel';
+import {InstrumentNews} from '@/components/news/NewsIntel';
 import styles from './ContractQuickView.module.css';
 
 // the underlying pane of the quick view draws the market levels a trader reads first (previous day, opening range)
@@ -95,7 +94,6 @@ export function ContractQuickView({contract}) {
       </div>
       {contract.note ? <p className={styles.dim} data-testid="quick-view-note">{contract.note}</p> : null}
       {/* T-2458: ask about this contract's company or index (an option or future: its underlying) */}
-      <p className={styles.dim}><AskAbout symbol={contract.underlying || contract.symbol} /></p>
       <Levels levels={view.levels} />
       {/* T-3611 step 8: this instrument's news, events, exposure links and graded event studies */}
       <InstrumentNews symbol={contract.underlying || contract.symbol} />

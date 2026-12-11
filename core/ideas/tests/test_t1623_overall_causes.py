@@ -33,8 +33,7 @@ def test_causes_name_the_faulting_source_first_in_words():
 
 
 def test_a_faulting_card_is_a_cause_too():
-    causes = ops_board.overall_causes({"sources": {}}, [{"id": "web", "label": "Web", "health": "FAULT"},
-                                                        {"id": "ai", "label": "AI", "health": "FAULT"}])
+    causes = ops_board.overall_causes({"sources": {}}, [{"id": "web", "label": "Web", "health": "FAULT"}])
     assert causes == [{"id": "web", "label": "Web", "status": "FAULT", "reason": None}]
 
 
@@ -43,7 +42,6 @@ async def test_the_board_header_carries_the_causes(store):  # noqa: F811
     async def status_get():
         return LIVE_STATUS
     board = await ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
-                                     aiad_cfg=lambda: ("http://ai:8766", "t"),
                                      http_get=ai_down, ttl=10.0, monotonic=lambda: 0.0, now=lambda: NOW).get()
     assert board["header"]["overall"] == "FAULT"
     assert board["header"]["causes"][0]["label"] == "Kite login"

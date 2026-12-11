@@ -9,37 +9,21 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {PAGE_TABS, PAGES, foldTabs, pageTabs} from '../components/shell/nav';
 import {PhoneNav} from '../components/shell/Strip';
 import {phoneIndexRows} from '../components/shell/market-panel';
-import BeingBuilt, {BEING_BUILT} from '../components/ui/BeingBuilt';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 describe('section 19: the new research and news tabs', () => {
-  it('Research: Results · Test · Paper · Simulations · Jump risk · Companies · Coverage; News: India · World · Insights · Drishti', () => {
-    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Results', 'Test', 'Paper', 'Simulations', 'Jump risk', 'Companies', 'Coverage']);   // T-3721
+  it('Research: Strategies · Paper; News: India · World · Insights · Drishti', () => {
+    expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Strategies', 'Paper']);   // owner 11 Dec 2026
     expect(PAGE_TABS.news.map(t => t.label)).toEqual(['India', 'World', 'Insights', 'Drishti']);   // T-4119
     expect(foldTabs(pageTabs('/news?tab=drishti')).more).toEqual([]);
-    // every tab fits the header row (layout.json header.tabChars): none is folded into More
-    expect(foldTabs(pageTabs('/research?tab=companies')).more).toEqual([]);
-    expect(pageTabs('/research', '?tab=jump-risk').find(t => t.active).label).toBe('Jump risk');
+    expect(pageTabs('/research', '?tab=paper').find(t => t.active).label).toBe('Paper');
     expect(pageTabs('/news', '?tab=insights').find(t => t.active).label).toBe('Insights');
     expect(PAGE_TABS.research.reduce((n, t) => n + t.label.length, 0)).toBeLessThanOrEqual(LAYOUT.header.tabChars);
-  });
-
-  it('each new tab says plainly that it is being built, with no figures', () => {
-    expect(BEING_BUILT.insights).toBeUndefined();   // T-3747: News › Insights is the market mood page now
-    expect(Object.keys(BEING_BUILT)).toEqual(['simulations']);   // T-3801: Jump risk and Companies are built pages
-    for (const tab of ['simulations']) {
-      const html = renderToStaticMarkup(<BeingBuilt tab={tab} />);
-      expect(html).toContain('Being built');
-      expect(html).toContain('Nothing here is a result');
-      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/\d/);
-      expect(BEING_BUILT[tab].holds.length).toBeGreaterThan(20);
-    }
-    expect(renderToStaticMarkup(<BeingBuilt tab="results" />)).toBe('');
   });
 });
 
 describe('X14: the phone header', () => {
-  const pages = PAGES.map((p, i) => ({...p, active: i === 8}));
+  const pages = PAGES.map((p, i) => ({...p, active: i === PAGES.length - 1}));
   const tabs = pageTabs('/logs', '', true);
 
   it('two menus name the open page and the open tab', () => {

@@ -41,12 +41,11 @@ describe('canonical local page routes', () => {
 });
 
 describe('knowledge links in browser components (T-1225)', () => {
-  it('research drawer links the in-app News & knowledge page, never a loopback or :3100 ai page', () => {
+  it('research drawer never links a loopback or :3100 ai page', () => {
     const panel = renderToStaticMarkup(<DrawerBody symbol="NIFTY" item={null} indexName="NIFTY 50" now={Date.parse('2026-10-08T11:41:58+05:30')} research={null} error="" />);
     for (const html of [panel]) {
       expect(html).not.toMatch(LOOPBACK_URL);
       expect(html).not.toContain(':3100');
-      expect(html).toContain('href="/ai"');   // T-2448: AI library figures are on the AI page (T-3409: /ai)
     }
   });
 });

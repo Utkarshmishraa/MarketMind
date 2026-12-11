@@ -40,7 +40,7 @@ def at(day, hhmm):
 
 
 def quiet_state(day):
-    st = loop.LoopState(started_at=at(day, "00:01"), batch_on_start_done=True, aiad_intake_at=at(day, "23:59"))
+    st = loop.LoopState(started_at=at(day, "00:01"), batch_on_start_done=True)
     st.batch_slots_done.update((day, slot) for slot in loop.SCHEDULE.on(day).batch_slots)
     st.ban_slots_done.update((day, slot) for slot in loop.BAN_SLOTS)
     return st

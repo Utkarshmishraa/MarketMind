@@ -47,7 +47,7 @@ def project_now() -> dict:
     else:
         snapshot = {"items": page.get("items") or [], "fetched_at": fresh.get("asOf")}
         # ai indexes its own stories into its knowledge store; publishing them back would index them twice
-        out = knowledge_repository.project_market_knowledge_from_snapshot(snapshot, index_knowledge=False)
+        out = knowledge_repository.project_market_knowledge_from_snapshot(snapshot)
         stale = fresh.get("status") != "OK"
         result = {"status": "STALE" if stale else "OK",
                   "reason": f"AI news is stale: {fresh.get('reason')}" if stale else None,
@@ -69,7 +69,7 @@ def _run() -> None:
 def refresh(now: float | None = None) -> bool:
     """Start one background projection when due. Never blocks; True when one started."""
     if not ai_gateway.configured():   # no ai on this machine: nothing to project, and the label says so
-        _state.update(status="STALE", reason="The AI service is not configured on this machine (no client token)", events=0)
+        _state.update(status="STALE", reason="The news service is not configured on this machine (no client token)", events=0)
         return False
     now = time.monotonic() if now is None else now
     last = _state.get("attempted")
@@ -91,7 +91,7 @@ def freshness(now: datetime | None = None) -> dict:
     status, reason, as_of = _state.get("status"), _state.get("reason"), _state.get("as_of")
     if status is None:
         return {"status": "STALE", "source": "aiad", "asOf": None,
-                "reason": "news events not yet refreshed from the AI service since the server started"}
+                "reason": "news events not yet refreshed from the news service since the server started"}
     if status == "OK":
         try:
             age = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(str(as_of).replace("Z", "+00:00"))).total_seconds()

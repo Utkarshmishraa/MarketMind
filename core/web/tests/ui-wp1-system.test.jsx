@@ -62,23 +62,6 @@ describe('K2 / K3 / K5: one source for the saved key; setup folds once logged in
   });
 });
 
-describe('A1 / A2 / ST6: AI record and settings in words', () => {
-  it('the pullback record says the AI rate beside the simple guess, and stays grey (not useful yet) while below it (T-4295)', async () => {
-    const {pullbackCard} = await import('../components/ai/ai-screens.ts');
-    const {aiCardUrgency} = await import('../components/ai/AiPage');
-    const card = pullbackCard({pullback: {versus_fails: {local: {n: 144, right: 39, fails_right: 116}}, grounding: {}}});
-    expect(card.rows.slice(0, 2).map(r => [r.label, r.value])).toEqual([['AI right', '27 % (39 of 144)'], ['Always saying "fails"', '81 % (116 of 144)']]);
-    expect(aiCardUrgency(card)).toBe('info');
-  });
-
-  it('settings groups and enforcement chips in plain words', async () => {
-    const {groupWords} = await import('../components/system/model');
-    const {enforcementChip} = await import('../components/settings/model');
-    expect(['limits', 'ops', 'rules', 'data', 'engine'].map(groupWords)).toEqual(['Risk limits', 'Jobs and machine', 'Alert rules', 'Data', 'Idea engine']);
-    expect(enforcementChip({id: 'x', enforcement: 'ADVISORY'}).label).toBe('Warns only');
-    expect(enforcementChip({id: 'x', enforcement: 'ENFORCED'}).label).toBe('In use by code');
-  });
-});
 
 describe('ST4: each storage problem is listed once', () => {
   it('without copies the backups stay in Stores to check; with the Backups and disks card they leave it', async () => {
@@ -133,14 +116,6 @@ describe('S3 / S8 / S9 / ST5 / K4 / A3 / A8: the remaining System and AI rows', 
     expect(ACCOUNT_HELP.map(r => r.value)).toEqual(['Read-only link', 'Counted in holdings']);
   });
 
-  it('A3: one model status; A8: sources grouped under each answer', async () => {
-    const {modelStatus, sourcesCard} = await import('../components/ai/ai-screens.ts');
-    expect(modelStatus('READY', [])).toBe('Ready · loads on first question');
-    expect(modelStatus('READY', ['qwen3:8b'])).toBe('Loaded · Qwen 3 (8B)');
-    const card = sourcesCard({retrieval: {window_days: 7, answers: 2, with_sources: 1, latest: [{at: '2026-11-16T05:00:00Z', question: 'Why NIFTY fell?',
-      sources: [{title: 'A', published_at: '2026-11-15'}, {title: 'B', published_at: '2026-11-16'}]}]}});
-    expect(card.rows[1]).toMatchObject({label: 'Why NIFTY fell?', value: '2 sources'});
-  });
 });
 
 describe('S7: data collection off-market', () => {

@@ -10,7 +10,6 @@ vi.mock('next/navigation', () => ({usePathname: () => '/backtest', useRouter: ()
 const {StrategyBody} = await import('../components/trades/strategies/StrategyCard.jsx');
 const {closedGreeksWords, greekRows} = await import('../components/trades/strategies/strategy-words.js');
 const {myStrategiesCard} = await import('../components/backtesting/MyStrategyCards.jsx');
-const {evidenceCoverage, recordedDaysCard, summariesOf} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
 const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, ' ').trim();
@@ -56,39 +55,5 @@ describe('Backtest: monitoring and evidence are separate columns (T-3635: the sw
     expect(cells).toMatchObject({Verdict: 'No edge', 'Live alerts': 'Alerts on'});
     expect(card.help).toMatch(/approved by you and not certified/);
     expect(text(html)).not.toMatch(/Proven/);
-  });
-});
-
-describe('Backtest > Test a day: a finished replay shows its evidence coverage', () => {
-  const run = (id, session, state = 'DONE') => ({id, session, state, text: `${session} · finished`, canShow: false});
-  const BODY = {runs: [], daily: [
-    {run_id: 'r1', session: '2026-11-13', state: 'DONE', summary: {data_gaps: {split: {ASKED_TOO_EARLY: 2, NEVER_STREAMED: 179}}}},
-    {run_id: 'r2', session: '2026-11-12', state: 'DONE', summary: {data_gaps: {split: {}}}},
-    {run_id: 'r3', session: '2026-11-11', state: 'DONE', summary: {status: 'CLEAR'}}]};
-
-  it('counts the gaps into complete or partial; a run without counts says not stated', () => {
-    expect(evidenceCoverage(BODY.daily[0].summary)).toMatchObject({state: 'partial', word: 'Partial', early: 2, stream: 179, tick: 0});
-    expect(evidenceCoverage(BODY.daily[1].summary)).toMatchObject({state: 'complete', word: 'Complete'});
-    expect(evidenceCoverage(BODY.daily[2].summary)).toMatchObject({state: 'unknown', word: 'Not stated'});
-    expect(evidenceCoverage({data_gaps: {split: {REAL_LOSS: 1}}}).state).toBe('partial');
-  });
-
-  it('beside Finished, on the card face: one coverage chip per finished day, its counts in the tooltip (T-3636)', () => {
-    const card = recordedDaysCard([run('r1', '2026-11-13'), run('r2', '2026-11-12'), run('r3', '2026-11-11'), run('r4', '2026-11-10', 'NOT_RUN')],
-      'TEST', summariesOf(BODY));
-    const html = renderToStaticMarkup(<DrawerProvider>{card.body}</DrawerProvider>);
-    const t = text(html.replace(/title="[^"]*"/g, ''));   // what is on the face, tooltips removed
-    expect(t).toMatch(/Fri 13 Nov Finished Partial Thu 12 Nov Finished Complete Wed 11 Nov Finished Not stated Tue 10 Nov Not run —/);
-    expect(t).not.toMatch(/Evidence coverage|Early · no stream/);
-    expect((html.match(/data-testid="test-day-coverage"/g) || []).length).toBe(3);
-    expect(html).toMatch(/data-coverage="partial" title="Evidence coverage: partial\. 2 asked before the first bar or quote, 179 never on the stream/);
-  });
-
-  it('T-4313: Finished beside Partial is explained once under the table, and only when a day is partial', () => {
-    const partial = renderToStaticMarkup(<DrawerProvider>{recordedDaysCard([run('r1', '2026-11-13')], 'TEST', summariesOf(BODY)).body}</DrawerProvider>);
-    expect(text(partial)).toContain('Finished means the replay ran to the end. Partial means some of the recorded data it asked for was missing');
-    expect((partial.match(/data-testid="test-day-partial-legend"/g) || []).length).toBe(1);
-    const complete = renderToStaticMarkup(<DrawerProvider>{recordedDaysCard([run('r2', '2026-11-12')], 'TEST', summariesOf(BODY)).body}</DrawerProvider>);
-    expect(complete).not.toContain('test-day-partial-legend');
   });
 });

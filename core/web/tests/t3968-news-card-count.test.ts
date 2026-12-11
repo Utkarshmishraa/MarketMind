@@ -3,9 +3,9 @@
 // while its KPI counts your stocks in the news. The card counts what its KPI counts; the quiet stocks stay on its
 // 'No news' line. SIMULATED stories; no clock.
 import {describe, expect, it} from 'vitest';
-import {groupBySymbol, holdingLines} from '../components/ai/news/priority';
-import {newsCardPlan, newsKpis} from '../components/ai/news/news-screens';
-import type {StoryView} from '../components/ai/news/model';
+import {groupBySymbol, holdingLines} from '../components/news/priority';
+import {newsCardPlan, newsKpis} from '../components/news/news-screens';
+import type {StoryView} from '../components/news/model';
 
 const story = (symbol: string) => ({key: `k-${symbol}`, id: `k-${symbol}`, title: `${symbol} wins an order`, symbols: [symbol],
   publishedAt: '2026-11-17T05:00:00+00:00', india: false, outletCount: 1}) as unknown as StoryView;

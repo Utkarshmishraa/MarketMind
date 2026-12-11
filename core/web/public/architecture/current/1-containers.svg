@@ -48,9 +48,9 @@
 <rect class="mm-box mm-box-soft" x="206" y="528" width="242" height="72" rx="6" fill="none" stroke="currentColor"/>
 <text class="mm-t mm-strong" x="214" y="545" text-anchor="start" font-size="13" font-weight="600" fill="currentColor">ai :8766</text>
 <text class="mm-t mm-small mm-muted" x="440" y="545" text-anchor="end" font-size="12" fill="currentColor">on demand</text>
-<text class="mm-t mm-small mm-muted" x="214" y="562" text-anchor="start" font-size="12" fill="currentColor">local AI (Qwen via Ollama): news,</text>
-<text class="mm-t mm-small mm-muted" x="214" y="577" text-anchor="start" font-size="12" fill="currentColor">explanations; never approves or</text>
-<text class="mm-t mm-small mm-muted" x="214" y="592" text-anchor="start" font-size="12" fill="currentColor">sizes a trade</text>
+<text class="mm-t mm-small mm-muted" x="214" y="562" text-anchor="start" font-size="12" fill="currentColor">news service: public feeds,</text>
+<text class="mm-t mm-small mm-muted" x="214" y="577" text-anchor="start" font-size="12" fill="currentColor">exchange filings and Drishti; the</text>
+<text class="mm-t mm-small mm-muted" x="214" y="592" text-anchor="start" font-size="12" fill="currentColor">one news store</text>
 <line class="mm-edge" x1="160" y1="182" x2="204" y2="72" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge" x1="160" y1="182" x2="204" y2="152" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge" x1="160" y1="182" x2="204" y2="232" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
@@ -65,9 +65,5 @@
 <line class="mm-edge mm-edge-crit" x1="448" y1="152" x2="494" y2="152" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge mm-edge-crit" x1="448" y1="312" x2="494" y2="312" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <line class="mm-edge mm-edge-crit" x1="448" y1="472" x2="494" y2="472" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
-<rect class="mm-box mm-box-soft" x="496" y="528" width="94" height="72" rx="6" fill="none" stroke="currentColor"/>
-<text class="mm-t mm-strong" x="543" y="545" text-anchor="middle" font-size="13" font-weight="600" fill="currentColor">Ollama</text>
-<text class="mm-t mm-small mm-muted" x="543" y="562" text-anchor="middle" font-size="12" fill="currentColor">on the PC :11434</text>
-<line class="mm-edge" x1="448" y1="552" x2="494" y2="552" stroke="currentColor" marker-end="url(#arch-containers-arrow)"/>
 <text class="mm-t mm-small mm-muted" x="470" y="630" text-anchor="end" font-size="12" fill="currentColor">red = Kite egress network (kite-egress)</text>
 </svg>

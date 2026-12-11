@@ -17,15 +17,15 @@ import * as F from './market-insight-fixtures';
 import {DashboardPrint} from './dashboard-print.jsx';
 import {buildView} from '../components/dashboard/Dashboard.jsx';
 import {configContext} from './support/config-context.js';
-import {newsKpis} from '../components/ai/news/news-screens';
-import {toCard} from '../components/ai/news/NewsBoard';
+import {newsKpis} from '../components/news/news-screens';
+import {toCard} from '../components/news/NewsBoard';
 import {holdingsKpis} from '../components/portfolio/holdings-template.jsx';
 import {PageAbout} from '../components/CardGuide.jsx';
 import {phaseWhy, quoteWhy, TOUR, WHY} from '../components/shell/teaching.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PAGES = {
-  Options: ['components/market-insight'], Dashboard: ['components/dashboard'], News: ['components/ai/news'],
+  Options: ['components/market-insight'], Dashboard: ['components/dashboard'], News: ['components/news'],
   Portfolio: ['components/portfolio'], 'Paper ledger': ['components/paper-ledger'], shell: ['components/shell'],
   settings: ['components/settings'], 'page help': ['components/CardGuide.jsx', 'lib/card-guide.ts'],
 };

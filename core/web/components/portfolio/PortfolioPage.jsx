@@ -15,7 +15,7 @@ import {usePageHelpLines} from '@/components/ui/use-page-help';
 
 import {mutualFundsCards} from './mutual-funds.jsx';
 import {useNews} from '@/hooks/useNews';
-import {mapStory} from '@/components/ai/news/model';
+import {mapStory} from '@/components/news/model';
 import { brokerHoldingsState } from '@/lib/portfolio-broker';
 import { useTrustedAppAccess } from '@/lib/app-access';
 import { marketSession } from '@/lib/trading-window';

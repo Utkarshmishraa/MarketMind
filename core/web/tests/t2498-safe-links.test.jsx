@@ -8,7 +8,7 @@ import {describe, expect, it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {safeHttpUrl} from '../lib/safe-url';
 import {holdingsViewCards} from '../components/portfolio/holdings-cards';
-import {mapStory} from '../components/ai/news/model';
+import {mapStory} from '../components/news/model';
 
 const HOSTILE = ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', ' javascript:alert(1)', 'data:text/html,<script>1</script>',
   'vbscript:x', '//evil.test/x', '/relative', '', null, undefined, 42];

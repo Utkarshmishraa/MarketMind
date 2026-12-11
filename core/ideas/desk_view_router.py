@@ -138,7 +138,8 @@ class DeskView:
         from ideas.ideas import priority_list
         priority = await asyncio.to_thread(priority_list.current, clock.today().isoformat())
         standing = await asyncio.to_thread(self._standing)
-        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch, priority, standing)
+        body = await asyncio.to_thread(desk_view.build, result, meta, error, watch, priority, standing,
+                                       True)
         build_ms = round((time.perf_counter() - started) * 1000, 1)
         built_at = datetime.now(timezone.utc).isoformat()
         raw = json.dumps({**body, "built_at": built_at, "build_ms": build_ms}, separators=(",", ":")).encode()

@@ -18,8 +18,8 @@ import {kpisShown} from '../components/ui/KpiStrip';
 import {buttonWords} from '../components/ui/AccountSelector';
 import {LAYOUT} from '../lib/ui-layout.js';
 import {storiesMentioning, storyMentions} from '../lib/story-match';
-import {mapStory} from '../components/ai/news/model';
-import {groupBySymbol} from '../components/ai/news/priority';
+import {mapStory} from '../components/news/model';
+import {groupBySymbol} from '../components/news/priority';
 import {newsCountWords} from '../components/dashboard/template.js';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

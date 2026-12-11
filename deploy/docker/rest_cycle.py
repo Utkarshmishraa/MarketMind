@@ -26,20 +26,18 @@ host does it:
   the morning start brings both projects up again;
 * ``rest`` writes the resting marker (the watchdog then stays quiet instead of reporting a stack it knows is down),
   stops the production stack (Run-Docker.ps1 -Action down: containers stop, volumes and images stay) and the local AI
-  (Ollama on Windows; the ai container goes with the stack). T-3220 (owner 7 Nov 2026: "keep AI up for news"): when
+  (the news service goes with the stack). T-3220 (owner 7 Nov 2026: "keep AI up for news"): when
   the rested session is followed by a day without a session (a weekend, a holiday; ``keep_ai_tonight``), the ai
-  container (news collection and cleaning) and Ollama (its embeddings) keep running: the down names every other app
+  container (news collection and cleaning) keeps running: the down names every other app
   service (Run-Docker.ps1 -Action down -Service ...) and the resting marker lists them as ``kept``; ops.conf
   REST_KEEP_AI_OFF_DAYS=0 turns it off;
-* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts Ollama and the stack as
+* ``start`` (``scripts\\mm.ps1 start`` / ``morning``, the one command of the morning) starts the stack as
   the desired-stack record says (T-2442: ``scripts\\mm.ps1 start-desired``, per service the commit deploy / rollback /
   hotfix last set, never a build; last-good.txt only while no record exists), waits until every service is healthy,
   runs the readiness checks (settings_overview --verify-live, the morning go/no-go), says what to do next (log in to
   Kite) and then WAITS for the login: once Kite is connected it waits for the contract facts (instrument list and warm-up, loaded by the services themselves), runs the
   go/no-go again and prints the backtest state. Jobs that need the login (LOGIN_NEEDED) run again on their own when the
   login changes (jobs.loop);
-* T-3495 (owner 13 Nov 2026): ai and Ollama start only on use or for a short scheduled news run while the stack rests,
-  and stop after an idle spell (``ai_demand_step``, run by the watchdog; ``ai-up`` / ``ai-down`` below);
 
 Never logs in to Kite, never reads or prints a secret, never places, modifies or cancels an order. Times come from the
 one session schedule (core/shared/session.py through scripts/mm_policy.py): a non-trading day has no chain, so nothing
@@ -48,8 +46,6 @@ rests by itself on it.
     python deploy/docker/rest_cycle.py rest [--session YYYY-MM-DD]
     python deploy/docker/rest_cycle.py rest-collector [YYYY-MM-DD]
     python deploy/docker/rest_cycle.py start [--no-wait] [--login-wait-minutes N]
-    python deploy/docker/rest_cycle.py ai-up [--by use|news]
-    python deploy/docker/rest_cycle.py ai-down
 """
 from __future__ import annotations
 
@@ -86,8 +82,6 @@ ORCH = f"{WEB}/api/ideas"
 REBUILD_STATUS_URL = f"{WEB}/api/ideas/batch-health"   # T-3085: its backtest_version carries the rebuild's own progress
 KITE_LOGIN_PAGE = f"{WEB}/system#kite"
 KITE_ACCOUNTS_URL = f"{WEB}/api/broker/kite/accounts"   # T-3313: every registered Kite account's login state
-OLLAMA_URL = "http://127.0.0.1:11434"
-OLLAMA_PROCESSES = ("ollama app.exe", "ollama.exe")   # the tray app and its server (Ollama for Windows)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FEED_PROJECT = f"{PROJECT}-feed"   # T-2123: the collector's own compose project (compose.feed.yaml)
 START_GRACE_S = 20 * 60                 # T-2099: an attempt that has not brought every tier-1 service up by then failed
@@ -100,7 +94,7 @@ START_DESIRED = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "
 DEPLOY_LOCK_MAX_MINUTES = 120   # deploy/ops.conf DEPLOY_LOCK_MAX_MINUTES when unset: a lock held longer reads as stale
 APP_SERVICES = tuple(s["name"] for s in SERVICES if s.get("project") != "feed")
 START_ARGV = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"),
-              "start", "-NoWait"]
+              "start", "-NoWait", "-Auto"]   # -Auto: the watchdog's own start never says "the owner wants it up"
 NIGHTLY = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "scripts" / "mm.ps1"), "nightly"]
 
 
@@ -791,7 +785,7 @@ def start_decision(now: datetime, *, window: dict | None, rested: str | None, st
 def start_step(state: dict, new_state: dict, now: float, *, window: dict | None, rested: str | None,
                rows: list[dict], maintenance: bool, dry_run: bool, launch, state_dir: Path = STATE_DIR,
                collector_rested: str | None = None, deploying: str = "", ai_on: bool | None = None,
-               ollama_up=None, ai_app=None, engine_down: bool = False, crashed_feed: bool = False) -> dict:
+               engine_down: bool = False, crashed_feed: bool = False) -> dict:
     """The watchdog's part of the morning start (every run, also while resting). Idempotent: one start per attempt
     slot, recorded in the watchdog state before the launch; one rest-log line per start and per failed attempt.
     Returns the decision plus ``actions``: a failed attempt reports each missing tier-1 service as a container incident
@@ -842,19 +836,6 @@ def start_step(state: dict, new_state: dict, now: float, *, window: dict | None,
     if not missing and attempts and not mine.get("up_logged") and not dry_run:
         mine["up_logged"] = True
         log_row(state_dir, {"at": when.isoformat(), "event": "started", "attempts": len(attempts)})
-    # T-2883 (live 5 Nov 2026: Ollama stayed stopped all session): the night rest stops Ollama, but only `mm start`
-    # started it again, and the morning start runs `mm start` only when the stack is down. On 5 Nov the overnight
-    # deploys had brought the stack up before 08:00, so the morning start saw "the stack is up" and Ollama never came
-    # back. Now every run inside the morning-start window also brings the local AI up when the stack is up without it.
-    if not missing and not dry_run:
-        window_open = start_decision(when, window=window, rested=rested, stack_up=False, maintenance=maintenance,
-                                     attempts=[], deploying=deploying)["action"] == "start"
-        ai = ai_start_step(mine, now, window_open=window_open,
-                           ai_on=(ai_always(state_dir.parent) and local_ai_start()) if ai_on is None else ai_on,
-                           answering=ollama_answering if ollama_up is None else ollama_up,
-                           app=ollama_app if ai_app is None else ai_app, launch=launch, state_dir=state_dir)
-        if ai:
-            decision["ai"] = ai
     new_state["start"] = mine
     return decision
 
@@ -921,146 +902,6 @@ def vm_restart_feed_step(state: dict, new_state: dict, now: float, *, down_at: f
     return decision
 
 
-AI_START_RETRY_S = 10 * 60   # T-2883: a local AI that did not answer after a start is tried again 10 min later
-AI_START_MAX = 3             # then given up for the day (one rest-log line), never a start every minute
-
-
-def ollama_answering(url: str = OLLAMA_URL, timeout: float = 3.0) -> bool:   # pragma: no cover - a real local HTTP read
-    try:
-        with urllib.request.urlopen(f"{url}/api/version", timeout=timeout) as resp:   # noqa: S310 - fixed local URL
-            return resp.status == 200
-    except (urllib.error.URLError, OSError, TimeoutError, ValueError):
-        return False
-
-
-def ai_start_step(mine: dict, now: float, *, window_open: bool, ai_on: bool, answering, app, launch,
-                  state_dir: Path) -> str:
-    """T-2883: the watchdog's start of the local AI (Ollama on Windows) while the stack is up. Only inside the
-    morning-start window (a session day from MORNING_START until the night rest), only on a machine whose ai-mode is
-    `always` (the one per-machine AI switch, deploy/docker/AiMode.ps1), only while Ollama does not answer. Tries at
-    most AI_START_MAX times a day, AI_START_RETRY_S apart; each try and the give-up are one rest-log row. Ollama is
-    asked only when a start would be allowed. ``mine``: the day's start record (``mine['ai']`` is updated). Returns the
-    line said, "" when nothing was done."""
-    if not (window_open and ai_on):
-        return ""
-    rec = dict(mine.get("ai") or {})
-    tries = [float(t) for t in rec.get("attempts") or []]
-    if rec.get("gave_up"):
-        return ""
-    if answering():
-        if tries and not rec.get("up_logged"):
-            rec["up_logged"] = True
-            log_row(state_dir, {"at": datetime.fromtimestamp(now, timezone.utc).isoformat(), "event": "ai_started",
-                                "attempts": len(tries)})
-            mine["ai"] = rec
-        return ""
-    if tries and now - tries[-1] < AI_START_RETRY_S:
-        return ""
-    at_iso = datetime.fromtimestamp(now, timezone.utc).isoformat()
-    if len(tries) >= AI_START_MAX:
-        rec["gave_up"] = True
-        mine["ai"] = rec
-        line = (f"local AI (Ollama) still not answering after {len(tries)} starts: not tried again today "
-                "(start it with scripts\\mm.ps1 start, or Ollama from the Start menu)")
-        log_row(state_dir, {"at": at_iso, "event": "ai_start_gave_up", "attempts": len(tries), "result": line})
-        return line
-    rec["attempts"] = tries + [now]
-    mine["ai"] = rec
-    found = app()
-    if found is None:
-        line = "local AI (Ollama) not found (not on PATH, not in the default folder): not started"
-    else:
-        try:
-            launch(ollama_start_argv(found))
-            line = f"local AI (Ollama) was not running with the stack up: started {found}"
-        except OSError as exc:
-            line = f"local AI (Ollama) did not start ({type(exc).__name__})"
-    log_row(state_dir, {"at": at_iso, "event": "ai_start", "attempt": len(tries) + 1, "by": "watchdog", "result": line})
-    return line
-
-
-# T-3495 (owner 13 Nov 2026: "ai should go down with stack; only up when required or used"; supersedes T-3220's keep-AI
-# nights): the night rest stops ai and Ollama (REST_KEEP_AI_OFF_DAYS=0). They start again only on use or for a short
-# scheduled news run, and stop after an idle spell:
-#   use   the ideas service marks each AI request (core/ideas/ai_demand.py: <data root>/restart-requests/ai-demand.json,
-#         untrusted, read here by size and time only); a mark newer than the last start and at most AI_DEMAND_MAX_AGE_S
-#         old while ai is not running starts it;
-#   news  while the stack rests (nights, weekends, holidays) ai runs one news batch every AI_NEWS_EVERY_MINUTES: the
-#         news clock in ai ticks once at start (aiad.news.job), then the idle stop ends the run;
-#   stop  ai the watchdog started (or found running while the stack rests) stops once neither a start nor a mark is
-#         newer than AI_IDLE_STOP_MINUTES; never inside the change freeze (the session's AI stays as the stack has it).
-# The start and stop are `rest_cycle.py ai-up | ai-down` (Run-Docker.ps1 -Action ai-on | ai-off, Ollama started or
-# stopped like `mm start` / the rest), launched hidden by the watchdog; ai joins the resting marker's ``kept`` list
-# while it runs, so the stack still reads as resting (watchdog.started_since_rest). The collector is never touched.
-AI_DEMAND_FILE = "ai-demand.json"
-AI_DEMAND_DIR = "restart-requests"
-AI_DEMAND_MAX_AGE_S = 600       # an older mark is not a use now (a watchdog that was off must not start AI for it later)
-AI_DEMAND_MAX_BYTES = 512
-AI_DEMAND_RETRY_S = 600         # a start that did not bring ai up is tried again this long after it, not every minute
-AI_IDLE_STOP_MINUTES = 20       # deploy/ops.conf AI_IDLE_STOP_MINUTES when unset (UNCALIBRATED)
-AI_NEWS_EVERY_MINUTES = 180     # deploy/ops.conf AI_NEWS_EVERY_MINUTES when unset (UNCALIBRATED); 0 = no scheduled run
-
-
-def read_demand(path: Path) -> float | None:
-    """The epoch of the newest AI use mark, None when absent or unreadable (untrusted: size-capped, one field)."""
-    try:
-        with open(path, "rb") as handle:
-            body = json.loads(handle.read(AI_DEMAND_MAX_BYTES + 1)[:AI_DEMAND_MAX_BYTES].decode("utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
-    at = _parse_at(body.get("at")) if isinstance(body, dict) else None
-    return at.timestamp() if at else None
-
-
-def _conf_minutes(conf: dict, key: str, default: int) -> int:
-    try:
-        return max(0, int(str(conf.get(key, default)).strip()))
-    except ValueError:
-        return default
-
-
-def ai_demand_decision(now: float, *, conf: dict, resting: dict | None, ai_running: bool, demand_at: float | None,
-                       rec: dict, freeze_held: bool, maintenance: bool, manual_off: bool) -> dict:
-    """Pure (T-3495, the block above): {"action": "start" | "stop" | "none", "reason", "by"} for this watchdog run.
-    ``rec``: the watchdog's own record (new_state["ai_demand"]: since, by, last_start_at, last_news_at)."""
-    def no(why: str) -> dict:
-        return {"action": "none", "reason": why}
-    if not conf_flag(conf, "AI_ON_USE", True):
-        return no("AI start-on-use is off (deploy/ops.conf AI_ON_USE=0)")
-    if maintenance:
-        return no("a deploy is running")
-    idle_s = _conf_minutes(conf, "AI_IDLE_STOP_MINUTES", AI_IDLE_STOP_MINUTES) * 60
-    news_s = _conf_minutes(conf, "AI_NEWS_EVERY_MINUTES", AI_NEWS_EVERY_MINUTES) * 60
-    last_start = float(rec.get("last_start_at") or 0)
-    if ai_running:
-        since = rec.get("since")
-        if since is None and not resting:
-            return no("ai runs with the stack")
-        if freeze_held:
-            return no("inside the change freeze the AI stays as the stack has it")
-        if not idle_s:
-            return no("no idle stop (deploy/ops.conf AI_IDLE_STOP_MINUTES=0)")
-        last_use = max(float(since or now), float(demand_at or 0))
-        idle = now - last_use
-        if idle >= idle_s:
-            return {"action": "stop", "by": rec.get("by") or "rest",
-                    "reason": f"ai idle for {int(idle // 60)} min (deploy/ops.conf AI_IDLE_STOP_MINUTES={idle_s // 60})"}
-        return no(f"ai in use (idle {int(idle // 60)} of {idle_s // 60} min)")
-    if manual_off:
-        return no("the owner turned the AI off today (mm ai off)")
-    if last_start and now - last_start < AI_DEMAND_RETRY_S:
-        return no("a start was launched less than 10 min ago")
-    if demand_at is not None and demand_at > last_start and now - demand_at <= AI_DEMAND_MAX_AGE_S:
-        return {"action": "start", "by": "use", "reason": "the AI was asked for while it was not running"}
-    if resting and news_s:
-        rest_since = _parse_at(resting.get("since"))
-        last_news = max(float(rec.get("last_news_at") or 0), rest_since.timestamp() if rest_since else 0)
-        if now - last_news >= news_s:
-            return {"action": "start", "by": "news",
-                    "reason": f"a scheduled news run while the stack rests (every {news_s // 60} min)"}
-    return no("not asked for")
-
-
 def console_python() -> str:
     """Owner, 16 Nov 2026 (consoles popping up): the watchdog runs under pythonw.exe (no console). A Python it starts as
     pythonw again has no console either, so each console child of it (git, docker, wsl.exe, python) without its own
@@ -1069,107 +910,6 @@ def console_python() -> str:
     exe = Path(sys.executable)
     console = exe.with_name("python.exe")
     return str(console) if exe.name.lower() == "pythonw.exe" and console.is_file() else str(exe)
-
-
-AI_UP = [console_python(), str(Path(__file__).resolve()), "ai-up"]
-AI_DOWN = [console_python(), str(Path(__file__).resolve()), "ai-down"]
-
-
-def ai_demand_step(state: dict, new_state: dict, conf: dict, now: float, *, ai_running: bool, resting: dict | None,
-                   freeze_held: bool, maintenance: bool, manual_off: bool, launch, dry_run: bool, state_dir: Path,
-                   ai_on: bool = False, demand_path: Path | None = None) -> dict:
-    """The watchdog's part (every run): decide, then launch ``ai-up`` / ``ai-down`` hidden. Keeps its record in
-    new_state["ai_demand"]; one rest-log row per start or stop. ``ai_on``: this machine's ai-mode is always, so once
-    the stack is up again (the morning start) a running ai is the stack's, never stopped for idling."""
-    rec = dict(state.get("ai_demand") or {})
-    if ai_running and not resting and ai_on:
-        rec.pop("since", None)
-    demand_path = demand_path or state_dir.parent / AI_DEMAND_DIR / AI_DEMAND_FILE
-    demand_at = read_demand(demand_path)
-    if not ai_running and rec.get("since") is not None and not rec.get("stopping"):
-        rec.pop("since", None)   # it stopped by other means (the rest, a deploy, mm ai off): nothing of ours runs
-    if ai_running and rec.get("stopping"):
-        if now - float(rec["stopping"]) >= AI_DEMAND_RETRY_S:
-            rec.pop("stopping", None)   # the stop did not take: decide again
-    elif not ai_running:
-        rec.pop("stopping", None)
-    if ai_running and resting and rec.get("since") is None:
-        rec["since"] = now   # found running while the stack rests: the idle clock starts now
-    decision = ai_demand_decision(now, conf=conf, resting=resting, ai_running=ai_running, demand_at=demand_at, rec=rec,
-                                  freeze_held=freeze_held, maintenance=maintenance, manual_off=manual_off)
-    if decision["action"] == "stop" and rec.get("stopping"):
-        decision = {"action": "none", "reason": "a stop was launched; waiting for it"}
-    if decision["action"] != "none" and not dry_run:
-        at_iso = datetime.fromtimestamp(now, timezone.utc).isoformat()
-        try:
-            launch(AI_UP + ["--by", decision["by"]] if decision["action"] == "start" else AI_DOWN)
-            decision["result"] = "launched"
-        except OSError as exc:
-            decision["result"] = f"not launched ({type(exc).__name__})"
-        if decision["action"] == "start":
-            rec.update(since=now, by=decision["by"], last_start_at=now)
-            if decision["by"] == "news":
-                rec["last_news_at"] = now
-        else:
-            rec["stopping"] = now
-        log_row(state_dir, {"at": at_iso, "event": f"ai_{decision['action']}", "by": decision["by"],
-                            "reason": decision["reason"], "result": decision["result"]})
-    new_state["ai_demand"] = rec
-    return decision
-
-
-def _set_kept(state_dir: Path, add: bool) -> None:
-    """ai in (or out of) the resting marker's ``kept`` list, so its start never reads as the stack waking up."""
-    marker = read_marker(state_dir, RESTING_FILE)
-    if not marker:
-        return
-    kept = [k for k in marker.get("kept") or [] if k not in KEEP_AI_SERVICES]
-    marker["kept"] = kept + list(KEEP_AI_SERVICES) if add else kept
-    if not marker["kept"]:
-        marker.pop("kept")
-    write_marker(state_dir, RESTING_FILE, marker)
-
-
-def do_ai_up(host, by: str, *, state_dir: Path = STATE_DIR, answering=None, app=None, ref: str | None = None) -> int:
-    """T-3495: start Ollama (when it does not answer) and the ai container, for a use or a scheduled news run."""
-    _set_kept(state_dir, True)   # BEFORE the start: a watchdog run in between must not read the stack as awake
-    said = []
-    if not (answering or ollama_answering)():
-        found = (app or ollama_app)()
-        if found is None:
-            said.append("Ollama not found: not started")
-        else:
-            host.start(ollama_start_argv(found))
-            said.append("Ollama started")
-    ref = last_good() if ref is None else ref
-    code, out = host.run(run_docker("ai-on", *(["-Ref", ref] if ref else [])), timeout=600)
-    row = {"at": host.now().isoformat(), "event": "ai_up", "by": by, "exit": code, "ollama": "; ".join(said) or "answering"}
-    if code != 0:
-        row["detail"] = out.strip().splitlines()[-1][:200] if out.strip() else ""
-        _set_kept(state_dir, False)
-    log_row(state_dir, row)
-    host.say(f"AI {'started' if code == 0 else 'start FAILED'} ({by}); {row['ollama']}")
-    return 0 if code == 0 else 1
-
-
-def do_ai_down(host, *, state_dir: Path = STATE_DIR, ref: str | None = None) -> int:
-    """T-3495: stop the ai container after its idle spell; Ollama too while the stack rests (the stack up keeps it)."""
-    ref = last_good() if ref is None else ref
-    code, out = host.run(run_docker("ai-off", *(["-Ref", ref] if ref else [])), timeout=600)
-    stopped = []
-    resting = read_marker(state_dir, RESTING_FILE)
-    if code == 0 and resting:
-        for name in OLLAMA_PROCESSES:
-            c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
-            stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
-    if code == 0:
-        _set_kept(state_dir, False)
-    row = {"at": host.now().isoformat(), "event": "ai_down", "exit": code, "ollama": stopped or "kept (the stack is up)"}
-    if code != 0:
-        row["detail"] = out.strip().splitlines()[-1][:200] if out.strip() else ""
-    log_row(state_dir, row)
-    host.say(f"AI {'stopped' if code == 0 else 'stop FAILED'}; Ollama: {'; '.join(stopped) or 'kept'}")
-    return 0 if code == 0 else 1
 
 
 NIGHTLY_LOOKAHEAD_DAYS = 15   # days searched for the next morning start (a long holiday run; none = no start to protect)
@@ -1361,12 +1101,6 @@ def run_docker(action: str, *extra: str) -> list[str]:
     """Known problem 3: Run-Docker.ps1 always as a child powershell.exe -File."""
     return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
             str(ROOT / "deploy" / "docker" / "Run-Docker.ps1"), "-Action", action, *extra]
-
-
-def local_ai_start(conf: dict | None = None) -> bool:
-    """Owner 10 Dec 2026 ("AI remains off untill our system proves itself without ai... no gpu utilisation"): Ollama is
-    started by the stack only while deploy/ops.conf LOCAL_AI_START is not 0."""
-    return conf_flag(POLICY.load_conf() if conf is None else conf, "LOCAL_AI_START", True)
 
 
 def ai_always(data_root: Path = DATA_ROOT) -> bool:
@@ -1586,8 +1320,8 @@ def do_rest(host, session: str, *, state_dir: Path = STATE_DIR, freeze_held: boo
 
 def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool, now: datetime) -> dict:
     """Pure (T-3220, owner 7 Nov 2026: "keep AI up for news: on weekend and holiday nights the rest stops everything
-    except the AI service, so news keeps collecting and cleaning. Ollama embeds as usual"): does the rest after
-    ``session`` keep the ai container and Ollama running? Yes when ops.conf REST_KEEP_AI_OFF_DAYS is on (default 1), the
+    except the AI service, so news keeps collecting and cleaning."): does the rest after
+    ``session`` keep the news service running? Yes when ops.conf REST_KEEP_AI_OFF_DAYS is on (default 1), the
     machine's ai-mode is always (the ai container runs: ``ai_on``) and the next session is not the calendar day after
     ``session`` (a Friday, a pre-holiday, a special-session gap). T-3443: the next session counts from ``now`` (the day
     of the next MORNING_START after it, ``next_morning_start``), never from the rested session, so a rest after
@@ -1609,7 +1343,7 @@ def keep_ai_tonight(session: str, conf: dict, schedule, *, ai_on: bool, now: dat
         today = now.astimezone(ms.IST).date()
         when = "today" if following == today else "tomorrow"
         return {"keep": False, "reason": f"full rest (the next session is {when}, {following.isoformat()})"}
-    return {"keep": True, "reason": f"the next session is {following.isoformat()}: the ai service and Ollama keep "
+    return {"keep": True, "reason": f"the next session is {following.isoformat()}: the news service keeps "
                                     "running for news (deploy/ops.conf REST_KEEP_AI_OFF_DAYS)"}
 
 
@@ -1640,12 +1374,6 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, a
         log_row(state_dir, row)
         host.say(f"stack stop FAILED (Run-Docker exit {code}); nothing else stopped")
         return 1
-    # T-3220: kept for the news job's embeddings (nomic-embed-text); an idle chat model unloads on its own keep-alive
-    stopped = ["Ollama kept running (news embeddings)"] if kept else []
-    for name in () if kept else OLLAMA_PROCESSES:   # the local AI: Ollama on Windows (the ai container stopped with the stack)
-        c, _ = host.run(["taskkill", "/IM", name, "/F"], timeout=60)
-        stopped.append(f"{name}: {'stopped' if c == 0 else 'not running'}")
-    row["ollama"] = stopped
     # T-2123: the night is the full suite's time (Playwright included, off-market, a report and never a release
     # blocker): `mm nightly` runs it on develop in the background; its failures become board tickets. T-2387: only when
     # it can finish before the next morning start.
@@ -1665,7 +1393,7 @@ def _rest(host, session: str, *, state_dir: Path, conf: dict | None, schedule, a
         log_row(state_dir, {"at": host.now().isoformat(), "event": "nightly", "session": session, "by": "rest",
                             "started": nightly["action"] == "start", "reason": nightly["reason"]})
     log_row(state_dir, row)
-    host.say(f"stack stopped{' except ' + ', '.join(kept) if kept else ''}; local AI: {'; '.join(stopped)}; {said}. "
+    host.say(f"stack stopped{' except ' + ', '.join(kept) if kept else ''}; {said}. "
              "Morning: scripts\\mm.ps1 start")
     return 0
 
@@ -1767,24 +1495,6 @@ def collector_running(host, sha8: str, name: str = COLLECTOR_CONTAINER) -> dict:
     else:
         line = f"already running on {want or 'its image'} ({health}): nothing to start"
     return {"running": True, "health": health, "on_desired": on_desired, "line": line}
-
-
-def ollama_app() -> Path | None:
-    """The Ollama tray app: on PATH (the installer adds its folder), else the per-user default install; None if absent."""
-    found = shutil.which("ollama app.exe") or shutil.which("ollama app")
-    if found:
-        return Path(found)
-    default = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
-    return default if default.is_file() else None
-
-
-def ollama_start_argv(app: Path) -> list[str]:
-    """Owner, 16 Nov 2026 ("one ... Ollama terminal keeps popping up"): the tray app (a windowed program) opened its window
-    on every automatic start; CREATE_NO_WINDOW hides only console programs. Start its server instead, ``ollama.exe serve``
-    next to the app (a console program, so Host.start keeps it windowless; it reads the same OLLAMA_* user settings);
-    the app only when that server is missing."""
-    server = Path(app).with_name("ollama.exe")
-    return [str(server), "serve"] if server.is_file() else [str(app)]
 
 
 # ── 11 Nov 2026 incident: the Docker engine itself was not running ───────────────────────────────────────────────────
@@ -2055,27 +1765,8 @@ def do_start(host, *, state_dir: Path = STATE_DIR, wait_login: bool = True, logi
         host.say(f"stack start FAILED: {line}")
         return 1
     clear_marker(state_dir, RESTING_FILE)
-    if session:   # the newest closed session: no automatic rest for its (catch-up) chain, the owner started the machine
+    if session:   # the owner's own start (never --auto): no automatic rest for the newest closed session's chain
         write_marker(state_dir, AWAKE_FILE, {"session": session, "since": host.now().isoformat(), "by": "mm start"})
-    # T-2883: the local AI's outcome is always said and written to the rest log (5 Nov: nothing showed it was skipped)
-    if not local_ai_start(conf):
-        ai_line = "local AI (Ollama): switched off (deploy/ops.conf LOCAL_AI_START=0), not started"
-    elif not ai_always(state_dir.parent):
-        ai_line = "local AI: this machine's ai-mode is on-demand, not started (scripts\\mm.ps1 ai on)"
-    elif host.http(f"{OLLAMA_URL}/api/version", 5)[0] == 200:
-        ai_line = "local AI (Ollama) already running"
-    else:
-        app = ollama_app()
-        if app is None:   # 28 Oct: Ollama lives in D:\Programs\Ollama here; a missing AI never blocks the trading stack
-            ai_line = "local AI (Ollama) not found: starting the stack without it (AI is optional)"
-        else:
-            ai_line = f"starting the local AI (Ollama): {app}"
-            try:
-                host.start(ollama_start_argv(app))
-            except OSError as exc:
-                ai_line = f"local AI (Ollama) did not start ({type(exc).__name__}): starting the stack without it"
-    host.say(ai_line)
-    log_row(state_dir, {"at": host.now().isoformat(), "event": "ai_start", "by": "mm start", "result": ai_line})
     # T-2442 (30 Oct: the morning start undid a web hotfix): what runs is the desired-stack record, per service, never
     # last-good.txt for every service (that is only the fallback while no record exists)
     good = last_good()
@@ -2195,11 +1886,9 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
     s = sub.add_parser("start")
     s.add_argument("--no-wait", action="store_true", help="do not wait for the Kite login")
     s.add_argument("--login-wait-minutes", type=float, default=180)
-    up = sub.add_parser("ai-up", help="T-3495: start Ollama and the ai container (the watchdog, on use or for news)")
-    up.add_argument("--by", choices=("use", "news"), default="use")
+    s.add_argument("--auto", action="store_true", help="the watchdog's own start: the night rest stays on")
     sub.add_parser("engine", help="start Docker Desktop if its engine does not answer (Compact-Disks.ps1)")
     sub.add_parser("engine-restart", help="restart a frozen Docker engine, then start the stack (the watchdog)")
-    sub.add_parser("ai-down", help="T-3495: stop the ai container after its idle spell (Ollama too while resting)")
     args = ap.parse_args(argv)
     if args.command == "engine-restart":
         return restart_engine(Host())
@@ -2207,10 +1896,6 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
         ok, line = ensure_engine(Host(), state_dir=STATE_DIR)
         print(line)
         return 0 if ok else 1
-    if args.command == "ai-up":
-        return do_ai_up(Host(), args.by)
-    if args.command == "ai-down":
-        return do_ai_down(Host())
     conf = POLICY.load_conf()
     now = datetime.now(timezone.utc)
     held = POLICY.freeze_at(now, conf)["held"]
@@ -2223,7 +1908,7 @@ def main(argv: list[str] | None = None) -> int:   # pragma: no cover - CLI wirin
         session = args.session or (newest.isoformat() if newest else now.date().isoformat())
         return do_collector_rest(Host(), session, freeze_held=held, conf=conf, schedule=schedule)
     return do_start(Host(), wait_login=not args.no_wait, login_wait_minutes=args.login_wait_minutes,
-                    session=newest.isoformat() if newest else None)
+                    session=newest.isoformat() if newest and not args.auto else None)
 
 
 if __name__ == "__main__":   # pragma: no cover

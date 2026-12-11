@@ -8,7 +8,6 @@ from datetime import datetime
 
 import pytest
 
-from ideas import ai_validation
 from ideas.alerts import facts
 from ideas.alerts import service as alert_service
 from ideas.ideas import card_readiness, desk_action, idea_rank, journal, market_now, paper_trials
@@ -32,7 +31,6 @@ PLAN = "Plan: exit at target ₹11 or stop ₹8; holding longer is your own call
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     tiers = alert_service.inbox_tiers()   # T-3200's label is an idea line and its own test's; here the other lines are compared whole
     monkeypatch.setattr(alert_service, "inbox_tiers", lambda: {**tiers, "alert_confidence": False})
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
@@ -237,7 +235,6 @@ def test_a_paper_trial_alerts_labelled_never_ready_and_never_approvable(store):
 
 def test_what_a_paper_trial_stores_and_measures_is_unchanged(store, monkeypatch):
     calls = []
-    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: calls.append(a))
     idea = _trial()
     _pass(store, idea)
     stored = store.idea("t-1")

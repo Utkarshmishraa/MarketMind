@@ -6,7 +6,7 @@
 // approves, sizes or places a trade.
 import {kpiMoney, percentOf} from '../../lib/ui-core/money.js';
 import rFormat from '../../lib/r-format.js';
-import {familyName} from '../backtesting/model.js';
+import {familyName} from '../../lib/plain-words';
 import {cellTestId, cellView} from './model.js';
 import {istDateWeekday} from '../../lib/ist-format.js';
 
@@ -63,8 +63,8 @@ export function withoutPageLabel(cards, label) {
   return (cards || []).map(c => (c && c.provenance === label ? {...c, provenance: undefined} : c));
 }
 
-export function paperKpis({live, replay, errors = {}, closed = false}) {
-  const help = 'Server-scored paper rows; replay stays separate from LIVE.';
+export function paperKpis({live, errors = {}, closed = false}) {
+  const help = 'Paper rows scored by the server.';
   const mm = live?.status === 'OK' ? live.recent || null : null;
   const score = mm?.score || null;
   const liveWhy = errors.paper ? 'the paper ledger did not answer' : live && live.status !== 'OK' ? live.reason || 'no paper scores yet'
@@ -74,7 +74,6 @@ export function paperKpis({live, replay, errors = {}, closed = false}) {
   const hit = num(score?.hit_rate);
   const be = num(score?.break_even_after_costs);
   const weeks = mm?.weeks || 4;
-  const replayCells = list(replay?.cells);
   return [
     paperKpi(errors.paper && !live ? null : live, {paper: errors.paper}, {closed}),
     mm ? {id: 'net', label: 'Paper net', value: net === null ? null : kpiMoney(net, {sign: true}), reason: net === null ? 'nothing priced yet' : undefined,
@@ -86,9 +85,6 @@ export function paperKpis({live, replay, errors = {}, closed = false}) {
       change: be === null ? 'break-even n/a' : `break-even ${(num(be) === null ? null : percentOf(be))}`, state: 'info',
       help: 'How often paper ideas reached target 1 before the stop, against the break-even hit rate after costs',
       source: 'paper-ledger recent.score.hit_rate, break_even_after_costs'} : wait('hit', HIT_LABEL, 'paper-ledger recent.score', liveWhy),
-    replay ? {id: 'replay', label: 'Replay studies', value: replay.status === 'UNAVAILABLE' ? null : String(replayCells.length), reason: replay.status === 'UNAVAILABLE' ? replay.reason || 'no replay scores' : undefined,
-      change: 'REPLAY / SIMULATED', state: 'info', help: 'Replay-scored cells, kept apart from live paper', source: 'paper-ledger?kind=REPLAY cells.length'}
-      : wait('replay', 'Replay studies', 'paper-ledger?kind=REPLAY', errors.replay ? 'the replay scores did not answer' : null),
   ];
 }
 

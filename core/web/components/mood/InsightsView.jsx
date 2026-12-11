@@ -9,9 +9,9 @@ import GlanceRows from '@/components/ui/GlanceRows';
 import {useMoodInsights} from '@/hooks/useMood';
 import {MoodBadge} from './MoodLine';
 import {insightsCards} from './insights-model';
-import {useNewsMine} from '@/components/ai/news/useNewsMine';
+import {useNewsMine} from '@/components/news/useNewsMine';
 import {useEventClasses} from '@/hooks/useEventClasses';
-import {eventClassNote, eventClassState, kindRows} from '@/components/ai/news/event-classes-view';
+import {eventClassNote, eventClassState, kindRows} from '@/components/news/event-classes-view';
 import {safeHttpUrl} from '@/lib/safe-url';
 
 function linkRows(rows) {

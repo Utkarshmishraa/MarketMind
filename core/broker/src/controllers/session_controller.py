@@ -122,17 +122,15 @@ STALE_SECONDS = 120.0
 
 
 def _read_inputs(_key=None) -> dict:
-    """T-451 (02 FT-51, 03 V14): the slow reads (Kite status, Orchestrator health, ai) run concurrently, so the
+    """T-451 (02 FT-51, 03 V14): the slow reads (Kite status, Orchestrator health) run concurrently, so the
     page waits for the slowest one rather than their sum. T-2122: the Orchestrator status read fed only the deleted
     trading-mode check."""
     from concurrent.futures import ThreadPoolExecutor
 
     from src.controllers import news_controller
-    from src.services import ai_gateway
 
     jobs = {"kite": news_controller.kite_auth_service.get_status,
-            "health": lambda: _orchestrator("/health") or {},
-            "aiad": ai_gateway.status}
+            "health": lambda: _orchestrator("/health") or {}}
     with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="session-today") as pool:
         futures = {name: pool.submit(fn) for name, fn in jobs.items()}
         return {name: future.result() for name, future in futures.items()}
@@ -198,7 +196,7 @@ def session_today() -> dict:
     folder = _day_dir(day)
     measured = _session_inputs()
     inputs = measured.value
-    kite, health, aiad = (inputs[k] for k in ("kite", "health", "aiad"))
+    kite, health = (inputs[k] for k in ("kite", "health"))
     recorder = BACKTEST_DATA_DIR / "live_sessions" / day / "session_log.jsonl"
     recorder_age = (datetime.now(timezone.utc).timestamp() - recorder.stat().st_mtime) if recorder.exists() else None
     recorder_last = _last_record_type(recorder) if recorder_age is not None else None
@@ -208,7 +206,6 @@ def session_today() -> dict:
                "Valid for today" if kite.get("tokenValid") else ("Expired: log in again" if kite.get("hasAccessToken") else "Not logged in")),
         _check("Services", bool(services) and all(v == "healthy" for v in services.values()) if services else None,
                ", ".join(f"{k} {v}" for k, v in services.items()) or "ideas service health unavailable"),
-        _check("AI analysis (local)", bool(aiad.get("available")), "Available" if aiad.get("available") else aiad.get("error") or "Unavailable (market features unaffected)"),
         _recorder_check(datetime.now(IST), recorder_age, recorder_last),
     ]
     confirmations = {row["step"]: row for row in _read_jsonl(folder / "confirmations.jsonl")}

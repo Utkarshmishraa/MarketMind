@@ -163,9 +163,6 @@ def create_app(
         idea_store.initialize()
         for create_tables in getattr(app.state, "startup_schema", ()):   # T-948: bookkeeping tables, never made by a GET
             create_tables()
-        bind = getattr(app.state, "desk_ai_bind_loop", None)
-        if bind is not None:   # T-1812: the AI note's pre-generation needs the loop before the first read
-            bind(asyncio.get_running_loop())
         try:   # T-1358: say at startup when this code's backtest version has no results (entry checks without figures)
             from ideas import backtest_version_watch
             await asyncio.to_thread(backtest_version_watch.log_at_startup, idea_store.connect)
@@ -288,8 +285,6 @@ def create_app(
             restore_signals()
             sentinel.stop()
             decision_events.close()
-            from ideas import ai_validation
-            ai_validation.shutdown()
             await supervisor.stop(timeout=2.0)
             try:
                 await asyncio.wait_for(market.close(), timeout=1.0)
@@ -415,17 +410,12 @@ def create_app(
     from ideas.signal_router import build_router as build_signal_router  # R-084 signal engine gateway
     app.include_router(signal_gateway := build_signal_router(config, ideas_service, idea_store))
     from ideas.desk_day import build_router as build_desk_day_router; app.include_router(build_desk_day_router(idea_store))   # 8 Oct user decisions: new-idea sound policy, ranked shortlist, NSE calendar
-    from ideas.desk_ai_explain import build_router as build_desk_ai_router; desk_ai = build_desk_ai_router(idea_store); app.state.desk_ai_bind_loop = desk_ai.bind_loop; app.include_router(desk_ai)   # owner 9 Nov (restored): the Desk's AI note on the selected idea, labelled AI, advisory, read-only
     from ideas.personal_closed_router import build_router as build_personal_closed_router; app.include_router(build_personal_closed_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: full closed-leg records for the desk Review card, read-only
     from ideas.personal_summary_router import build_router as build_personal_summary_router; app.include_router(build_personal_summary_router(getattr(config, "trade_tracker_url", None)))   # review S6 (8 Oct): compact read-only personal-trades summary for ai's trade desk
     from ideas.service_restart import build_router as build_service_restart_router; app.include_router(build_service_restart_router())   # T-1519: System › Health Restart button: records ONE request for the host watchdog (no Docker here)
     from ideas.personal_day_review import build_router as build_day_review_router; app.include_router(build_day_review_router(getattr(config, "trade_tracker_url", None), idea_store, config.database_path))   # T-1323 evening review: your trades vs core's paper ideas, facts only, read-only
     from ideas.holding_review import build_router as build_holding_review_router; app.include_router(build_holding_review_router(config.database_path))   # T-3427 holding review per account (RESEARCH, not advice), the after-close job's kept answer, read-only
-    from ideas.jump_risk.router import build_router as build_jump_risk_router; app.include_router(build_jump_risk_router())   # T-3801 Research > Jump risk: the after-close job's stored run, read-only (information only)
-    from ideas.channel_router import build_router as build_channel_router; app.include_router(build_channel_router(data_dir=Path(config.database_path).parent))   # T-4238 channel watch: the owner's Ideas card reads and the Chrome extension's two calls (token), relayed to ai; nothing talks to Telegram
-    from ideas.companies_router import build_router as build_companies_router; app.include_router(build_companies_router())   # T-3801 Research > Companies: the company research store, read-only (information only)
     from ideas.personal_prices_router import build_router as build_personal_prices_router; app.include_router(build_personal_prices_router(getattr(config, "trade_tracker_url", None)))   # 8 Oct: live position prices (Kite stream) for the desk, read-only
-    from ideas.ask_evidence_router import build_router as build_ask_router; app.include_router(build_ask_router(idea_store, ban_list_store, repo=repo, tracker_url=getattr(config, "trade_tracker_url", None)))   # T-2450 Ask MarketMind: the facts card (no AI, read-only) + the checked ai answer
     from ideas.observed_signals_source import build_service as build_observed, kite_bars_fetch; app.state.observed_signals, app.state.observed_bars = build_observed(idea_store), kite_bars_fetch   # T-953: observed signals' outcomes, stored by a worker for the strategy register (T-3266: the board read went with the old Desk)
     from ideas.ideas.picks import PicksService; app.state.picks_service = PicksService(idea_store, ideas_service)   # R-093 picks: the game plan reads them (T-3266: GET /picks went with the old Desk)
     from ideas.premarket_plan_router import build_router as build_premarket_plan_router; app.include_router(premarket_router := build_premarket_plan_router(repo, idea_store, app.state.picks_service, ban_list_store, market, config))   # T-337 game plan, read-only
@@ -462,10 +452,7 @@ def create_app(
     from ideas.backtest_view import build_router as build_backtest_view_router; app.include_router(backtest_view_router := build_backtest_view_router(config.database_path, idea_store))   # T-3273 Backtest page: one prepared read per tab (families, my-strategies owner only, research-rules), read-only
     from ideas import opportunities_router; app.include_router(opportunities_router.build_router(ideas_service.next_up.view, lambda: opportunities_router.families_body(backtest_view_router.backtest_view)))   # T-3765 the opportunity board (RESEARCH, read-only): the scanner's shortlist ranked by its rule family's grade
     from ideas import day_call_router; from ideas.ideas.index_targets import NIFTY as _NIFTY; app.include_router(day_call_router.build_router(lambda start: ideas_service.cache.bars(_NIFTY.token, "5m", start)))   # T-3761 / T-3762 Home's day-type call and its record (RESEARCH counts, read-only)
-    from ideas import coverage_router; app.include_router(coverage_router.build_router())   # T-3721 Research > Coverage: the after-close job's stored matrix (RESEARCH, read-only)
     from ideas.backtest_summary import build_router as build_backtest_summary_router; app.include_router(build_backtest_summary_router())   # T-2873 the owner go-live button and its press record
-    from ideas.day_runs_router import build_router as build_day_runs_router; app.include_router(build_day_runs_router())   # T-1392 Test a day: the runner via the jobs spool + the read-only TEST API (SIMULATED)
-    from ideas.setup_test_router import build_router as build_setup_test_router; app.include_router(build_setup_test_router())   # T-3103 Backtest > Test a setup: owner only, through the jobs spool; never changes an alert
     from ideas.user_strategies_router import build_router as build_user_strategies_router; app.include_router(build_user_strategies_router())   # T-1242/T-1245 the user's own strategies: RESEARCH / USER, strategy_lab store only
     from ideas.why_quiet import build_router as build_why_quiet_router; app.include_router(build_why_quiet_router(idea_store))   # T-1060 why no alert: per family, ideas vs alerts vs held back, read-only
     from ideas.alert_acks import AlertAcks; from ideas.alert_acks_router import build_router as build_alert_acks_router; app.include_router(build_alert_acks_router(alert_acks := AlertAcks(repo))); alert_acks.change_bus = decision_events   # T-283 ack/snooze + session mode
@@ -473,8 +460,8 @@ def create_app(
     from ideas.alerts.router import build_router as build_alerts_router; app.include_router(build_alerts_router(idea_store, alert_acks))   # T-911 the one alert read API (Desk, app shell, ai) + ack by alert id
     from ideas.alert_history import AlertHistory, default_source, default_states, idea_contracts; from ideas.alert_history_router import build_router as build_alert_history_router; app.include_router(build_alert_history_router(alert_history := AlertHistory(repo, default_source(idea_store), states=default_states(idea_store), contracts=idea_contracts(idea_store)))); alert_history.change_bus = decision_events   # R-101 alert history + daily alert cap
     # T-948: the tables these routes keep are created once at startup (lifespan), so a first GET never writes.
-    from ideas import ai_validation as _aiad_validation, capital_snapshot as _capital_snapshot, observed_signals as _observed
-    app.state.startup_schema = (lambda: _aiad_validation.ensure_schema(repo), alert_acks.ensure, alert_history.ensure,
+    from ideas import capital_snapshot as _capital_snapshot, observed_signals as _observed
+    app.state.startup_schema = (alert_acks.ensure, alert_history.ensure,
                                 signal_gateway.ensure_schema, changes_store.ensure, brief_store.ensure, lambda: _observed.initialize(idea_store),
                                 app.state.picks_service.initialize, lambda: _capital_snapshot.initialize(repo))
 
@@ -916,14 +903,6 @@ def create_app(
             **market_status.data_status(captured),
             "canonical_regime": regime_vocab.evidence_regime(stored, captured),
         }
-
-    @app.get("/api/ideas/ai-validations")
-    async def ai_validations(limit: int = 50, decision_id: str | None = None) -> dict[str, Any]:
-        """ai's advisory analysis of signals (read-only; never affects decisions)."""
-        from ideas import ai_validation
-        limit = max(1, min(limit, 500))
-        return {**ai_validation.summary(repo),
-                "validations": ai_validation.list_validations(repo, limit, decision_id)}
 
     @app.get("/api/ideas/options")
     async def options(

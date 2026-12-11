@@ -32,7 +32,7 @@ async function strips() {
   const {holdingsKpis, HOLDINGS_KPI_HELP} = await import('../components/portfolio/holdings-template.jsx');
   const {optionsKpis, OPTIONS_KPI_HELP} = await import('../components/market-insight/options-model.js');
   const {chartKpis, CHART_KPI_HELP} = await import('../components/chart/chart-kpis.js');
-  const {newsKpis, NEWS_KPI_HELP} = await import('../components/ai/news/news-screens.ts');
+  const {newsKpis, NEWS_KPI_HELP} = await import('../components/news/news-screens.ts');
   return {
     'T-2567 Dashboard': {help: DASHBOARD_KPI_HELP, tiles: [dashboardKpis({})]},
     'T-2569 Trades': {help: TRADES_KPI_HELP, tiles: [totalsKpis(null, {loading: true}),

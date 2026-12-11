@@ -33,7 +33,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException, Request
 
 from config_cache import _stats
-from ideas import ask_contract, backtest_view_parts as parts, backtest_works
+from ideas import owner_read, backtest_view_parts as parts, backtest_works
 from ideas.http_perf import KeptJson, off_loop_json
 
 _log = logging.getLogger(__name__)
@@ -408,7 +408,7 @@ def build_router(trading_db: "str | Path", live=None, view: BacktestView | None 
     async def backtest_view(request: Request, tab: str):
         if tab not in TABS:
             raise HTTPException(404, f"no Backtest tab {tab!r}")
-        if tab == "my-strategies" and request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+        if tab == "my-strategies" and request.headers.get(owner_read.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, OWNER_ONLY)
         body = await prepared.tab(tab)
         if tab == "research-rules":   # T-4244: the library is encoded once per file state, not on every read

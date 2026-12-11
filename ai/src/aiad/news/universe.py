@@ -16,12 +16,14 @@ never needs core to run.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
 import re
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -159,8 +161,28 @@ def historical_path(token: int, interval: str) -> str:
     return f"{HISTORY_ROUTE}/{int(token)}/{interval}"
 
 
+_SERVICE_NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")   # a compose service name: one DNS label, no dots
+
+
+def validate_base_url(url: str) -> str:
+    parts = urlsplit(url)
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        raise ValueError("market-data URL must be http(s) with a host")
+    if parts.username or parts.password or parts.query or parts.fragment or parts.path.strip("/"):
+        raise ValueError("market-data URL must be just scheme://host:port, with no credentials or path")
+    host = parts.hostname
+    # a single-label name is a service on the private compose network, never an internet host; dotted names stay refused
+    if host != "localhost" and not _SERVICE_NAME.fullmatch(host):
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError as exc:
+            raise ValueError("market-data URL host must be localhost or a private IP address") from exc
+        if not (ip.is_loopback or ip.is_private):
+            raise ValueError("market-data URL must point at this machine or a private network, not the internet")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 def _http_fetch(base_url: str) -> Fetch:
-    from aiad.intelligence.connectors.core import validate_base_url   # private-network service names only
     base = validate_base_url(base_url)
 
     def fetch(exchange: str) -> list[dict]:

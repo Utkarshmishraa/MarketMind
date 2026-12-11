@@ -20,7 +20,7 @@ if str(AI_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(AI_APP_ROOT))
 
 from src.controllers import news_controller, session_controller as sc  # noqa: E402
-from src.services import ai_gateway, market_state_service as ms  # noqa: E402
+from src.services import market_state_service as ms  # noqa: E402
 
 IST = timezone(timedelta(hours=5, minutes=30))
 THU_LATE = datetime(2026, 10, 29, 23, 28, tzinfo=IST)     # trading day, after the F&O close
@@ -61,7 +61,6 @@ def _patch(monkeypatch, tmp_path, now_ist):
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
     monkeypatch.setattr(sc, "_orchestrator", lambda path: counted(path, {"platform": "healthy"})())
     monkeypatch.setattr(news_controller.kite_auth_service, "get_status", counted("kite", {"tokenValid": True}))
-    monkeypatch.setattr(ai_gateway, "status", counted("aiad", {"available": True}))
     return calls, clock, gate
 
 
@@ -87,15 +86,15 @@ def test_off_hours_a_read_after_a_quiet_spell_serves_the_last_checks_at_once(mon
     for now_ist in (THU_LATE, FRI_EARLY, SAT):
         calls, clock, gate = _patch(monkeypatch, tmp_path, now_ist)
         first = sc.session_today()
-        assert len(calls) == 3
+        assert len(calls) == 2
         clock.t += 30 * 60   # the next probe, half an hour later; nobody read in between
         gate.clear()
         second = sc.session_today()
-        assert len(calls) == 3, f"{now_ist:%a %H:%M}: the read measured the inputs again while it waited"
+        assert len(calls) == 2, f"{now_ist:%a %H:%M}: the read measured the inputs again while it waited"
         assert second["checked_at"] == first["checked_at"]      # labelled with when it was measured
         gate.set()
         _join_refresh()
-        assert len(calls) == 6                                  # one background read replaced it
+        assert len(calls) == 4                                  # one background read replaced it
         assert sc.session_today()["checked_at"] >= first["checked_at"]
 
 
@@ -104,4 +103,4 @@ def test_in_session_checks_older_than_the_stale_window_are_measured_while_the_re
     sc.session_today()
     clock.t += sc.STALE_SECONDS + 1
     sc.session_today()
-    assert len(calls) == 6
+    assert len(calls) == 4

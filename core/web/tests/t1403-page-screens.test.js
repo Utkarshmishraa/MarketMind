@@ -3,7 +3,7 @@ import {overallKpi, serviceCards, overallChange, overallParts} from '../componen
 import {kiteAccountsKpis, kiteUseFigure} from '../components/system/kite-accounts-model';
 import {kiteUsageRows} from '../components/system/kite-usage';
 import {paperKpi} from '../components/paper-ledger/paper-board';
-import {newsKpis} from '../components/ai/news/news-screens';
+import {newsKpis} from '../components/news/news-screens';
 import {chartKpis} from '../components/chart/chart-kpis';
 import {candleSession} from '../lib/market-day';
 import {BOARD_AI_ON} from './e2e/support/ops-board-fixture';

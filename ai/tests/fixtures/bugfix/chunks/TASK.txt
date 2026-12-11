@@ -1,1 +1,0 @@
-chunk([1, 2, 3, 4, 5], 2) loses the final element 5 and returns [[1, 2], [3, 4]]. Fix chunk so the last partial chunk is kept.

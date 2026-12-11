@@ -19,7 +19,7 @@ if str(AI_APP_ROOT) not in sys.path:
     sys.path.insert(0, str(AI_APP_ROOT))
 
 from src.controllers import news_controller, session_controller as sc  # noqa: E402
-from src.services import ai_gateway, market_state_service as ms  # noqa: E402
+from src.services import market_state_service as ms  # noqa: E402
 
 IST = timezone(timedelta(hours=5, minutes=30))
 FRI_SESSION = datetime(2026, 10, 30, 11, 0, tzinfo=IST)   # inside the watched hours of a trading day
@@ -57,7 +57,6 @@ def _patch(monkeypatch, tmp_path, now_ist):
     monkeypatch.setattr(sc, "_base_dir", lambda: tmp_path / "session")
     monkeypatch.setattr(sc, "_orchestrator", lambda path: counted("health", {"platform": "healthy"})())
     monkeypatch.setattr(news_controller.kite_auth_service, "get_status", counted("kite", {"tokenValid": True}))
-    monkeypatch.setattr(ai_gateway, "status", counted("aiad", {"available": True}))
     return calls, waited, clock
 
 
@@ -72,7 +71,7 @@ def _keeper_for(clock: Clock, seconds: float) -> int:
 def test_in_session_a_read_after_a_quiet_spell_measures_nothing_itself(monkeypatch, tmp_path):
     calls, waited, clock = _patch(monkeypatch, tmp_path, FRI_SESSION)
     sc.session_today()
-    assert waited == ["load"] and sorted(calls) == ["aiad", "health", "kite"]   # the first read measures once
+    assert waited == ["load"] and sorted(calls) == ["health", "kite"]   # the first read measures once
     made = _keeper_for(clock, 300)                              # five quiet minutes (over STALE_SECONDS)
     assert made == int(300 // sc.KEEP_SECONDS)                  # one re-measure per KEEP_SECONDS, never one per tick
     assert sc.KEEP_SECONDS < sc.STALE_SECONDS                   # a kept answer is inside the in-session stale window
@@ -93,7 +92,7 @@ def test_a_load_left_in_flight_by_one_test_is_finished_before_the_next(monkeypat
             return load(key)
         entered.set()
         release.wait(1.0)   # still loading when this test ends
-        return {"kite": {"tokenValid": True}, "health": {"platform": "healthy"}, "aiad": {"available": True}}
+        return {"kite": {"tokenValid": True}, "health": {"platform": "healthy"}}
     monkeypatch.setattr(sc._inputs, "_load", held)
     assert sc._inputs.warm()
     assert entered.wait(5)
@@ -102,8 +101,8 @@ def test_a_load_left_in_flight_by_one_test_is_finished_before_the_next(monkeypat
 def test_off_hours_and_unread_inputs_are_left_alone(monkeypatch, tmp_path):
     calls, _waited, clock = _patch(monkeypatch, tmp_path, SAT)
     sc.session_today()
-    assert sorted(calls) == ["aiad", "health", "kite"]          # nothing held: the first read measures once
-    assert _keeper_for(clock, 3600) == 0 and len(calls) == 3    # off the watched hours: nothing re-measured
+    assert sorted(calls) == ["health", "kite"]          # nothing held: the first read measures once
+    assert _keeper_for(clock, 3600) == 0 and len(calls) == 2    # off the watched hours: nothing re-measured
 
     calls, _waited, clock = _patch(monkeypatch, tmp_path, FRI_SESSION)
     sc.session_today()

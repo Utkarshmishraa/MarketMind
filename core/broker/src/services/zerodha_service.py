@@ -5,7 +5,7 @@ from pathlib import Path
 from shared.data_dirs import BROKER_DATA_DIR   # T-2508: the data keeps its folder (core/server/data)
 from shared.contracts.kite_session import PRIMARY_ACCOUNT
 
-from src.services.ai_orchestrator import AIOrchestrator
+from src.services import portfolio_summary
 from src.services import broker_config_service
 from src.core.numbers import finite_or
 from shared.contracts.numeric import parse_number
@@ -304,7 +304,6 @@ def _default_analysis(holdings: list[dict]) -> dict:
                     "catalystNote": "No live catalyst enrichment available in fallback mode.",
                     "riskFlags": ["fallback-mode"],
                 },
-                "aiCommentary": "Fallback analysis is active. Refresh after syncing the live analysis snapshot for full chart detail.",
                 "chartCommentary": "Technical chart metrics are unavailable in fallback mode.",
             }
         )
@@ -493,4 +492,4 @@ def get_portfolio_analysis(portfolio_id: str = "utkarsh") -> tuple[dict, bool]:
     payload["mutualFundInsights"] = mf_insights
     payload["activeBroker"] = active.get("broker", "zerodha") if portfolio_id == PRIMARY_PORTFOLIO_ID else "csv_import"
     payload["activeAccount"] = active.get("nickname", "") if portfolio_id == PRIMARY_PORTFOLIO_ID else portfolio_id
-    return AIOrchestrator.handle("portfolio_analysis", payload), reauth_required
+    return portfolio_summary.run(payload), reauth_required

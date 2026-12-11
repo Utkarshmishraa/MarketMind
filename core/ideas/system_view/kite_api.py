@@ -23,7 +23,7 @@ import asyncio
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
-from ideas import ask_contract, runtime_switches
+from ideas import owner_read, runtime_switches
 from ideas.loopback_url import caller_headers, service_client, within
 from shared.contracts import kite_api_catalogue, market_data_client
 from shared.observability.service_token import from_this_pc, service_headers
@@ -90,7 +90,7 @@ def build_router(transport=None) -> APIRouter:
     @router.get(ROUTE)
     async def kite_api(request: Request):
         """The owner's Kite API list (owner only)."""
-        if request.headers.get(ask_contract.OWNER_READ_HEADER) != "1":
+        if request.headers.get(owner_read.OWNER_READ_HEADER) != "1":
             raise HTTPException(403, OWNER_ONLY)
         await runtime_switches.refresh()
         cfg = await asyncio.to_thread(kite_api_catalogue.load)

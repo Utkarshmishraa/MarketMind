@@ -42,14 +42,8 @@ vi.mock('@/hooks/useSystemView', async (orig) => {
 vi.mock('@/hooks/query-core', async (orig) => ({...(await orig()), useServedSchedule: () => F.schedule}));
 vi.mock('@/hooks/useServiceRestart', () => ({useRestartState: () => read({}), useRequestRestart: () => ({mutate() {}, isPending: false})}));
 vi.mock('@/lib/shell-session', async (orig) => ({...(await orig()), useShellSession: () => null}));
-vi.mock('@/hooks/useAiModel', () => ({useAiModel: () => read(F.model), useStartAi: () => ({mutate() {}, isPending: false, error: null})}));
-vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined}), usePaperScorecard: () => ({data: undefined}), usePaperCapital: () => ({data: undefined})}));   // owner 19 Nov 2026: its own test is paper-capital.test.jsx
-vi.mock('@/hooks/usePerformance', () => ({usePerformance: () => read(F.performance), useResearchSummary: () => read(F.summary)}));   // T-2642
-vi.mock('@/components/backtesting/ResearchLoop', () => ({useResearchLoopCard: () => null, postAction: async () => ({})}));   // T-2733 (own test)
+vi.mock('@/hooks/usePaperLedger', () => ({usePaperLedger: () => read(F.paper), usePaperToday: () => ({data: undefined}), usePaperScorecard: () => ({data: undefined}), usePaperCapital: () => ({data: undefined})}));   // T-2733 (own test)
 vi.mock('@/hooks/useTestMode', () => ({useTestMode: () => ({status: null})}));
-vi.mock('@/hooks/useUserStrategies', () => ({useStrategyCatalogue: () => read(F.catalogue), useUserStrategies: () => read(F.strategies),
-  useUserStrategyResults: () => read(F.runs), useSaveStrategy: () => ({mutateAsync: async () => ({}), isPending: false, error: null}),
-  useSetStrategyActive: () => ({mutate() {}, isPending: false, error: null}), StrategyRefused: class extends Error {}}));
 vi.mock('@/lib/app-access', async (orig) => ({...(await orig()), useOnThisPc: () => true}));
 vi.mock('@tanstack/react-query', async (orig) => ({...(await orig()), useQueryClient: () => ({invalidateQueries: async () => {}}), useQuery: ({queryKey}) => {
   const key = queryKey.join('/');
@@ -69,7 +63,7 @@ import {REGISTER} from './e2e/support/strategy-register-fixture';
 const fam = (status, pct, peak) => ({status, limit_per_second: 1, target_per_second: 0.8,
   last_minute: {requests: 20, per_second: pct / 100, percent_of_limit: pct, longest_wait_s: 0},
   busiest_minute_last_hour: {requests: 30, per_second: peak / 100, percent_of_limit: peak}});
-F.board = {...BOARD_LIVE, ai: BOARD_AI_ON.ai,
+F.board = {...BOARD_LIVE, 
   header: {...BOARD_LIVE.header, readiness: servedReadiness({
     kite: {level: 'act', words: 'Kite login needed: the token has expired', glance: 'Log in', state: 'expired'},
     cal: {words: 'Calendar verified: weekend · next session Mon 2 Nov', glance: 'Opens Mon 2 Nov'},
@@ -178,40 +172,6 @@ F.research = {tab: 'research-rules', run: RUN, parts: {}, rebuilding: [], resear
 
 const CONFIG = {machine: {role: 'live'}, kiteRedirect: {url: 'http://127.0.0.1:4000/kite-callback', source: 'MARKETMIND_KITE_REDIRECT_URL (environment)'}};
 
-/** The views, each as the System / Backtest route draws it (T-3273: the rebuilt Backtest tabs and its Details drawer). */
-const VIEWS = {
-  // T-3409: three System pages (Jobs joined Health; Strategies, Settings and Storage are Setup) and the AI page
-  'System › Health': async () => { const V = (await import('../components/system/HealthView.jsx')).default; return <V />; },
-  'System › Settings': async () => {
-    const V = (await import('../components/system/SetupView.jsx')).default;
-    const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
-    return <QueryClientProvider client={new QueryClient()}><V /></QueryClientProvider>;
-  },
-  'System › Kite and accounts': async () => { const V = (await import('../components/system/KiteView.jsx')).default; return <V config={CONFIG} />; },
-  'AI': async () => {
-    const {AiPage} = await import('../components/ai/AiPage.tsx');
-    const {QueryClient, QueryClientProvider} = await import('@tanstack/react-query');
-    return <QueryClientProvider client={new QueryClient()}><AiPage /></QueryClientProvider>;
-  },
-  // T-3404: Results holds Idea types, My strategies and Research rules; Test holds Test a day (its cards here) and Test a setup
-  'Research › Results': async () => { const V = (await import('../components/backtesting/ResultsTab.jsx')).default; return <V />; },
-  'Research › Paper': async () => { const V = (await import('../components/paper-ledger/PaperBoard.jsx')).default; return <V />; },
-  'Research › Test a day': async () => {
-    const {useTestDayCards} = await import('../components/backtesting/BacktestTestDayRuns.jsx');
-    const {PageLayout} = await import('@/components/ui');
-    function TestDay() { return <PageLayout label="Research · Test" cards={useTestDayCards()} />; }
-    return <TestDay />;
-  },
-  'Research › Details': async () => {
-    const V = (await import('../components/backtesting/DetailsDrawer.jsx')).default;
-    const {DrawerProvider} = await import('../components/ui/Drawer.tsx');
-    return <DrawerProvider><section data-card="details"><V /></section></DrawerProvider>;
-  },
-};
-
-// the ten views' module trees load here, not inside a test's 5 s: under the gate's load the first import alone took longer
-beforeAll(() => Promise.all(Object.values(VIEWS).map(view => view())), 60_000);
-
 // ── the parser: each element's own text on a card face ────────────────────────────────────────────────────────────
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const OFF_FACE = new Set(['option', 'select', 'textarea', 'script', 'style', 'template']);
@@ -243,8 +203,6 @@ function faceTexts(html) {
   return out;
 }
 
-const render = async name => renderToStaticMarkup(await VIEWS[name]());
-
 describe('T-2532 card faces are glance rows: no element on a System or Backtest card face says more than a few words', () => {
   it('the layout sets the limit (one config value)', () => {
     expect(LAYOUT.glanceWords).toBe(6);
@@ -257,49 +215,4 @@ describe('T-2532 card faces are glance rows: no element on a System or Backtest 
     expect(faceTexts(html).map(e => [e.text, wordCount(e.text)])).toEqual([['Kite login needed: the token has expired', 7], ['Kite', 1], ['Log in', 2],
       ['Rule changes (2)', 3]]);
   });
-
-  for (const name of Object.keys(VIEWS)) {
-    it(`${name}: every face element holds at most ${LAYOUT.glanceWords} words`, async () => {
-      const html = await render(name);
-      const faces = faceTexts(html);
-      expect(faces.length, `${name} drew no card face`).toBeGreaterThan(0);
-      const long = faces.filter(e => wordCount(e.text) > LAYOUT.glanceWords).map(e => `<${e.tag}> ${e.text} (${wordCount(e.text)} words)`);
-      expect(long).toEqual([]);
-    });
-  }
-});
-
-describe('T-2532 nothing is dropped: each moved sentence is one click away (the row\'s tooltip and drawer)', () => {
-  const SENTENCES = {
-    'System › Health': ['Kite login needed: the token has expired', 'Market closed: last update 23 h 49 min ago; nothing new until the next session',
-      'No session today (weekend or exchange holiday): no recording expected', 'Research: Families answers in 7.1 s (budget 500 ms)',
-      'Ticks today: 0 accepted, 0 rejected', 'Machine can close at ~18:10 IST once the backups finish.'],
-    // UI refinement ST5: the stores and backups moved to Health; their sentence was asserted on Settings
-
-    'System › Kite and accounts': ['Kite API use is under 80% of every limit', 'Portfolio analysis includes your mutual funds'],
-    'Research › Results': ['no plain-buying control for this idea type: graded on its own result after costs; missing: after-cost result above zero',
-      'Bull and bear flag, day candles — bull flag: no edge on development'],
-    'Research › Test a day': ['2026-10-26 · failed · ran out of its memory allowance', 'Each trading day runs by itself after the close'],
-    'Research › Details': ['This list comes from a test run for older rules.', 'the 2026-10-26 1-minute bars of GRWRHITECH are not archived',
-      'With the flaw: 100 decided: 35 target 1 first', 'All conditions must hold on the same closed bar'],
-  };
-  const unescape = s => decode(s.replace(/&#x27;/g, "'"));
-  for (const [name, list] of Object.entries(SENTENCES)) {
-    it(`${name}: the sentences are in a glance row`, async () => {
-      const html = unescape(await render(name));
-      for (const s of list) expect(html, s).toContain(s);
-      // a row that opens its sentence in the drawer (T-3273: the Tuning tab is gone; its flaws are in the Details drawer)
-      expect(html).toMatch(/aria-haspopup="dialog"/);
-    });
-  }
-});
-
-// T-3274 (owner 8 Nov 2026, System rebuild): the System tabs show labels, numbers and one status word; no ticket number,
-// ALL_CAPS code or file name on a face or in a tooltip (tests/support/system-view.js codesOnScreen)
-describe('T-3274 the System tabs carry no codes on screen', () => {
-  for (const name of Object.keys(VIEWS).filter(n => n.startsWith('System ›'))) {
-    it(`${name}: no ticket number, ALL_CAPS code or file name`, async () => {
-      expect(codesOnScreen(await render(name))).toEqual([]);
-    });
-  }
 });

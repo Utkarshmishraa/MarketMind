@@ -272,10 +272,10 @@ def test_gift_keep_and_alert_lines():
     o["gift_read"] = {"effect": "WITH", "words": "With this bought call: NIFTY is read to open higher."}
     o["events"] = [{"type": "PERSONAL_OPENED", "at": AT("2026-11-06", "09:40")},
                    {"type": "STOP_NEAR", "at": AT("2026-11-06", "10:42"), "message": "Near the stop 92.00."},
-                   {"type": "PULLBACK_HOLDING", "at": AT("2026-11-06", "10:50"), "summary": "Pullback holding the line"}]
+                   {"type": "WATCH_LOST", "at": AT("2026-11-06", "10:50"), "summary": "Watch lost on the leg"}]
     view.build()
     assert "gift" not in view.parts, "owner 10 Nov 2026: the book's GIFT NIFTY line is the header's, not the page's"
     [row] = view.parts["open"]["rows"]
     assert row["keep"] == {"word": "trail", "stop": 105.0, "locks": 750.0, "help": "Hold; move the stop to 105.00 to keep gains"}
-    assert row["alert"] == {"type": "PULLBACK_HOLDING", "at": AT("2026-11-06", "10:50"), "help": "Pullback holding the line", "action": None}
+    assert row["alert"] == {"type": "WATCH_LOST", "at": AT("2026-11-06", "10:50"), "help": "Watch lost on the leg", "action": None}
     assert row["gift"]["word"] == "with"

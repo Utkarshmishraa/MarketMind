@@ -5,12 +5,34 @@ SIMULATED bars on the verified 2026 calendar; no Kite, no orders. Each test fail
 refused by validate_config, and no such choice existed)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 import shared.session
 from shared.contracts import setup_evaluator as af
 from backtest import setup_view
-from backtest.tests.test_t3125_named_setups import AT, bars, verdict
+from shared.contracts.bar import Bar
+
+IST = timezone(timedelta(hours=5, minutes=30))
+AT = datetime(2026, 11, 6, 11, 0, tzinfo=IST)
+BASE = {"timeframe_minutes": 15, "ema": {"fast": 2, "slow": 3, "cross_within_bars": 20}, "volume": {"enabled": False}, "supertrend": {"settings": [[2, 1]], "require_green": False}}
+
+
+def bars(day6_open=110.0, step=0.2) -> list[Bar]:
+    """5-minute bars: 5 Nov closes at 100; 6 Nov opens at ``day6_open`` and moves by ``step`` a bar."""
+    out = []
+    for k in range(75):
+        out.append(Bar(datetime(2026, 11, 5, 9, 15, tzinfo=IST) + timedelta(minutes=5 * k), 100.0, 100.0, 100.0, 100.0, 1000))
+    for k in range(75):
+        price = day6_open + step * k
+        out.append(Bar(datetime(2026, 11, 6, 9, 15, tzinfo=IST) + timedelta(minutes=5 * k), price, price + 0.1, price - 0.1, price, 1000))
+    return out
+
+
+def verdict(extras: dict, *, direction=1, symbol="ABC", is_index=False, expiry=None, the_bars=None, nifty=None, key=None) -> dict:
+    cfg = af.validate_config({**BASE, "extras": extras})
+    idea = af.IdeaFacts("i", symbol, direction, AT, is_index, None, None, expiry)
+    out = af.evaluate_idea(idea, the_bars or bars(), cfg, nifty)
+    return next(c for c in out["conditions"] if c["key"] == key)
 
 
 def test_days_to_expiry_can_be_counted_in_trading_sessions():

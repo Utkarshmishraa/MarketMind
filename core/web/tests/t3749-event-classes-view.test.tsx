@@ -3,7 +3,7 @@
 // @vitest-environment node
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
-import {EVENT_CLASS_LABEL, eventClassNote, eventClassState, kindRows, type EventClassBody} from '../components/ai/news/event-classes-view';
+import {EVENT_CLASS_LABEL, eventClassNote, eventClassState, kindRows, type EventClassBody} from '../components/news/event-classes-view';
 import {filingKindsCard} from '../components/mood/InsightsView';
 
 const stat = (n: number, mean: number | null, placebo: number | null, verdict: string) => ({

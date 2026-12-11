@@ -168,7 +168,7 @@ def test_storage_view_real_catalogue_names_known_volumes():
 KEEP = {"decisions", "evidence", "operations-log", "operations-archive", "paper-ledger", "job-history", "market-events",
         "trades", "option-chain", "instruments", "market-data-archive", "quote-tapes", "live-ticks", "raw-capture",
         "raw-spool", "capture-coverage", "live-bars", "engine-signals", "option-minute-bars", "day-checks",
-        "server-news", "session-exports", "ai-news", "ai-knowledge", "ai-app"}
+        "server-news", "session-exports", "ai-news", "ai-app"}
 REFETCHABLE = {"history-days-cache", "minute-history", "stock-candles", "backtest-cache", "chart-candles", "fo-eod"}
 TRANSIENT = {"replay-check", "upgrade-copies", "tick-spool"}
 

@@ -31,22 +31,12 @@ LIBRARY_MODULES = ("aiad.knowledge", "aiad.intelligence.library", "aiad.intellig
                    "src.services.knowledge_client", "ideas.ai_text",
                    "ideas.ask_evidence_router")
 
-EXPLANATION = {
-    "core/ideas/ideas/router/idea_review.py":
-        "GET /ideas/{id}/review?narrative=true: the AI service's grounded Q&A explains a closed idea's computed review to the "
-        "trader (answer_question); the text is returned on the review screen and stored nowhere the engine reads",
-}
-NOT_REACHING = {
-    "core/ideas/ai_validation.py":
-        "the advisory idea check calls market/explain_decision (AI service runner._run_text; only answer_question reads the "
-        "library) and imports ai_text only for the client token; its verdict never changes the idea or its alert "
-        "(ideas/store.py)",
-}
-# the explanation routes outside the decision scope that DO call the library (named so a rename is noticed)
-EXPLANATION_ROUTES = {
-    "core/ideas/ask_evidence_router.py": "Ask MarketMind: the facts card's news (/v1/knowledge/search) and the "
-                                               "checked answer (/v1/ask); read-only, on the Ask page only",
-}
+# 10 Dec 2026: the AI library is deleted, so no file may reach it and the three lists are empty.
+EXPLANATION: dict = {}
+NOT_REACHING: dict = {}
+EXPLANATION_ROUTES: dict = {}
+
+# route modules among them are explanation endpoints only if listed below; everything else in scope decides or feeds
 
 
 def _in(rel: str, patterns) -> bool:
@@ -98,7 +88,7 @@ def test_the_allow_lists_still_apply_and_only_shrink():
         assert not _text_hits(rel), f"{rel} now calls the library itself; it cannot stay in NOT_REACHING"
     for rel in EXPLANATION_ROUTES:
         assert not _in(rel, DECISION_SCOPE) and _text_hits(rel) + _library_loads(rel, idx.py[rel]), rel
-    assert len(EXPLANATION) + len(NOT_REACHING) <= 2   # measured 31 Oct 2026; lower it when an entry goes
+    assert not EXPLANATION and not NOT_REACHING   # the library is gone: no entry comes back
 
 
 def test_the_scope_is_the_real_decision_path_and_the_checker_sees_each_form():

@@ -73,7 +73,7 @@ def test_refresh_logs_only_a_declared_safe_reason(caplog):
 
     cache._refresh("k")
 
-    assert "error=AI news page unavailable" in caplog.text
+    assert "error=News page unavailable" in caplog.text
     assert "remote text must not enter logs" not in caplog.text
 
 

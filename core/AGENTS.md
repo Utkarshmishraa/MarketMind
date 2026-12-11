@@ -21,7 +21,7 @@ service by hand on another port.
 | collector | 8005 | approve or execute trades (observe-only) |
 | Web app (`web`) | 3000 (published 4000 live / 3000 local) | call broker APIs from the browser; keep sensitive data in localStorage |
 
-New AI features go to ai/, not core/ (`docs/AI_MIGRATION_PLAN.md`).
+The app has no AI (owner, 10 Dec 2026); `ai/` is the news service.
 
 ## core safety rules
 

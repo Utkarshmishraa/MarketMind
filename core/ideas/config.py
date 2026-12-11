@@ -94,7 +94,6 @@ class Settings:
     # T-2198: the longest /health/ready waits for the start-up warm of the Desk's reads (startup_warm.py) before it
     # reports ready anyway (technical bound, no trading value; ORCHESTRATOR_STARTUP_WARM_SECONDS)
     startup_warm_seconds: float = 20.0
-    # Phase 5: AI explanation (local Ollama only — never call remote LLM APIs)
 
 
 def load_settings() -> Settings:

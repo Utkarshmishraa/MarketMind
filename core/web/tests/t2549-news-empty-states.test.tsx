@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import type {CardPlan} from '../components/ai/news/news-screens';
-import {toCard} from '../components/ai/news/NewsBoard';
+import type {CardPlan} from '../components/news/news-screens';
+import {toCard} from '../components/news/NewsBoard';
 import {EmptySessionContext} from '../components/ui/EmptyState';
 describe('News empty cards',()=>{
   const cases: Array<[CardPlan['id'],Partial<CardPlan>]> = [['none',{}],['mine',{rows:[]}],['market',{stories:[]}],['yours',{line:'No story shown names a stock you hold, trade, watch or have an idea on.'}]];

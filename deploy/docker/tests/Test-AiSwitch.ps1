@@ -9,10 +9,10 @@ $ErrorActionPreference = 'Stop'
 $cases = @(
     @{n = 'on-demand host: ai-on starts the container'; a = 'ai-on'; always = $false; up = $false; rest = $false; want = 'container'},
     @{n = 'on-demand host: ai-off stops the container'; a = 'ai-off'; always = $false; up = $true; rest = $false; want = 'container'},
-    @{n = 'always host, stack up with ai: ai-on loads the model'; a = 'ai-on'; always = $true; up = $true; rest = $false; want = 'model'},
+    @{n = 'always host, stack up with ai: ai-on changes nothing'; a = 'ai-on'; always = $true; up = $true; rest = $false; want = 'none'},
     @{n = 'always host, ai not running (resting): ai-on starts the container'; a = 'ai-on'; always = $true; up = $false; rest = $true; want = 'container'},
     @{n = 'always host, resting: ai-off stops the container'; a = 'ai-off'; always = $true; up = $true; rest = $true; want = 'container'},
-    @{n = 'always host, stack up: ai-off only unloads the model'; a = 'ai-off'; always = $true; up = $true; rest = $false; want = 'model'}
+    @{n = 'always host, stack up: ai-off changes nothing'; a = 'ai-off'; always = $true; up = $true; rest = $false; want = 'none'}
 )
 $bad = 0
 foreach ($c in $cases) {

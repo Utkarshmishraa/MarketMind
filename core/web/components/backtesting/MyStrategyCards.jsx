@@ -6,15 +6,10 @@
 // below fold into one Details, and the cards come live-with-an-edge first. T-3404: one card, one table row per setup; a
 // row's name opens its whole record in the drawer.
 import Loading from '@/components/ui/Loading';
-import {fixed, signedNumber} from '@/lib/ui-core/money';
-import {istClock, istDateWeekday} from '@/lib/ist-format';
 import {plainText} from '@/lib/plain-words';
-import {kiteDisplayName} from '@/lib/personal-trades';
-import {shortContract} from '@/components/trades/trades-words';
-import {Details} from '@/components/ui/PageHeader';
 import {useDrawer} from '@/components/ui/Drawer';
 import {SwitchButton} from './StrategySwitches';
-import {alertMode, daySummary, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
+import {alertMode, moneyOrWait, myStrategyOrder, strategyFace} from './my-strategy-model';
 import styles from './MyStrategies.module.css';
 import own from './BacktestScreens.module.css';
 import {Chip} from '@/components/ui';
@@ -59,8 +54,7 @@ function alertsCell(s, sw, onSaved) {
   const control = sw?.switch ? <SwitchButton row={sw} paper={Boolean(s.paper_only)} onSaved={onSaved} /> : null;
   if (!s.paper_only) return control || (s.enabled ? 'On' : 'Off');
   return <div data-testid="my-strategy-paper">
-    <Chip tone="info">Paper only</Chip>
-    <p className="ui-small">{plainText(s.paper_only)}</p>
+    <Chip tone="info" title={plainText(s.paper_only)}>Paper only</Chip>
     {control || (s.enabled ? null : 'Off')}
   </div>;
 }
@@ -87,7 +81,7 @@ export function StrategyDetail({s, line}) {
 // T-3800: short column names that fit at 1366 px; R = the result in units of the setup's own risk (its stop distance)
 // Owner 9 Dec 2026 (Research page unreadable): the verdict first, then win rate, success ratio and profit factor after costs
 // (my-strategy-model recordFigures: live once it has 30 results, else the research run, named; 'not enough sessions' otherwise).
-export const MY_COLUMNS = Object.freeze(['Setup', 'Verdict', 'Win rate', 'Success ratio', 'Profit factor', 'Live alerts', 'Caveats']);
+export const MY_COLUMNS = Object.freeze(['Setup', 'Verdict', 'Win rate', 'Success ratio', 'Live alerts', 'Caveats']);
 // UI spec RR9 (16 Nov: 22 rows, each with up to three caveat chips, 1623 px in a 538 px body): the caveats are one column, a
 // mark with its count (the words in its tooltip) and one key line under the table; the card's face shows the first
 // rows (layout.json lists.groupRows), the rest open with the card's "more".
@@ -109,7 +103,7 @@ export function MyStrategiesTable({list, line, switches = {}, onSaved, withKey =
       const sw = switches[s.family];
       const rec = face.record;
       const cells = [<Chip tone={face.verdict.tone} data-verdict="">{face.verdict.word}</Chip>,
-        <>{rec.win}{rec.source ? <> <small title="Where the figure comes from">{rec.source}</small></> : null}</>, rec.ratio, rec.pf,
+        <span title={rec.source || undefined}>{rec.win}</span>, rec.ratio,
         alertsCell(s, sw, onSaved), caveatCell(face.warnings)];
       return <tr key={s.id} data-testid="my-strategy-row" data-family={s.family} data-on={s.enabled ? 'yes' : 'no'} data-mode={face.mode}>
         <th scope="row" data-label={MY_COLUMNS[0]}>
@@ -128,7 +122,7 @@ export const MY_HELP = 'Your own setups, approved by you and not certified. Pape
 /** The one My strategies card (T-3404: was one card per setup). `q`: the GET /api/ideas/backtest/view/my-strategies read;
  *  `onSaved` re-reads it after a switch flip. */
 export function myStrategiesCard(q, onSaved) {
-  const base = {id: 'my-strategies', title: 'What may raise live ideas', w: 2, lead: true, help: MY_HELP};
+  const base = {id: 'my-strategies', title: 'Your setups', w: 2, lead: true, help: MY_HELP};
   if (q.isPending) return {...base, urgency: 'watch', body: <Loading label="Loading…" lines={1} />};
   if (q.isError) return {...base, urgency: 'watch', state: 'na', reason: `Could not be read: ${q.error.message}`};
   const data = q.data?.my_strategies;
@@ -142,61 +136,5 @@ export function myStrategiesCard(q, onSaved) {
     chip: <Chip tone={on ? 'ok' : 'info'} data-testid="my-strategies-chip">{`${on} live · ${paper} paper only`}</Chip>,
     body: list.length ? <MyStrategiesTable list={list} line={data.line} switches={switches} onSaved={onSaved} />
       : <p className="ui-state" data-testid="my-strategies-none">No setup yet: a setup you approve appears here with its backtest and live record.</p>,
-    footer: `${today} idea${today === 1 ? '' : 's'} today · research and paper`};
-}
-
-const sideLine = (name, side) => (side
-  ? `${name}: ${side.trades} trades, ${side.win_pct ?? 'no'} % wins, ${signedR(side.mean_net_r)}, ${moneyOrWait(side.net_rupees_1_lot ?? side.net_rupees)}${side.not_counted ? `, ${side.not_counted} with no recorded quote kept out` : ''}. ${side.label}.`
-  : `${name}: not known.`);
-
-/** Owner 7 Nov 2026: one signal's move against its call, in a sentence. The day card is the closed session's record, so this
- *  is the contract's own move from entry to exit, with the exit's time and the session named; it reads no quote. A bought
- *  CE or PE gains when the call is right. Only a contract names a side; anything else says no call. */
-export function signalMoveLine(x, session) {
-  const type = /(CE|PE)$/.exec(String(x.tradingsymbol || ''))?.[1];
-  const call = type === 'CE' ? 'CE, bullish' : type === 'PE' ? 'PE, bearish' : '';
-  const name = x.symbol || x.tradingsymbol;
-  if (!call) return `${name}: no call.`;
-  if (typeof x.entry !== 'number' || typeof x.exit !== 'number' || !x.entry) return `${name} · ${call} · no entry and exit recorded, so no figure.`;
-  const pct = (x.exit - x.entry) / x.entry * 100;
-  const word = Number(pct.toFixed(1)) === 0 ? 'no move' : pct > 0 ? 'with the call' : 'against the call';
-  return `${name} · ${call} · ${signedNumber(pct, 1, ' %')} on the contract, entry ${fixed(x.entry)} to exit ${fixed(x.exit)} · ${word} · exit ${istClock(x.exit_at)}, ${session}.`;
-}
-
-/** T-3963 (live 19 Nov 2026: 'Details and every contract' was a wall of raw Kite codes, 'ADANIPORTS26NOV1880PE,
- *  BAJAJ-AUTO26NOV10700PE, ...'): a contract by its short name ('ADANIPORTS Nov 1880 Put'), through Kite's own display
- *  name (lib/personal-trades kiteDisplayName) and the Trades page's short form; anything that is not a contract code
- *  (a stock) stays as it is. */
-export const contractName = code => shortContract(kiteDisplayName({tradingsymbol: code}));
-
-/** The end-of-day card's lines, each a plain sentence: three sides of the session, then what each caught and each setup's signals. */
-export function dayLines(day) {
-  if (!day || !day.session) return ['First comparison after the close.'];
-  const only = day.caught_only_by || {}, list = a => (a && a.length ? a.map(contractName).join(', ') : 'none');
-  return [
-    sideLine('My strategies', day.sides.my_strategies),
-    sideLine('The system\'s paper trades', day.sides.system),
-    day.sides.owner ? `Your trades, both Kite accounts together: ${day.sides.owner.trades}, ${day.sides.owner.win_pct ?? 'no'} % wins, ${moneyOrWait(day.sides.owner.net_rupees)}. ${day.sides.owner.label}. The Trades page shows one account at a time.` : `Your trades: not known (${day.tracker_reason || 'no answer'}).`,
-    `Only My strategies caught: ${list(only.my_strategies)}. Only the system: ${list(only.system)}. Only you: ${list(only.owner)}.`,
-    `On both My strategies and the system: ${list(day.overlap?.my_and_system)}. On My strategies and your trades: ${list(day.overlap?.my_and_owner)}.`,
-    ...(day.strategies || []).filter(s => s.signals.length).map(s => `${s.name}: ${s.signals.length} signal${s.signals.length === 1 ? '' : 's'}, you took ${s.taken}, missed ${s.missed}.${s.signals.filter(x => x.taken).map(x => ` ${contractName(x.tradingsymbol)}: entry ${x.owner[0].entry_diff ?? '?'} and exit ${x.owner[0].exit_diff ?? '?'} from the signal's, yours ${moneyOrWait(x.owner[0].net)}, the signal's ${moneyOrWait(x.net_rupees_1_lot)} a lot.`).join('')}`),
-    ...(day.strategies || []).flatMap(s => s.signals.map(x => signalMoveLine(x, day.session))),
-    ...((day.owner_not_signalled || []).length ? [`You took and no setup signalled: ${day.owner_not_signalled.map(t => contractName(t.tradingsymbol)).join(', ')}.`] : []),
-  ];
-}
-
-/** The day card: the session's sides as short numbers; every sentence, each contract included, behind Details. */
-export function dayCard(day) {
-  const summary = daySummary(day);
-  const lines = dayLines(day);
-  return {id: 'my-strategies-day', title: day?.session ? `The day against your trades, ${istDateWeekday(day.session)}` : 'The day against your trades',
-    urgency: 'info', help: 'The last closed session: My strategies and the system on paper against your own trades. Only the owner can read it.',
-    body: <div data-testid="my-strategies-day">
-      {summary.length ? <>
-        <FaceFacts facts={summary} label="The day: key numbers" />
-        <Details summary="Details and every contract"><div data-testid="my-strategies-day-details">
-          {lines.map(text => <p key={text} className="ui-small">{text}</p>)}
-        </div></Details>
-      </> : <p className="ui-small">{lines[0]}</p>}
-    </div>};
+    footer: `${today} idea${today === 1 ? '' : 's'} today`};
 }

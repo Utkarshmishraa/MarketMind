@@ -56,7 +56,7 @@ def test_the_hourly_disk_compaction_retry_starts_with_no_window():
     assert "-Execute 'powershell.exe'" not in text
 
 
-# ── owner, 16 Nov 2026: "one WSL, one PowerShell and one Ollama terminal keep popping up every now and then" ──────────
+# ── owner, 16 Nov 2026: "one WSL, one PowerShell and one ... terminal keep popping up every now and then" ──────────
 def _load(name: str):
     import importlib.util
     spec = importlib.util.spec_from_file_location(f"mm_hidden_{name}", DOCKER / f"{name}.py")
@@ -90,19 +90,6 @@ def test_every_python_the_host_starts_has_a_hidden_console(monkeypatch, tmp_path
         starts = [ln for ln in text.splitlines() if "sys.executable" in ln and not ln.lstrip().startswith("#")
                   and "def console_python" not in ln and "exe = Path(sys.executable)" not in ln]
         assert not starts, (name, starts)
-
-
-def test_ollama_starts_as_its_windowless_server_never_the_tray_window(tmp_path):
-    """The Ollama window: the morning start and an AI use started "ollama app.exe" (a windowed program; CREATE_NO_WINDOW
-    hides only console programs). They start `ollama.exe serve` next to it (the app only when the server is missing)."""
-    rc = _load("rest_cycle")
-    app = tmp_path / "ollama app.exe"
-    app.write_bytes(b"")
-    assert rc.ollama_start_argv(app) == [str(app)]                       # no server beside it: the app
-    (tmp_path / "ollama.exe").write_bytes(b"")
-    assert rc.ollama_start_argv(app) == [str(tmp_path / "ollama.exe"), "serve"]
-    text = (DOCKER / "rest_cycle.py").read_text(encoding="utf-8")
-    assert text.count("ollama_start_argv(") == 4 and "[str(found)]" not in text   # the watchdog, AI use, mm start
 
 
 def test_every_scheduled_task_and_powershell_start_is_hidden():

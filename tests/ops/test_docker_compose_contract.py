@@ -147,12 +147,6 @@ def test_services_use_private_network_health_checks_and_bounded_logs():
                 assert mount["bind"]["create_host_path"] is False
                 assert service["environment"]["MM_RESEARCH_REGISTRY"] == "/opt/core/research-registry"
                 continue
-            if mount["source"] == "${MARKETMIND_MODEL_EVAL_DIR:?Run Run-Docker.ps1 first}":
-                # T-3650: the host's fine-tune round results, read-only, for the AI page's round cards
-                assert mount["target"] == "/var/lib/ai-eval" and mount["read_only"] is True
-                assert mount["bind"]["create_host_path"] is False
-                assert service["environment"]["AI_MODEL_EVAL_DIR"] == "/var/lib/ai-eval"
-                continue
             assert mount["source"].startswith("${MARKETMIND_DATA_ROOT:?Run Run-Docker.ps1 first}/")
             assert not mount["source"].startswith(("/etc/marketmind", ".env", "../"))
             assert mount["bind"]["create_host_path"] is True
@@ -516,27 +510,21 @@ def test_python_services_receive_the_build_commit_for_provenance():
             assert service["environment"]["MARKETMIND_BUILD_SHA"] == "${MARKETMIND_BUILD_SHA:-}", name
 
 
-def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_only_file():
+def test_t795_aiad_is_private_has_no_gpu_or_model_and_its_token_is_a_read_only_file():
     """T-795 (owner 15 Oct): ai runs on the private compose network, never published; only its service routes accept
-    the name 'ai'; Ollama is the host's (GPU); the client token is a machine-only file, never in the compose file."""
+    the name 'ai'; no model and no GPU; the client token is a machine-only file, never in the compose file."""
     config = load_compose()
     services, networks = config["services"], config["networks"]
     ai = services["ai"]
     assert "ports" not in ai and "expose" not in ai
-    assert set(ai["networks"]) == {"backend", "ollama-egress"} and networks["backend"]["internal"] is True
+    assert set(ai["networks"]) == {"backend"} and networks["backend"]["internal"] is True
     env = ai["environment"]
     assert env["AI_SERVICE_HOST"] == "ai" and env["AI_BIND_HOST"] == "0.0.0.0"
-    assert env["AI_OLLAMA_URL"] == "http://host.docker.internal:11434" and env["AI_OLLAMA_DOCKER_HOST"] == "1"
-    assert env["AI_ANALYSIS_PROVIDERS"] == "local"                       # no cloud CLI provider in the container
-    # T-1881: the evidence intake and market explain reach core's ideas service over backend (the default
-    # 127.0.0.1:8001 is the ai container itself: every intake run was DEGRADED, "core is not reachable")
-    assert env["AI_CORE_URL"] == "http://ideas:8001" and "backend" in services["ideas"]["networks"]
-    # T-2775: the news tagger's stock names come from market-data's Kite instrument list (read-only GET, backend)
+    assert not [k for k in env if "OLLAMA" in k or "MODEL" in k]
     assert env["AI_MARKET_DATA_URL"] == "http://market-data:8004" and "backend" in services["market-data"]["networks"]
     assert ai["read_only"] is True and ai["cap_drop"] == ["ALL"] and ai["user"] == "10001:10001"
     assert {m["target"]: m["source"] for m in ai["volumes"]}["/var/lib/ai"] == "aiad-state"   # T-946: a volume
-    gpu = ai["deploy"]["resources"]["reservations"]["devices"]
-    assert gpu == [{"driver": "nvidia", "count": "all", "capabilities": ["gpu"]}]   # VRAM read for GPU-only admission
+    assert "deploy" not in ai or "devices" not in str(ai["deploy"])
     for name in ("ideas", "broker"):
         svc = services[name]
         assert svc["environment"]["AI_URL"] == "http://ai:8766"
@@ -544,8 +532,7 @@ def test_t795_aiad_is_private_reaches_only_host_ollama_and_its_token_is_a_read_o
         mount = {m["target"]: m for m in svc["volumes"]}["/run/ai"]
         assert mount["source"].endswith("/aiad-client") and mount["read_only"] is True
     assert "AI_CLIENT_TOKEN:" not in COMPOSE.read_text(encoding="utf-8")   # never a token value in the compose file
-    # T-1206: jobs reads the token for the knowledge-intake request only, by its own variable, so the idea validation
-    # in jobs stays off (T-1540: AI_CLIENT_TOKEN_FILE stays unset there)
+    # jobs reads the token by its own variable, for the news release times only
     jobs = services["jobs"]
     assert jobs["environment"]["SCHEDULER_AI_TOKEN_FILE"] == "/run/ai/client-token"
     assert "AI_CLIENT_TOKEN_FILE" not in jobs["environment"]

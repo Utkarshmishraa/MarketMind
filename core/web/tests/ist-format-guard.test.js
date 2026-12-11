@@ -15,10 +15,8 @@ const TARGETS = [
   '../components/system/storage-model.js',
   '../components/system/ReadinessCards.jsx',
   '../components/system/accounts/broker-meta.js',
-  '../lib/ask-marketmind.ts',
   '../lib/option-context.ts',
   '../lib/trading-window.js',
-  '../components/backtesting/model.js',
   '../components/chart/display.js',
 ];
 

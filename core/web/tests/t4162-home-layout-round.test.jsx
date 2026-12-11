@@ -81,23 +81,3 @@ describe('Sectors: a side with no sector is one line, not half the card', () => 
   });
 });
 
-describe('a page of cards ends clear of the floating Ask button', () => {
-  const shell = read('../components/shell/Shell.module.css');
-  const ask = read('../components/ask/AskMarketMind.module.css');
-  // a spacing value is a px number or one of the spacing tokens (--sp1 .. --sp6 = 2 4 6 8 12 16 px, core/config/ui/tokens.json)
-  const SP = {'--sp1': 2, '--sp2': 4, '--sp3': 6, '--sp4': 8, '--sp5': 12, '--sp6': 16};
-  const px = (text, prop) => {
-    const m = new RegExp(`${prop}:\\s*(?:(\\d+)px|var\\((--sp\\d)\\))`).exec(text);
-    return m ? (m[1] !== undefined ? Number(m[1]) : SP[m[2]]) : NaN;
-  };
-  it('the end room comes from the layout config and reaches past the button', () => {
-    const room = LAYOUT.askButton.endRoom;
-    expect(read('../components/shell/Shell.jsx')).toMatch(/'--ask-end-room': `\$\{LAYOUT\.askButton\.endRoom\}px`/);
-    const fab = /\.fab\s*\{([^}]*)\}/.exec(ask)[1];
-    expect(room).toBeGreaterThan(px(fab, 'bottom') + 2 * px(fab, 'padding'));   // the button's offset and its padding, the words between
-  });
-  it('the room is drawn after the last card of a main column that holds a card grid, and only there', () => {
-    expect(shell).toMatch(/\.content :global\(\.ui-main\):has\(> :global\(\.ui-grid\)\)::after\s*\{[^}]*height:\s*var\(--ask-end-room, 0px\)/);
-    expect(shell).not.toMatch(/\.content :global\(\.ui-main\)::after/);   // never every page: one that fills the window is not made taller
-  });
-});

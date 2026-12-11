@@ -38,12 +38,8 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
 - T-2764 GIFT NIFTY: ``python -m jobs.gift_nifty --slot <name>`` (one market-data read: a read-only Kite /quote) at the
   fixed ``loop.gift_nifty`` reads on verified trading days only (basis before the close, night, morning with retries
   while Kite is not logged in, pre-open) and once at start-up before the open (``gift_due``);
-- T-1392 Test a day: ``backtest.sandbox.day_runs work`` while a run request waits in the decisions-owned spool (read
-  only here), outside the change freeze (shared.session.change_freeze), one run at a time;
-- T-3103 Test a setup: ``backtest.setup_runs work`` the same way: a waiting request, outside the change freeze, never beside
-  a Test-a-day run (a Test-a-day request goes first);
 - T-3413 a deploy's backtest rebuild: the deploy only queues it (``backtest.core.stale_check --request``); while that
-  request waits, outside the change freeze, with no batch pass and no Test-a-day / Test-a-setup run going, the loop runs
+  request waits, outside the change freeze, with no batch pass going, the loop runs
   ``jobs.cli run --job backtest_stale_rebuild --force-session <its newest due session>`` (the jobs runner: one jobs
   lock, the batch state, its timeout; the rebuild resumes from its run checkpoint). The request is removed when that
   run ends, unless the jobs lock was busy (tried again after REBUILD_RETRY_MINUTES) or a newer request came meanwhile;
@@ -63,7 +59,7 @@ invalid schedule refuses startup). On any host (the Windows laptop and the Linux
   after-close chain; COMPLETE is the re-read's own record on disk (backtest.core.input_guard.reread_complete), so a
   restart keeps the wait; a replay or the re-read holding the input lock also holds it (no second rebuild after a
   restart). The watchlist on the settled closes starts only once that re-read is COMPLETE. The re-read never starts
-  beside a Test-a-day, a Test-a-setup or the rebuild, and those never start beside it (one input writer or readers).
+  beside the rebuild, and it never starts beside the re-read (one input writer or readers).
 - owner 11 Nov 2026 the provisional watchlist: ``ideas.tomorrow_watchlist provisional`` inside ``loop.provisional_watchlist``
   (build 5 minutes before the F&O stocks' continuous close CM_CAS, ready by that close) on verified trading days, retried until
   built or the window ends.
@@ -106,11 +102,8 @@ LOGIN_WAKE_MINUTES = 15
 BATCH = ("batch", [sys.executable, "-m", "jobs.cli", "run"])
 BAN = ("ban_list", [sys.executable, "-m", "market_events.cli", "download", "--source", "nse_fo_ban",
                     "--scheduled-retry"])
-AIAD_INTAKE = ("aiad_intake", [sys.executable, "-m", "jobs.ai_intake"])
 # T-2284: NSE Clearing's combined OI (MWPL) file of the previous session, at the morning slots (skips once stored)
 COMBINED_OI = ("combined_oi", [sys.executable, "-m", "market_events.combined_oi", "--previous-session"])
-TEST_DAY = ("test_day", [sys.executable, "-m", "backtest.sandbox.day_runs", "work"])
-SETUP_TEST = ("setup_test", [sys.executable, "-m", "backtest.setup_runs", "work"])
 # T-2764: one GIFT NIFTY read (market-data's read-only /quote) at a loop.gift_nifty slot (gift_command adds --slot)
 GIFT_NIFTY = ("gift_nifty", [sys.executable, "-m", "jobs.gift_nifty"])
 # T-3186: Kite's corrected day closes into the backtest and replay day stores, after the morning login, before the pre-open
@@ -189,8 +182,6 @@ class LoopState:
     retries_done: dict[str, str] = field(default_factory=dict)
     login_wake_at: datetime | None = None                   # T-3568: the last pass started for a verified login
     batch_cause: str | None = None                          # P1: why due_actions started the last batch pass
-    aiad_intake_at: datetime | None = None                  # T-1206: the last intake request started
-    aiad_off: bool = False                                  # T-1206: the last intake found AI off (logged once)
     # T-2764: GIFT NIFTY reads: slots started, the day a morning read succeeded, the start-up read (None = not decided
     # yet, True = still to do), its last try, and the read running now (slot, started)
     gift_slots_done: set[tuple[date, time]] = field(default_factory=set)
@@ -386,8 +377,7 @@ def day_held(now: datetime) -> bool:
 
 
 def due_actions(now: datetime, state: LoopState, retry=None,
-                login_ready: bool = False, test_day_waiting: bool = False,
-                setup_test_waiting: bool = False, batch_running: bool = False,
+                login_ready: bool = False,                batch_running: bool = False,
                 rebuild_requested_at: datetime | None = None, rebuild_running: bool = False,
                 reread_complete: Callable[[date], bool] | None = None, rebuild_held: str | None = None,
                 reread_blocked: bool = False) -> list[str]:
@@ -396,8 +386,6 @@ def due_actions(now: datetime, state: LoopState, retry=None,
     has come, once per RetryWake.key (kept across restarts). Why a batch pass starts is left in ``state.batch_cause``.
     ``login_ready``: a job waits for a Kite login AND market-data says the session is verified (T-3568): one pass,
     not while ``batch_running`` (kept for the next tick), at most once every LOGIN_WAKE_MINUTES, never in the day hold.
-    ``test_day_waiting``: a Test-a-day request waits (T-1392); its worker starts outside the change freeze only.
-    ``setup_test_waiting``: a Test-a-setup request waits (T-3103): the same, and one heavy run at a time.
     ``rebuild_requested_at``: when a deploy's waiting rebuild request was made, while no heavy run goes (T-3413):
     ``stale_rebuild`` outside the change freeze, never with a batch pass (running or due now), at most once every
     REBUILD_RETRY_MINUTES, and only when ``rebuild_plan`` says start (owner 17 Nov 2026; its pool in
@@ -457,12 +445,6 @@ def due_actions(now: datetime, state: LoopState, retry=None,
         if missed:
             actions.append("combined_oi")
             state.combined_oi_slots_done.update((today, slot) for slot in missed)
-    window = times.aiad_window
-    in_session = open_day and window is not None and window[0] <= clock < window[1]
-    every = SCHEDULE.aiad_session_minutes if in_session else SCHEDULE.aiad_other_minutes
-    if state.aiad_intake_at is None or (now - state.aiad_intake_at).total_seconds() >= every * 60:
-        actions.append("aiad_intake")            # T-1206: ai's knowledge intake at its cadence
-        state.aiad_intake_at = now
     if gift_due(now, state) is not None:
         actions.append("gift_nifty")             # T-2764: a fixed GIFT NIFTY read (state.gift_running names it)
     done = reread_complete or (lambda session: state.close_reread_done == session)
@@ -480,8 +462,6 @@ def due_actions(now: datetime, state: LoopState, retry=None,
             state.recorder_starts[today], state.recorder_running = starts + 1, True
     if "day_close_reread" in actions:   # P0: the settled closes go in before anything reads them
         pass
-    elif (test_day_waiting or setup_test_waiting) and not shared.session.change_freeze(now)["held"]:
-        actions.append("test_day" if test_day_waiting else "setup_test")
     elif (rebuild_requested_at is not None and rebuild_held is None and not rebuild_running and not batch_running
           and "batch" not in actions
           and (state.rebuild_at is None or (now - state.rebuild_at).total_seconds() >= REBUILD_RETRY_MINUTES * 60)
@@ -710,45 +690,12 @@ def provisional_finished(state: LoopState, code: int) -> None:
         state.provisional_done = state.provisional_at.date()
 
 
-def test_day_waiting() -> bool:
-    """T-1392: a Test-a-day request waits for the worker (read-only look at the spool; unreadable = no). T-3784: first
-    the jobs container clears a RUNNING mark whose process a restart ended, so it never refuses the button's run."""
-    from backtest.sandbox import day_runs
-    try:
-        day_runs.clear_stale()
-        return bool(day_runs.waiting())
-    except OSError:
-        return False
-
-
-def setup_test_waiting() -> bool:
-    """T-3103: a Test-a-setup request waits for the worker (read-only look at the spool; unreadable = no)."""
-    from backtest import setup_runs
-    try:
-        return bool(setup_runs.waiting())
-    except OSError:
-        return False
-
-
-def aiad_intake_event(state: LoopState, code: int) -> tuple | None:
-    """T-1206: what the loop logs for a finished intake run: AI off (exit AI_OFF) once until AI answers again, never an
-    incident; any other finish as a normal action finish."""
-    from jobs.ai_intake import AI_OFF
-    if code == AI_OFF:
-        if state.aiad_off:
-            return None
-        state.aiad_off = True
-        return ("scheduler_action_skipped", {"action": "aiad_intake", "reason": "ai_off"})
-    state.aiad_off = False
-    return ("scheduler_action_finished", {"action": "aiad_intake", "exit": code})
-
-
 def main() -> int:  # pragma: no cover - process supervision; due_actions carries the schedule logic
     from shared.observability.client import configure
     telemetry = configure("BATCH_SCHEDULER")
     _emit = telemetry.emit
     state = LoopState()
-    commands = dict((BATCH, BAN, AIAD_INTAKE, COMBINED_OI, TEST_DAY, SETUP_TEST, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED,
+    commands = dict((BATCH, BAN, COMBINED_OI, GIFT_NIFTY, CLOSE_REREAD, WATCHLIST_SETTLED,
                      WATCHLIST_PROVISIONAL))
     running: dict[str, subprocess.Popen] = {}
     from shared.observability.client import set_busy
@@ -772,7 +719,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
     if moved["state"] == "failed":
         print(json.dumps(moved, indent=1), file=sys.stderr, flush=True)
         return 1
-    keeper = store_move.WalKeeper(store_move.read_only_wal_paths())   # T-3801: + jump risk, company research
+    keeper = store_move.WalKeeper(store_move.read_only_wal_paths())
     _emit("scheduler_started", start_delay_minutes=BATCH_START_DELAY_MINUTES, orchestrator=ORCHESTRATOR_URL)
     # T-1002: the shared supervisor's failure streak (shared/observability/supervisor.py) turns ticks that fail again and again
     # (for example a Popen that cannot start, an unwritable heartbeat) into ONE Operations incident, cleared by the
@@ -803,7 +750,7 @@ def main() -> int:  # pragma: no cover - process supervision; due_actions carrie
 # their stdout inherited, so their JSON went to `docker logs` as printed. They now pass the same relay
 # (jobs.plain_output). The two actions that are `jobs.cli run` keep their stdout: the runner relays each of its jobs.
 RUNNER_ACTIONS = ("batch", "stale_rebuild")
-ACTION_NAMES = {"aiad_intake": "ai_news_intake", "recorder": "session_recorder"}   # the words of the owner line
+ACTION_NAMES = {"recorder": "session_recorder"}   # the words of the owner line
 
 
 def start_action(name: str, command: list[str], env: dict | None = None, *, output_dir: Path | None = None,
@@ -843,11 +790,6 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
         code = proc.poll()
         if code is not None:
             del running[name]
-            if name == "aiad_intake":
-                event = aiad_intake_event(state, code)
-                if event:
-                    _emit(event[0], **event[1])
-                continue
             if name == "gift_nifty":
                 gift_finished(state, code, datetime.now(IST))
             if name == "day_close_reread":
@@ -868,9 +810,9 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     retry = earliest_retry(state_file, planner, now) if state_file else None
     # T-3568: market-data's Kite state is read only while a job waits for the login
     login_ready = bool(state_file) and login_waiting(state_file, now, planner) and login_verified() is True
-    # T-3103 / T-3413: one heavy run at a time (a Test-a-day, a Test-a-setup, or the deploy's rebuild); P0 (18 Nov 2026):
+    # T-3413: one heavy run at a time (the deploy's rebuild); P0 (18 Nov 2026):
     # never beside the settled-close re-read, in either direction
-    readers = "test_day" in running or "setup_test" in running or "stale_rebuild" in running
+    readers = "stale_rebuild" in running
     heavy = readers or "day_close_reread" in running
     request = rebuild_waiting() if not heavy and "batch" not in running else None
     root = data_root_or_none()
@@ -885,8 +827,7 @@ def tick(state: LoopState, running: dict, commands: dict, state_file, _emit) -> 
     if request is not None and at is None:   # unreadable time: treated as made long ago, so the cut-off / chain rules hold
         at = now - timedelta(days=1)
     remembered = dict(state.retries_done)
-    for name in due_actions(now, state, retry, login_ready, not heavy and test_day_waiting(),
-                            not heavy and setup_test_waiting(), batch_running="batch" in running,
+    for name in due_actions(now, state, retry, login_ready, batch_running="batch" in running,
                             rebuild_requested_at=at, rebuild_running="stale_rebuild" in running,
                             reread_complete=reread_record_check(root), rebuild_held=held, reread_blocked=readers):
         if name in running:                  # a long batch is still going: the next tick catches up

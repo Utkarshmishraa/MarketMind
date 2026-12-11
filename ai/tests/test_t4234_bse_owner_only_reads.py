@@ -11,13 +11,6 @@ from tests.test_news_contract_and_job import news_env  # noqa: F401 (fixture)
 from tests.test_t4067_bse_announcements import BOARD, T0, _fresh, api_client, run_env  # noqa: F401 (fixtures)
 
 
-def test_the_briefing_route_of_a_bse_only_story_is_the_owners(api_client):
-    client, headers, key = api_client
-    assert client.get(f"/v1/news/items/{key}/briefing", headers=headers).status_code == 404       # old: 200 for a viewer
-    owner = client.get(f"/v1/news/items/{key}/briefing", params={"owner": "true"}, headers=headers)
-    assert owner.status_code == 200 and owner.json()["key"] == key
-
-
 def test_the_event_view_lists_no_bse_article_for_a_viewer(api_client):
     client, headers, _ = api_client
     conn = store.connect()

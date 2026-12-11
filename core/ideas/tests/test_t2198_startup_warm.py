@@ -202,8 +202,6 @@ def test_t2584_the_operations_board_is_warmed_as_the_shell_route_asks():
 def test_t2584_after_the_start_up_warm_the_first_board_read_computes_nothing(warm_on, tmp_path, monkeypatch):
     """Old code: the board was not warmed, so the first header read after a start (live 31 Oct: 3.0 s, outside the
     start window) waited for the board's full compute on the request path."""
-    from ideas import ai_text
-    monkeypatch.setattr(ai_text, "_cfg", lambda: ("http://127.0.0.1:9", ""))   # AI section: not configured, no network
     with TestClient(_app(tmp_path / "o.sqlite3")) as c:
         _wait_warm(c)
         ready = c.get("/health/ready").json()

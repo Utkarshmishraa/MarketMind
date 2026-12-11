@@ -119,8 +119,7 @@ def test_the_board_serves_both_blocks_in_its_header(store):  # noqa: F811
 
     async def collection():
         return VIEW
-    board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
-                               aiad_cfg=lambda: ("http://ai:8766", "tok"), http_get=ai_down, ttl=10.0,
+    board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store, http_get=ai_down, ttl=10.0,
                                monotonic=lambda: 0.0, now=lambda: NOW, jobs=lambda now: {"health": "OK"},
                                rest=lambda now: {"collector": False}, collection=collection, ban=lambda: BAN,
                                quote_stale=lambda: 120.0)
@@ -133,8 +132,7 @@ def test_the_board_serves_both_blocks_in_its_header(store):  # noqa: F811
 def test_an_unwired_ban_list_or_view_is_said_never_fine(store):  # noqa: F811
     async def status_get():
         return GOOD
-    board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store,
-                               aiad_cfg=lambda: ("http://ai:8766", "tok"), http_get=ai_down, ttl=10.0,
+    board = ops_board.OpsBoard(status_get=status_get, summary=summary_with({}), store=store, http_get=ai_down, ttl=10.0,
                                monotonic=lambda: 0.0, now=lambda: NOW, jobs=lambda now: {"health": "OK"},
                                rest=lambda now: {"collector": False})
     header = asyncio.run(board.get())["header"]

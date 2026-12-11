@@ -11,7 +11,7 @@ from ideas.alerts import needs_you
 from shared.contracts.numeric import finite_number as _num
 
 
-def kpis(result: dict, rows: list[dict]) -> list[dict]:
+def kpis(result: dict, rows: list[dict], held: int | None = None) -> list[dict]:
     """The KPI line: [{key, label, value, title}], numbers only; ``title`` says what each number counts.
     T-3825 (owner 17 Nov 2026: "Ready 13" beside "Act now 18" did not add up): the two parts of the Act now group
     (ideas/alerts/needs_you.py): Take now = what needs you now (the banner and the header's alert count say the same
@@ -44,8 +44,13 @@ def kpis(result: dict, rows: list[dict]) -> list[dict]:
                       "your trades, ended ones included; not the notices of setups not offered (counted apart). The "
                       "alerts panel lists only the alerts still open; the delivery record counts the messages sent to "
                       "your devices"}]
-    if refused is not None:
-        figures.append({"key": "not_offered", "label": "Not offered today", "value": str(int(refused)),
-                        "title": "Setups the options lane looked at today and did not offer, each with its reason: the "
-                                 "Not offered rows under Info"})
+    if held is None:
+        if refused is not None:
+            figures.append({"key": "not_offered", "label": "Not offered today", "value": str(int(refused)),
+                            "title": "Setups the options lane looked at today and did not offer, each with its reason: "
+                                     "the Not offered rows under Info"})
+        return figures
+    figures.append({"key": "held", "label": "Held back", "value": str(held),
+                    "title": "Paper, trial and not offered setups: never takeable, so not listed here. Their results "
+                             "are on Research, Paper"})
     return figures

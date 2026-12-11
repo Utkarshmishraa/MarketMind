@@ -10,7 +10,7 @@ import pytest
 
 from backtest import replay_ideas
 from backtest.sandbox import run_day
-from backtest.tools import friction_table, kite_archive, pullback_model_bench, stage3_compare, target_exit_study
+from backtest.tools import friction_table, kite_archive, stage3_compare, target_exit_study
 from shared.session import IST
 
 TODAY = date(2026, 11, 19)        # era NSE-CAS-2026-09
@@ -54,11 +54,6 @@ def test_kite_archive_keeps_each_dates_regular_session():
                           for ts, v in rows])
     out = kite_archive.sanitize(frame)
     assert sorted(out["open"]) == [2, 3, 5, 6]     # 09:15-15:30 both ends kept; outside dropped; no era: dropped
-
-
-def test_pullback_bench_reads_the_studied_eras_session():
-    assert (pullback_model_bench.OPEN_MIN, pullback_model_bench.CLOSE_MIN) == (555, 930)
-    assert (pullback_model_bench.FIRST_TOUCH_MIN, pullback_model_bench.LAST_TOUCH_MIN) == (585, 900)
 
 
 def test_target_exit_study_last_exit_is_the_index_close_of_the_day():

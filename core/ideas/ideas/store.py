@@ -674,10 +674,6 @@ class IdeaStore(IdeaMigrationsMixin, MarketRowsMixin, OfferChecksMixin, Position
                         category=category,
                         title=f"{prefix}{action_head(event)}{event.type.replace('_', ' ')} · {subject}{note}", message=message,
                         payload=payload, symbol=idea.symbol, event_at=event.at.isoformat(), **extra))
-        if triggered:
-            from ideas import ai_validation  # advisory only; never affects the idea or its alert
-            for payload, event in triggered:
-                ai_validation.submit_idea(self, payload, event)
         return created
 
     def record_lane_idea(self, conn: sqlite3.Connection, idea: Idea, detected: datetime) -> bool:

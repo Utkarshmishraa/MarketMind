@@ -40,24 +40,13 @@ foreach ($verb in 'on', 'off') {
     $global:ChildExit = 1
     & $mm ai $verb *> $null; Check "ai $verb exit 1 when Run-Docker fails" ($LASTEXITCODE -eq 1)
 }
-# T-1271: off records the manual-off marker (today's IST day) for the watchdog; on clears it; a failed off removes it
-$marker = Join-Path $env:MM_AI_DATA_ROOT 'aiad-state\ai-manual-off'
 $global:AiRows = @{}; $global:ChildExit = 0
-& $mm ai off *> $null
-$today = [DateTime]::UtcNow.AddMinutes(330).ToString('yyyy-MM-dd')
-Check 'ai off records the manual-off marker for today (IST)' ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).day -eq $today))
-& $mm ai on *> $null
-Check 'ai on clears the manual-off marker' (-not (Test-Path -LiteralPath $marker))
-$global:ChildExit = 1
-& $mm ai off *> $null
-Check 'a failed ai off leaves no marker' (-not (Test-Path -LiteralPath $marker))
-$global:ChildExit = 0
-# T-1258: an ai-mode always host: the container is required (missing = exit 1); a healthy one with the model unloaded is fine
+# T-1258: an ai-mode always host: the container is required (missing = exit 1); a healthy one is fine
 Set-Content -LiteralPath (Join-Path $env:MM_AI_DATA_ROOT 'ai-mode') -Value 'always' -NoNewline
 $global:AiRows = @{}
 & $mm ai status *> $null; Check 'always host: missing ai container = exit 1' ($LASTEXITCODE -eq 1)
 $global:AiRows = @{ 'ai' = 'marketmind-prod-ai Up 5 minutes (healthy)' }
-& $mm ai status *> $null; Check 'always host: healthy ai = exit 0 (model loaded or not)' ($LASTEXITCODE -eq 0)
+& $mm ai status *> $null; Check 'always host: healthy ai = exit 0' ($LASTEXITCODE -eq 0)
 # T-1257: no news-writer setting any more; an unreadable ai-mode is still refused
 Set-Content -LiteralPath (Join-Path $env:MM_AI_DATA_ROOT 'ai-mode') -Value 'sometimes' -NoNewline
 & $mm ai status *> $null; Check 'an invalid ai-mode is refused (exit 1)' ($LASTEXITCODE -eq 1)

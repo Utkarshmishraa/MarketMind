@@ -64,15 +64,13 @@ ROLES = {
     "market-data": "the one Kite REST owner: quotes, option chains, OI, candle history",
     "collector": "the one Kite WebSocket: ticks, 1-minute bars, observe-only signals",
     "jobs": "the one after-close chain of batches, the ban-list download, the session recorder",
-    "ai": "local AI (Qwen via Ollama): news, explanations; never approves or sizes a trade",
+    "ai": "news service: public feeds, exchange filings and Drishti; the one news store",
 }
 
 # Plain words per batches.yaml job (checked both ways like ROLES).
 JOB_WORDS = {
     "replay_catalogue": "index members + the NFO option list",
     "market_events": "results, expiries, F&O ban list",
-    "pullback_outcomes": "what happened after each AI pullback read",
-    "pullback_prompt_eval": "score the AI pullback read's prompt versions on the fixed test set",
     "minute_history": "the day's 1-minute candles (F&O universe)",
     "live_reconcile": "live bars compared with Kite's candles; the day's capture check",
     "bar_parity": "per live stock family: fired on live tick bars vs fires on Kite's candles",
@@ -99,10 +97,7 @@ JOB_WORDS = {
     "evening_stream_list": "tomorrow's stream list for the collector",
     "family_ladder": "demotes a family whose paper results fall",
     "forward_paper_trial": "records the session's forward paper trials (simulated) at night",
-    "test_day_run": "runs the session as a whole recorded test day (Test a day)",
-    "run_retention": "older Test a day / setup runs leave D: behind a verified E: copy",
-    "knowledge_refresh": "AI knowledge index refresh (CPU)",
-    "news_vectors": "meaning vectors of the day's news reports (local model)",
+    "run_retention": "older recorded-day runs and old stores leave D: behind a verified E: copy",
     "budget_report": "how fast each service answered vs its budget",
     "raw_retention": "raw capture days past the keep window reduced to kept ticks, bars and minute summaries",
     "kite_archive": "the day's Kite data as Parquet + checksums",
@@ -120,19 +115,14 @@ JOB_WORDS = {
     "edge_table": "the measured edge of every family and setup, one file the ideas service reads",
     "user_strategies_replay": "your own strategies, research only",
     "lab_strategies_replay": "the research strategies S01-S03 on development sessions, research only",
-    "fundamentals_refresh": "reads a small watchlist's new company filings politely, has the AI pull out order and results facts, and checks each order book adds up",
-    "fundamentals_news": "has the AI pull facts out of the stored news of your watch names (holdings and today's ideas), with their links, and unknown where not said",
-    "jump_risk": "measures each index's and F&O stock's jumps, overnight gaps and volatility from the stored day bars for Research > Jump risk (information only)",
     "time_profile": "stores, per index and F&O stock, what a normal volume and range is for each 5-minute slot of the day, so a bar that is big for the hour can be called out (information only)",
     "day_state": "labels NIFTY 50's past days (trend, reversal, range), keeps the call each opening pattern would make by the first hour and how often those calls were right (information only)",
-    "coverage": "counts which idea kinds alerted under which market condition over the recorded sessions, for Research > Coverage (information only)",
     "mood_history":"rebuilds the market mood's option-positioning reads of past sessions from the stored option chains, with what followed, for the mood's measured record",
     "fo_bhavcopy_fetch": "fetches the session's NSE F&O end-of-day file into the inbox if NSE has published it, else the next night (never waits)",
     "fo_eod_load": "loads the NSE F&O end-of-day files from the inbox into the F&O store the option research rows read",
     "research_rules": "the research rule library: each pre-registered rule on development and forward sessions, its tier and where it fired today",
     "decay_monitor": "CUSUM decay warning per research rule (forward signal minus control vs development, VIX buckets, event days masked); never switches off",
     "alert_confidence": "the confidence label's figures from the forward record",
-    "second_opinion_retrain": "the weekly retrain of the alerts' market-data second opinion",
     "research_loop": "bounded search, live-vs-backtest drift, morning research report, candidates for approval",
     "chain_summary": "checks every job, writes the summary, then the host rests",
 }
@@ -214,7 +204,7 @@ def model() -> dict:
         services.append({
             "name": name, "port": _port_of(name, svc, compose), "does": ROLES[name], "tier": meta["tier"],
             "capture": meta["capture"], "on_demand": bool(svc.get("profiles")), "restart": meta["restart"],
-            "networks": nets, "kite_egress": "kite-egress" in nets, "ollama_egress": "ollama-egress" in nets,
+            "networks": nets, "kite_egress": "kite-egress" in nets,
             "calls": calls, "volumes": mounts, "published": published,
         })
     envs = _read("environments")["environments"]
@@ -488,7 +478,7 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
     for name in web["calls"]:
         if name in y_of:
             s.edge(160, 182, 204, y_of[name] + 24)
-    # Kite and Ollama (right column)
+    # Kite (right column)
     kite_y = top + 28
     kite_h = max(120, (max(y_of[x["name"]] for x in others if x["kite_egress"]) - kite_y) + 48)
     s.rect(496, kite_y, 94, kite_h, "mm-box mm-box-crit")
@@ -499,13 +489,6 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
     for svc in others:
         if svc["kite_egress"]:
             s.edge(448, y_of[svc["name"]] + 24, 494, y_of[svc["name"]] + 24, cls="mm-edge mm-edge-crit")
-    ai = next((x for x in others if x["ollama_egress"]), None)
-    if ai:
-        y = y_of[ai["name"]]
-        s.rect(496, y, 94, row_h - 8, "mm-box mm-box-soft")
-        s.text(543, y + 17, "Ollama", "mm-t mm-strong", "middle")
-        s.text(543, y + 34, "on the PC :11434", "mm-t mm-small mm-muted", "middle")
-        s.edge(448, y + 24, 494, y + 24)
     s.text(470, top + zone_h + 16, "red = Kite egress network (kite-egress)", "mm-t mm-small mm-muted", "end")
     height = top + zone_h + 28
     legend = [
@@ -513,8 +496,7 @@ def draw_containers(m: dict) -> tuple[str, str, list[str]]:
         f"on the PC -> {pub['container_port']} in the container ({ports}).",
         f"Services on the internal network: " + ", ".join(
             f"{x['name']}" + (f" :{x['port']}" if x["port"] else "") for x in others) + ".",
-        "Kite egress: " + ", ".join(x["name"] for x in others if x["kite_egress"]) + "; AI egress (Ollama): "
-        + (", ".join(x["name"] for x in others if x["ollama_egress"]) or "none") + ".",
+        "Kite egress: " + ", ".join(x["name"] for x in others if x["kite_egress"]) + ".",
         "Browser routes: " + ", ".join(m["flow"]["proxies"]) + " (reads), /api/service-write/* (writes, token added "
         "by the web server).",
     ]

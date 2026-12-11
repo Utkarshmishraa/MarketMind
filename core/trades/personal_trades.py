@@ -48,7 +48,6 @@ from trades.personal_config import (
     stable_id,
 )
 from trades.personal_rules import _iso, _parse, event_level, stop_in_force
-from trades.pullback_read import PullbackWatch
 from typing import Any
 from urllib.parse import quote
 from trades.personal_sync import SyncMixin
@@ -62,7 +61,6 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
     def __init__(self, repo, cfg: PersonalConfig | None = None, transport: httpx.AsyncBaseTransport | None = None,
                  reads_cfg: "account_reads.AccountReadsConfig | None" = None):
         self.repo, self.cfg, self.transport = repo, cfg or PersonalConfig(), transport
-        self.pullback = PullbackWatch(self)   # owner 7 Nov: the pullback read (trades/pullback_read.py)
         # T-1556: which account reads a pass makes (config/tracker.yaml `tracker.account_reads`, default poll = today)
         self.reads_cfg = reads_cfg or account_reads.load_config(
             quote_max_age_seconds=self.cfg.quote_max_age_seconds)
@@ -596,7 +594,6 @@ class PersonalTracker(SyncMixin, LegsMixin, LevelsMixin, ViewsMixin, ClosedMixin
                 if is_open:
                     await self.session_pass(now, requested)
                     await self.record_day_best(now)   # T-993: the day's best point, each in-session pass
-                    self.pullback.tick(now)           # owner 7 Nov: the pullback read, on its own task, never waits
                 else:
                     await self.offhours_pass(now, requested)
                 await self.match_ideas(now)   # T-2512: new legs at once, past legs once (the backfill)

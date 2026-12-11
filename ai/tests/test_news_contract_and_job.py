@@ -31,7 +31,6 @@ def rss(*items: tuple[str, str, datetime]) -> bytes:
 @pytest.fixture
 def news_env(tmp_path, monkeypatch):
     monkeypatch.setenv("AI_NEWS_DB", str(tmp_path / "news.sqlite3"))
-    monkeypatch.setenv("AI_KNOWLEDGE_DB", str(tmp_path / "knowledge.sqlite3"))
     monkeypatch.setattr(sources, "build_sources", lambda: list(FEEDS))
     monkeypatch.setattr(official, "enabled", lambda: [])   # T-3609: publisher batches here; official feeds in test_t3609
     monkeypatch.setattr(job, "_rotation", job.collector.Rotation(active=2))
@@ -53,7 +52,7 @@ def api(tmp_path, news_env):
     tokens = {"all": create_client(c, "mia"), "search_only": create_client(c, "narrow", capabilities=["knowledge/search"]),
               "news_only": create_client(c, "reader", capabilities=["news/read"])}
     c.close()
-    return TestClient(create_app("ui-session-token", db_path=db), base_url="http://127.0.0.1:8766"), tokens
+    return TestClient(create_app(db_path=db), base_url="http://127.0.0.1:8766"), tokens
 
 
 def auth(token):
@@ -149,20 +148,13 @@ def test_duplicates_collapse_within_a_run_and_across_restarts(news_env, monkeypa
     monkeypatch.setattr(sources, "build_sources", lambda: list(reversed(FEEDS)))
     monkeypatch.setattr(job, "_rotation", job.collector.Rotation(active=2))
     again = job.run_once(fetch=news_env["fetch"])
-    assert again["new"] == 0 and rows() == 3 and again["indexed"] == 0
+    assert again["new"] == 0 and rows() == 3
     conn = store.connect()
     try:
         after = store.get(conn, reliance["dedup_key"])
-        indexed = conn.execute("SELECT COUNT(1) FROM news_items WHERE rag_indexed = 1").fetchone()[0]
     finally:
         conn.close()
     assert after["ingested_at"] == reliance["ingested_at"] and after["provenance"]["source_count"] == 2
-    assert indexed == 3   # each story went into RAG once, with its dedup key and feed id for citations
-    from aiad.knowledge import store as knowledge
-    docs = knowledge.list_documents(limit=20, source_type="news")["items"]
-    assert len(docs) == 3 and reliance["dedup_key"] in {d["sourceKey"] for d in docs}
-    assert all(d["metadata"]["source_id"] in {"et-markets", "mc-markets"} and d["metadata"]["dedup_key"] == d["sourceKey"]
-               for d in docs)
 
 
 def test_unavailable_when_nothing_was_ingested_or_the_store_cannot_be_read(api, monkeypatch):
@@ -218,5 +210,5 @@ def test_serve_registers_the_news_writer():
     from aiad.cli import main as cli
 
     source = Path(cli.__file__).read_text(encoding="utf-8")
-    serve = source[source.index("def serve("): source.index("knowledge_app = typer.Typer")]
+    serve = source[source.index("def serve("): source.index("client_app = typer.Typer")]
     assert "news_job.register_writer()" in serve

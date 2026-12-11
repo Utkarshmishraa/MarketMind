@@ -157,37 +157,10 @@ def test_t2938_the_case_read_names_its_steps():
     assert list(kept) == ["monitor", "detail", "watch", "kept"]
 
 
-def test_the_app_serves_the_case_read_and_the_ai_note(tmp_path):
+def test_the_app_serves_the_case_read(tmp_path):
     from fastapi.routing import iter_route_contexts
     from ideas.api import create_app
     from ideas.tests.test_runtime import make_settings
     app = create_app(make_settings(tmp_path / "o.sqlite3", insight=False))
     routes = {(m, r.path) for r in iter_route_contexts(app.routes) if r.path for m in (r.methods or ())}
-    assert ("GET", "/api/ideas/desk/idea/{event_id}") in routes and ("GET", "/api/ideas/desk/ai/explain") in routes
-
-
-def test_the_ai_note_is_labelled_ai_and_withholds_sizing_words():
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from ideas import desk_ai_explain
-
-    class Store:
-        change_bus = None
-
-        def idea(self, idea_id):
-            return {"idea_id": idea_id, "status": "OPEN", "kind": "OPTION", "side": "BUY", "entry": 120.0, "stop": 100.0,
-                    "targets": [140.0], "events": []} if idea_id == "I1" else None
-
-    answers = iter(["Why it fired: a breakout. What to check: the stop. Data quality: no live quote.",
-                    "Take 3 lots of it."])
-
-    async def answer(question, evidence, purpose):
-        return {"answer": next(answers), "provider": {"label": "local Qwen"}}
-
-    app = FastAPI()
-    app.include_router(desk_ai_explain.build_router(Store(), answer_fn=answer, inline_wait_s=2.0))
-    c = TestClient(app)
-    body = c.get("/api/ideas/desk/ai/explain", params={"idea_id": "I1"}).json()
-    assert body["available"] and body["ai"] is True and body["provider"] == "local Qwen" and "AI-written" in body["label"]
-    assert c.get("/api/ideas/desk/ai/explain", params={"idea_id": "NOPE"}).status_code == 404
-    assert desk_ai_explain.guard_hits("Take 3 lots of it.")
+    assert ("GET", "/api/ideas/desk/idea/{event_id}") in routes

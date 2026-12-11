@@ -476,13 +476,11 @@ def board_summary(today: str | None = None) -> dict:
 
 def batch_snapshot() -> dict:
     from src.services import trade_journal
-    from src.services.knowledge_client import aiad_jobs
+    from src.services.ai_gateway import news_jobs
     now = datetime.now(timezone.utc).isoformat()
     jobs = []   # T-1257: the AI app is the one news writer; its own row (aiad-news, from its run records) is below
-    # Jobs that run in ai (news, evidence intake, knowledge refresh), shown here so one page covers all.
-    # T-1277: they link the in-app AI page; the separate ai web app (:3100) is retired (T-1225).
-    for job in aiad_jobs():
-        jobs.append({**job, 'href': '/news' if job.get('id') == 'aiad-news' else '/ai', 'source': 'AI service /v1/operations/jobs'})
+    for job in news_jobs():
+        jobs.append({**job, 'href': '/news', 'source': 'News service /v1/operations/jobs'})
     jobs.append({'id': 'broker-fill-capture', 'name': 'Broker fill capture', 'owner': 'MarketMind server / Portfolio',
         'status': 'WORKER_RUNNING' if trade_journal._worker and trade_journal._worker.is_alive() else 'WORKER_STOPPED',
         'interval_seconds': 60, 'history': [], 'result': {},
@@ -490,4 +488,4 @@ def batch_snapshot() -> dict:
         'source': 'trade_journal.py', 'href': '/trades?tab=holdings'})
     return {'observed_at': now, 'jobs': jobs, 'read_only': True,
         'limitations': ['Opening this page does not run jobs or call a broker.', 'Unknown schedule or missing history is not a successful run.',
-            'AI jobs are read from the AI service; if the AI service is down they show as UNAVAILABLE.', 'Model training is not scheduled.']}
+            'News jobs are read from the news service; if it is down they show as UNAVAILABLE.']}

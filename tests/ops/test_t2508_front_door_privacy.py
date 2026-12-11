@@ -174,10 +174,7 @@ def test_the_personal_reads_are_private_at_their_new_addresses():
                    "/api/trades/personal/strategy-workbench",   # T-3527: your strategies' payoff, Greeks, stress, margin
                    "/api/trades/risk-day", "/api/ideas/risk-day", "/api/ideas/risk-budget",
                    "/api/ideas/backtest/go-live/presses",   # T-2873: the owner go-live button's press record
-                   "/api/ideas/alerts/delivery",   # T-3102: which of the owner's alerts reached his Chrome
-                   "/api/ideas/setup-test/form", "/api/ideas/setup-test/setups", "/api/ideas/setup-test/runs",
-                   "/api/ideas/setup-test/runs/{run_id}", "/api/ideas/setup-test/compare",   # T-3103: the owner's setups and results
-                   "/api/ideas/setup-test/chart", "/api/ideas/setup-test/named"]   # T-3129, T-3125: its charts and named setups
+                   "/api/ideas/alerts/delivery"]   # T-3102: which of the owner's alerts reached his Chrome
     for address in must_refuse:
         assert address in reads, address   # still a route at this address
         assert classify(address) == "refused", address
@@ -203,9 +200,9 @@ def test_every_web_api_handler_is_classified():
                                                  sorted(set(PUBLIC["handlers"]) - handlers))
 
 
-def test_ideas_ai_notes_and_sizing_are_owner_only():
+def test_ideas_and_sizing_are_owner_only():
     """T-3383 (compliance: owner 30 Oct no public broadcast; SEBI RA review 12 Nov): a viewer sees ops and data,
-    never a trade idea with its levels, an AI trade note or sizing (owner 16 Nov 2026: a tester reads them like the
+    never a trade idea with its levels or sizing (owner 16 Nov 2026: a tester reads them like the
     owner). One list, one role check: the separate owner_only list is gone."""
     assert "owner_only" not in ROUTES["private"]
     reads = {t for v in service_reads().values() for t in v}
@@ -216,7 +213,6 @@ def test_ideas_ai_notes_and_sizing_are_owner_only():
                   "/api/ideas/evidence/{decision_id}", "/api/ideas/evidence/{decision_id}/image", "/api/ideas/history",
                   "/api/ideas/paper-trades", "/api/ideas/paper-today", "/api/ideas/paper-ledger/sessions/{session}",
                   "/api/ideas/performance/records",
-                  "/api/ideas/desk/ai/explain", "/api/ideas/ai-validations", "/api/ideas/ask/evidence",   # AI notes
                   "/api/ideas/option-guide",   # sizing: the strike and its fit to the day budget
                   "/api/trades/active", "/api/trades/paper-log"]
     for address in owner_only:

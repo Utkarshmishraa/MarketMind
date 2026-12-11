@@ -1,41 +1,21 @@
-"""Financial facts from an order announcement or a results filing: schema-locked local-model extraction, a rule-based
-numeric reader as the fallback, code checks, and the financial-impact record (audit 2026-11-16 sections 8.4-8.5).
-
-Order of work, every call:
-1. The text passes THE one sanitiser (aiad.knowledge.sanitize): markup, instruction sentences addressed to an AI and
-   personal data are removed and flagged. A title that addresses an AI rejects the document.
-2. The local model (Ollama Qwen) gets a fixed instruction and the text inside a data block, no tools, no network, and
-   must answer in the JSON schema of ``Extraction`` (Ollama ``format`` = the schema). Its switch is
-   AIAD_NEWS_EXTRACT_MODEL (0 = off) and it has a hard daily call cap AIAD_NEWS_EXTRACT_DAILY_CAP (default 40), counted
-   in news_extract_calls. Local and free only: there is no other provider and never a paid fallback.
-3. Pydantic validates with extra="forbid": an unknown field or enum value rejects the model's answer.
-4. Code, not the model, checks every number against the source text (a number not in the text is removed and the
-   record goes to NEEDS_REVIEW) and every name (a customer not in the text is removed); free text runs through the
-   output guard ``intelligence.safety.forbidden_content``.
-5. A model failure (off, capped, unreachable, malformed) falls back to the rule reader; the failure is recorded, never
-   raised: one provider's failure cannot stop the extraction or anything downstream.
-6. Unknown stays null. The impact record computes materiality against the trailing revenue the caller states; its
-   revenue / margin / debt / guidance flags are True only when the text says so, otherwise null (unknown); the
-   already-reflected-in-price flag is always null (unknown). Assumptions are listed and labelled MODEL_ASSUMPTION,
-   never as facts. Nothing here is a buy or sell word or feeds an alert.
+"""Financial facts from an order announcement or a results filing: a rule-based numeric reader, code checks (every number
+must be in the source text) and the financial-impact record (audit 2026-11-16 sections 8.4-8.5). No model.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import sqlite3
 from datetime import UTC, datetime
-from typing import Callable, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 SCHEMA_VERSION = "aiad.news.extract.v1"
 IMPACT_VERSION = "aiad.news.impact.v1"
 PROMPT_VERSION = "extract-prompt.v1"
 RULE_VERSION = "extract-rules.v1"
-MODEL_TEXT_CHARS = 12_000
 QUOTE_CHARS = 200
 DAILY_CAP_DEFAULT = 40
 # SEBI LODR Regulation 30(4)(i)(c): an event is material above the lower of 2 % of turnover, 2 % of net worth and 5 % of
@@ -90,15 +70,6 @@ INSTRUCTION = (
     "PROVISIONAL (lowest bidder / L1, award pending), PIPELINE (bids or enquiries), GUIDANCE (expected inflow), "
     "UNVERIFIED_MEDIA (a media report). Results: unit is the table's unit (crore, lakh, million)."
 )
-
-
-def prompt_for(clean_text: str, title: str) -> str:
-    body = clean_text[:MODEL_TEXT_CHARS].replace("</document>", "</ document>")
-    return f"{INSTRUCTION}\n\nTitle: {title[:300]}\n<document>\n{body}\n</document>"
-
-
-def schema() -> dict:
-    return Extraction.model_json_schema()
 
 
 # ---- the rule reader ----
@@ -208,8 +179,7 @@ def _format_seen(text: str, value: float) -> str | None:
 
 def check(extraction: Extraction, source: str) -> tuple[Extraction, list[dict], list[dict]]:
     """(the record with unsupported values removed, the checks, the evidence quotes). Every number must appear in the
-    source text; a customer name must appear in it; free text passes the output guard."""
-    from aiad.intelligence.safety import forbidden_content
+    source text; a customer name must appear in it."""
     checks, evidence = [], []
     seen = _numbers_in(source)
     lowered = " ".join(source.lower().split())
@@ -232,11 +202,6 @@ def check(extraction: Extraction, source: str) -> tuple[Extraction, list[dict], 
                 if not ok:
                     setattr(section, name, None)
             elif name in ("customer", "segment") and value:
-                hits = forbidden_content(value)
-                if hits:
-                    checks.append({"field": name, "check": "output_guard", "passed": False, "hits": hits[:3]})
-                    setattr(section, name, None)
-                    continue
                 ok = " ".join(value.lower().split()) in lowered
                 checks.append({"field": name, "check": "name_in_source", "passed": ok})
                 if ok:
@@ -301,18 +266,6 @@ def impact(extraction: Extraction, source: str, *, trailing_revenue_cr: float | 
 
 
 # ---- the model call, its switch and its cap ----
-ModelRunner = Callable[[str, dict], tuple[str | None, str | None, str | None]]   # (model id, content, failure)
-
-
-def model_enabled() -> bool:
-    return os.environ.get("AIAD_NEWS_EXTRACT_MODEL", "1").strip() not in ("0", "false", "off", "")
-
-
-def daily_cap() -> int:
-    try:
-        return max(0, int(os.environ.get("AIAD_NEWS_EXTRACT_DAILY_CAP", str(DAILY_CAP_DEFAULT))))
-    except ValueError:
-        return DAILY_CAP_DEFAULT
 
 
 def ensure_schema(conn: sqlite3.Connection) -> None:
@@ -325,45 +278,15 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
             reject_reason TEXT, flags_json TEXT NOT NULL, created_at TEXT NOT NULL, available_at TEXT NOT NULL,
             UNIQUE (doc_key, prompt_version));
         CREATE INDEX IF NOT EXISTS news_extractions_symbol ON news_extractions(symbol, available_at);
-        CREATE TABLE IF NOT EXISTS news_extract_calls (day TEXT PRIMARY KEY, calls INTEGER NOT NULL);
+        DROP TABLE IF EXISTS news_extract_calls;
     """)
-
-
-def _take_call(conn: sqlite3.Connection, day: str) -> bool:
-    """Count one model call against today's cap; False (and nothing counted) when the cap is reached."""
-    with conn:
-        row = conn.execute("SELECT calls FROM news_extract_calls WHERE day = ?", (day,)).fetchone()
-        used = int(row[0]) if row else 0
-        if used >= daily_cap():
-            return False
-        conn.execute("INSERT INTO news_extract_calls (day, calls) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET "
-                     "calls = calls + 1", (day,))
-    return True
-
-
-def local_model_runner() -> ModelRunner:
-    """The real runner: the existing local provider path, schema-locked."""
-    from aiad.core.local_run import run_task
-    from aiad.storage.db import connect, default_data_dir, migrate
-
-    def run(prompt: str, json_schema: dict) -> tuple[str | None, str | None, str | None]:
-        obs = connect(default_data_dir() / "aiad.sqlite3")
-        try:
-            migrate(obs)
-            report = run_task(prompt, obs, category="news_extract", max_tokens=400, timeout=90.0, json_schema=json_schema)
-        finally:
-            obs.close()
-        if report.outcome == "completed" and report.result is not None:
-            return report.model_id, report.result.content, None
-        return report.model_id, None, report.message or report.outcome
-    return run
 
 
 def extract_document(conn: sqlite3.Connection, *, text: str, title: str = "", url: str = "", symbol: str = "",
                      kind: str = "AUTO", published_at: str | None = None, trailing_revenue_cr: float | None = None,
-                     runner: ModelRunner | None = None, now: datetime | None = None) -> dict:
-    """Extract, check, store and return one record. Never raises on a model failure."""
-    from aiad.knowledge.sanitize import sanitize
+                     now: datetime | None = None) -> dict:
+    """Extract, check, store and return one record (the rule reader)."""
+    from aiad.news.sanitize import sanitize
     now = now or datetime.now(UTC)
     ensure_schema(conn)
     clean = sanitize(title, text, url, max_title=300, max_body=0, single_line_body=False)
@@ -378,32 +301,9 @@ def extract_document(conn: sqlite3.Connection, *, text: str, title: str = "", ur
         return _store(conn, base, Extraction(kind="NONE"), method="NONE", provider="none", model=None, checks=[],
                       evidence=[], state="REJECTED", reason=f"sanitiser: {clean.dropped}", impact_rec={}, now=now)
     source = f"{clean.title}\n{clean.body}"
-    rules = rule_extract(clean.body, clean.title, kind)
-    extraction, method, provider, model, failure = rules, "RULE", "rules", RULE_VERSION, None
-    if rules.kind == "NONE" and kind == "AUTO":
-        pass   # nothing to extract: no model call is spent on it
-    elif not model_enabled():
-        failure = "model switched off (AIAD_NEWS_EXTRACT_MODEL=0)"
-    elif not _take_call(conn, now.date().isoformat()):
-        failure = f"daily model cap reached ({daily_cap()})"
-    else:
-        try:
-            model_id, content, failure = (runner or local_model_runner())(prompt_for(clean.body, clean.title), schema())
-        except Exception as exc:  # noqa: BLE001 - any provider error: the rule reader's record stands, labelled
-            model_id, content, failure = None, None, f"{type(exc).__name__}: {exc}"[:200]
-        if failure is None:
-            try:
-                parsed = Extraction.model_validate(json.loads(content or ""))
-            except (ValueError, ValidationError) as exc:
-                failure = f"schema rejected the model's answer: {type(exc).__name__}"
-            else:
-                if kind != "AUTO" and parsed.kind != kind:
-                    failure = f"model kind {parsed.kind} != requested {kind}"
-                else:
-                    extraction, method, provider, model = parsed, "LLM", "local:ollama", model_id
+    extraction = rule_extract(clean.body, clean.title, kind)
+    method, provider, model = "RULE", "rules", RULE_VERSION
     extraction, checks, evidence = check(extraction, source)
-    if failure:
-        checks.append({"field": "model", "check": "provider", "passed": False, "reason": failure})
     numbers_failed = any(c["check"] == "number_in_source" and not c["passed"] for c in checks)
     state = "NEEDS_REVIEW" if numbers_failed else "ACCEPTED"
     if clean.flags and "instruction_text_removed" in clean.flags:
@@ -435,7 +335,7 @@ def _row(conn: sqlite3.Connection, row) -> dict:
     item = dict(zip(cols, row))
     for key in ("record_json", "impact_json", "checks_json", "evidence_json", "flags_json"):
         item[key.removesuffix("_json")] = json.loads(item.pop(key))
-    item["label"] = "AI" if item["method"] == "LLM" else "RULES"
+    item["label"] = "AI" if item["method"] == "LLM" else "RULES"   # LLM rows are from before the AI removal
     return item
 
 

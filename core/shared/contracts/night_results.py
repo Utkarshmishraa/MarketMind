@@ -1,6 +1,6 @@
 """One small file per nightly research result, the contract between the jobs container (writer) and the ideas service (reader).
 
-The after-close jobs ``time_profile``, ``day_state`` and ``coverage`` (backtest.tools.research_night) write what they measured
+The after-close jobs ``time_profile`` and ``day_state`` (backtest.tools.research_night) write what they measured
 as one labelled JSON file under the backtest data root (``backtest/night/<name>.json``); the ideas service reads it here and
 never imports the backtest package (T-3004, T-3377). A file is written whole and atomically (temp file, then replace); the
 reader fails closed: no file, an unreadable file or another schema is ``None``, never a guess. Every body carries its own
@@ -17,7 +17,7 @@ from config_cache import memo_by_stat
 from shared.contracts.backtest_lookup import data_root
 
 SCHEMA = 1
-TIME_PROFILE, DAY_STATE, COVERAGE = "time_profile", "day_state", "coverage"   # the three results' names (one list)
+TIME_PROFILE, DAY_STATE = "time_profile", "day_state"   # the results' names (one list)
 FOLDER = Path("backtest") / "night"
 
 

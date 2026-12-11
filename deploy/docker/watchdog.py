@@ -646,9 +646,8 @@ def incident_key(report: dict) -> str:
     """What makes two incident rows the same condition: the actions and the levels, never times or byte counts."""
     acts = sorted((a.get("service", ""), a.get("action", ""), a.get("reason", "")) for a in report.get("actions") or []
                   if a.get("action") in INCIDENT_ACTIONS + ("restart", "owner-restart"))
-    load_failed = str((report.get("ai_warm") or {}).get("result", "")).startswith("load failed")
     key = [acts, (report.get("disk") or {}).get("level"), (report.get("storage") or {}).get("state"),
-           (report.get("kernel") or {}).get("level"), load_failed]
+           (report.get("kernel") or {}).get("level")]
     if vm_low(report):   # owner 11 Nov 2026: a VM short of memory is its own condition (older rows keep their key)
         key.append("vm low")
     return json.dumps(key)
@@ -690,85 +689,13 @@ def ai_state(rows: list[dict]) -> str:
     return "on" if any(r.get("service") in ON_DEMAND and r.get("status") == "running" for r in rows) else "off"
 
 
-# ── T-1221: the local model is loaded in market hours on trading days ─────────────────────────────────────────────────
-# Owner 22 Oct: "default should be on in market hours and need basis when required". Under Docker nothing loaded the
-# model at the window start (the 08:55 warm-up was a WSL timer), so every run checks: a verified session day, inside the
-# warm window, the ai container running, Ollama answering on this host, and no successful load yet this IST day ->
-# `ai-router warm --until <end>` in the container (the same load as `mm ai on`). G9 (24 Oct 2026): the window is the one
-# hold rule (scripts/mm_policy.py day_window) over schedule anchors, so it is 08:55-15:45 on a regular day and
-# 14:00-15:50 on Muhurat Sun 8 Nov 2026 (widened to the special session's span); --until tells ai that end, so no
-# keep-alive lasts beyond it (ai/core/warm.py has no clock rule of its own).
-# Owner decision 30 Oct 2026 (T-2459, replacing T-2206's 30-minute idle unload): the model is loaded ONCE per
-# verified session day, so the first answer at the open is fast, and ai keeps it until the session end told here;
-# the watchdog never loads it again that day (state `ai_warm_day`). The next
-# question, or the board's Start AI, loads it when needed. A failed load is retried after AI_WARM_RETRY_S until one
-# succeeds. An unknown or pending day is never warmed (fails closed).
-AI_WARM_START = "CM_CAS.open-20m"    # 08:55 on a regular day: loaded before the 09:00 pre-open
-AI_WARM_END = "FO.close+5m"          # 15:45 on a regular day: the change-freeze end
-AI_WARM_RETRY_S = 600          # a failed load is retried after 10 minutes, not every run
 IST = POLICY.session_module().IST   # the reader's zone (no second IST constant)
-# T-1271: `mm ai off` (scripts/mm.ps1 -> deploy/docker/AiMode.ps1 Set-AiManualOff) writes this marker with the IST day;
-# while it names today the market-hours load leaves the model unloaded for the rest of the window. `mm ai on` and the board's
-# Start AI (ai POST /v1/model/warm; ai clears it in its data dir, the same folder) undo it. A marker for another day is
-# ignored, so it lapses at the window end by itself.
-MANUAL_OFF_FILE = Path("aiad-state") / "ai-manual-off"
-
-
-def manual_off_day(data_root: Path = DATA_ROOT) -> str | None:
-    """The IST day ('YYYY-MM-DD') of the last `mm ai off`, or None (no marker / unreadable: no manual off)."""
-    try:
-        body = json.loads((data_root / MANUAL_OFF_FILE).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return None
-    day = body.get("day") if isinstance(body, dict) else None
-    return day if isinstance(day, str) else None
-
-
 def _load_schedule():
     """The one session schedule (scripts/mm_policy.py session_reader over ops.conf CALENDAR_FILE), or None when it
-    cannot load (then: no automatic warm; the freeze holds every weekday whole)."""
+    cannot load (then: the freeze holds every weekday whole)."""
     try:
         return POLICY.session_reader(POLICY.load_conf())
-    except Exception:   # noqa: BLE001 - an unreadable calendar means "no automatic load", never a crash
-        return None
-
-
-def ai_warm_decision(now: datetime, rows: list[dict], models: list[dict] | None, *, window: dict,
-                     last_try: float | None = None, now_epoch: float | None = None,
-                     manual_off: str | None = None, warmed_day: str | None = None) -> dict:
-    """Pure. {"action": "warm" | "none", "reason", "name"?, "until"?}. ``window``: POLICY.day_window over
-    AI_WARM_START / AI_WARM_END for the IST day (warm only on a verified session day: ``verified``). ``models``: Ollama
-    /api/ps models, None = Ollama not answering. ``manual_off``: the IST day of the last `mm ai off` (T-1271); today's
-    means no load for the rest of the window. ``warmed_day``: the IST day of the last successful load (T-2206); today's
-    means no second load, so a model that unloaded from being idle stays unloaded until someone asks."""
-    local = now.astimezone(IST)
-    ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
-    if ai is None:
-        return {"action": "none", "reason": "ai container not running"}
-    if not window.get("verified"):
-        why = "not a trading day" if not window.get("session") else f"day not verified ({window.get('state')})"
-        return {"action": "none", "reason": why}
-    (sh, sm), (eh, em) = (int(x) for x in window["start"].split(":")), (int(x) for x in window["end"].split(":"))
-    start = local.replace(hour=sh, minute=sm, second=0, microsecond=0)
-    end = local.replace(hour=eh, minute=em, second=0, microsecond=0)
-    if not (start <= local < end):
-        return {"action": "none", "reason": "outside the market window"}
-    if manual_off == local.date().isoformat():
-        return {"action": "none", "reason": "turned off by hand today (mm ai off); mm ai on or Start AI loads it again"}
-    if warmed_day == local.date().isoformat():
-        return {"action": "none", "reason": "loaded once today already; the next question or Start AI loads it again"}
-    if models is None:
-        return {"action": "none", "reason": "Ollama not answering on this host"}
-    if last_try is not None and now_epoch is not None and now_epoch - last_try < AI_WARM_RETRY_S:
-        return {"action": "none", "reason": "load tried under 10 minutes ago"}
-    return {"action": "warm", "name": ai["name"], "until": window["end"], "reason": "market window, first load today"}
-def ollama_models(url: str = "http://127.0.0.1:11434", timeout: float = 3.0) -> list[dict] | None:
-    import urllib.request
-    try:
-        with urllib.request.urlopen(f"{url.rstrip('/')}/api/ps", timeout=timeout) as resp:   # noqa: S310 - fixed local URL
-            body = json.loads(resp.read().decode("utf-8") or "{}")
-        return [m for m in body.get("models") or [] if isinstance(m, dict)]
-    except (OSError, ValueError):
+    except Exception:   # noqa: BLE001 - an unreadable calendar is handled by the caller, never a crash
         return None
 
 
@@ -1551,82 +1478,6 @@ def diagnose(name: str, diag_dir: Path, stamp: str, *, docker=None, sleep=time.s
     path = diag_dir / f"{stamp}-{name}.log"
     path.write_text(redact(logs.stdout + logs.stderr), encoding="utf-8")   # T-490: never raw
     return path
-
-
-def warm_step(rows: list[dict], state: dict, new_state: dict, conf: dict, now: float, *, dry_run: bool,
-              models_fn=None, schedule_fn=_load_schedule, docker=None, data_root: Path = DATA_ROOT) -> dict:
-    """T-1221 side effects around ai_warm_decision: Ollama is only asked when the ai container runs inside the day's
-    warm window (POLICY.day_window over AI_WARM_START / AI_WARM_END: a special session's span included, G9); the load
-    runs `ai-router warm --until <window end>` in the ai container. ``new_state['ai_warm_try']`` carries the last
-    attempt so a failure is retried after AI_WARM_RETRY_S; ``new_state['ai_warm_day']`` carries the IST day of the last
-    successful load, so the model is loaded once per session day (T-2206)."""
-    docker = docker or _docker
-    models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
-    last_try = state.get("ai_warm_try")
-    if last_try is not None:
-        new_state["ai_warm_try"] = last_try
-    warmed_day = state.get("ai_warm_day")
-    if warmed_day is not None:
-        new_state["ai_warm_day"] = warmed_day
-    at = datetime.fromtimestamp(now, timezone.utc)
-    off = manual_off_day(data_root)
-    if not any(r.get("service") in ON_DEMAND and r.get("status") == "running" for r in rows):
-        return {"action": "none", "reason": "ai container not running"}       # cheap: no calendar, no Ollama
-    schedule = schedule_fn()
-    if schedule is None:
-        return {"action": "none", "reason": "market calendar could not load (core/shared/session.py)"}
-    try:   # G9: the one hold rule decides the day and the window
-        window = POLICY.day_window(at.astimezone(IST).date(), AI_WARM_START, AI_WARM_END, schedule)
-    except Exception:   # noqa: BLE001 - a reader that cannot answer means "no automatic load", never a crash
-        return {"action": "none", "reason": "market calendar could not answer for today (core/shared/session.py)"}
-    pre = ai_warm_decision(at, rows, [], window=window, manual_off=off, warmed_day=warmed_day)
-    if pre["action"] == "none":
-        return pre                           # Ollama is not asked outside the window or after the day's load
-    decision = ai_warm_decision(at, rows, models_fn(), window=window, last_try=last_try, now_epoch=now, manual_off=off,
-                                warmed_day=warmed_day)
-    if decision["action"] != "warm":
-        return decision
-    if dry_run:
-        return {**decision, "skipped": "dry run or maintenance"}
-    new_state["ai_warm_try"] = now
-    result = docker("exec", decision["name"], "ai-router", "warm", "--until", decision["until"], timeout=240)
-    if result.returncode == 0:
-        new_state["ai_warm_day"] = at.astimezone(IST).date().isoformat()
-    done = "switched off" if "status: off" in str(getattr(result, "stdout", "")) else "loaded"
-    decision["result"] = done if result.returncode == 0 else f"load failed: {redact(result.stderr.strip()[:200])}"
-    return decision
-
-
-def ai_unload_decision(rows: list[dict], models: list[dict] | None, heavy_why: str) -> dict:
-    """Pure (owner 17 Nov 2026 night: the night configuration; the release gate was refused at 4.4 GB free Windows
-    memory while the local AI model held ~7 GB beside a heavy night job): while a heavy job RUNS in the jobs container
-    (heavy_why 'running: ...', jobs_heavy_why), a model loaded in Ollama is unloaded, so the jobs and the tests have the
-    memory. The next question loads it again (ai-router, on use). {"action": "unload" | "none", "reason", "name"?}."""
-    if not str(heavy_why or "").startswith("running:"):
-        return {"action": "none", "reason": "no heavy job running"}
-    ai = next((r for r in rows if r.get("service") in ON_DEMAND and r.get("status") == "running"), None)
-    if ai is None:
-        return {"action": "none", "reason": "ai container not running"}
-    if models is None:
-        return {"action": "none", "reason": "Ollama not answering on this host"}
-    if not models:
-        return {"action": "none", "reason": "no model loaded"}
-    names = ", ".join(str(m.get("name") or "?") for m in models)
-    return {"action": "unload", "name": ai["name"],
-            "reason": f"a heavy job is {heavy_why}: the local AI model ({names}) is unloaded for its memory; the next question loads it"}
-
-
-def ai_unload_step(rows: list[dict], conf: dict, *, heavy_fn=None, models_fn=None, docker=None, dry_run: bool) -> dict:
-    """Side effects around ai_unload_decision: the same unload as `mm ai off` (ai-router warm --unload in the ai container)."""
-    if heavy_fn is None:
-        return {"action": "none", "reason": "not the live machine"}
-    models_fn = models_fn or (lambda: ollama_models(conf.get("OLLAMA_HOST_URL", "http://127.0.0.1:11434")))
-    decision = ai_unload_decision(rows, models_fn(), heavy_fn() or "")
-    if decision["action"] != "unload" or dry_run:
-        return decision if decision["action"] != "unload" else {**decision, "skipped": "dry run or maintenance"}
-    result = (docker or _docker)("exec", decision["name"], "ai-router", "warm", "--unload", timeout=120)
-    decision["result"] = "unloaded" if result.returncode == 0 else f"unload failed: {redact(result.stderr.strip()[:200])}"
-    return decision
 
 
 # ── T-1665: the dev memory guard (owner 24 Oct 2026: "again memory is throttling ... cleanup this automatically") ──
@@ -3259,14 +3110,6 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
         with sizes_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(sample) + "\n")
     storage = storage_budget(samples, usage.free)
-    model_load = warm_step(rows, state, new_state, conf, now, dry_run=dry_run or paused or bool(resting),
-                           data_root=data_root)
-    try:   # owner 17 Nov night configuration: no AI model held in memory while a heavy night job runs
-        live_host = os.name == "nt" and data_root == DATA_ROOT
-        model_unload = ai_unload_step(rows, conf, heavy_fn=(lambda: jobs_heavy_why(conf)) if live_host else None,
-                                      dry_run=dry_run or paused or bool(resting))
-    except Exception as exc:   # noqa: BLE001 - never breaks a watchdog run
-        model_unload = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     try:   # T-1665: never breaks a watchdog run; WSL is only called by the real run on Windows
         real = os.name == "nt" and data_root == DATA_ROOT
         memory = memory_step(conf, state, new_state, now, dry_run=dry_run, runner=wsl_script if real else None,
@@ -3342,19 +3185,6 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                     schedule=_load_schedule(), docker=_docker, launch=REST.launch_hidden, state_dir=state_dir)
         except Exception as exc:   # noqa: BLE001
             rest_note = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
-    if stalled:
-        ai_demand = {"action": "none", "reason": "docker not answering"}
-    else:
-        try:   # T-3495: ai and Ollama start on use / for a news run while resting, stop when idle; never breaks a run
-            ai_demand = REST.ai_demand_step(
-                state, new_state, conf, now, ai_running=any(r.get("service") == "ai" and r.get("status") == "running"
-                                                            for r in rows),
-                resting=resting, freeze_held=freeze_held, maintenance=bool(paused or deploying),
-                manual_off=manual_off_day(data_root) == datetime.fromtimestamp(now, IST).date().isoformat(),
-                launch=REST.launch_hidden, dry_run=dry_run or data_root != DATA_ROOT, state_dir=state_dir,
-                ai_on=ai_host["mode"] == "always")
-        except Exception as exc:   # noqa: BLE001
-            ai_demand = {"action": "none", "error": f"{type(exc).__name__}: {exc}"[:200]}
     # T-3304: a rest that went ahead after its bounded wait on stuck jobs is one incident row naming them
     rest_incidents = rest_incident_actions(rest_note)
     if engine_note.get("incident"):
@@ -3372,12 +3202,11 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
     report = {"at": stamp, "dry_run": dry_run, "perf": perf_note, "live_checks": live_checks_note, "jobs_cpu": jobs_cpu_note, "maintenance": paused, "containers": len(rows), "ai": ai_state(rows),
               "resting": bool(resting), "rest": rest_note, "nightly": nightly_note, "start": start_note, "ai_firewall": ai_firewall,
               "deploying": deploying, "engine": engine_note,
-              "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"],
-              "ai_warm": model_load, "ai_unload": model_unload, "actions": actions,
+              "ai_mode": ai_host["mode"], "ai_mode_error": ai_host["error"], "actions": actions,
               "disk": disk, "disk_file_samples": disk_file_note, "storage": storage, "kernel": kernel,
               "storage_survey": storage_note, "deploy_record": deploys_note,
               "memory": memory, "memory_series": memory_series, "heavy_work": heavy_work,
-              "day_logs": {k: v for k, v in day_logs.items() if k != "services"}, "ai_demand": ai_demand,
+              "day_logs": {k: v for k, v in day_logs.items() if k != "services"},
               "memory_series_limits": {k: v for k, v in memory_series_conf(conf).items() if k != "keep_days"}}
     if not dry_run:
         state_dir.mkdir(parents=True, exist_ok=True)
@@ -3393,7 +3222,7 @@ def run(dry_run: bool = False, data_root: Path = DATA_ROOT, ready_reader=None, s
                       service_alerts_body(open_incidents, at_iso, in_session=freeze_held))
         if rest_incidents:   # T-3304: its own row (not one of the run's container actions, so System stays as it is)
             write_incident(state_dir / "incidents.jsonl", {"at": stamp, "actions": rest_incidents, "rest": rest_note})
-        if str(model_load.get("result", "")).startswith("load failed") or done or disk["level"] != "ok" or disk.get("host_facts_incident") or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
+        if done or disk["level"] != "ok" or disk.get("host_facts_incident") or storage.get("state") == "warn" or kernel["level"] == "warn" or vm_low(report) or any(a["action"] in INCIDENT_ACTIONS + (OWNER_RESTART_ACTION,) for a in actions):
             write_incident(state_dir / "incidents.jsonl", report)   # T-1497: a repeat raises the last row's count
     return report
 
@@ -3465,8 +3294,6 @@ def main(argv: list[str] | None = None) -> int:
         st = report.get("storage") or {}
         print(f"  storage: {st.get('state')} " + (f"(peak {st['peak_growth_mb_per_day']} MB/day, 7-day budget {st['budget_gb']} GB, free covers {st['covers_days']} days)"
                                                  if st.get('samples', 0) >= 2 and 'budget_gb' in st else f"({st.get('reason', '')})"))
-        w = report.get("ai_warm") or {}
-        print(f"  ai warm: {w.get('action')} - {w.get('reason')}{' -> ' + w.get('result', w.get('skipped', '')) if w.get('action') == 'warm' else ''}")
         pf = report.get("perf") or {}
         if pf.get("enabled") or pf.get("error"):   # T-1661
             print(f"  perf probe: {pf.get('probe', pf.get('error', ''))}{'; ' + '; '.join(pf['tickets']) if pf.get('tickets') else ''}")

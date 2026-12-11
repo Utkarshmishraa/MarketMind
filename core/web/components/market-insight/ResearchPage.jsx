@@ -17,7 +17,6 @@ import {stockDayChange} from '@/lib/market-day';
 import {UNAVAILABLE_VALUE as NOT_AVAILABLE} from '@/lib/missing-words';
 import {layoutPhase, marketPhase, sessionPeriod} from '@/lib/poll-cadence';
 import {useShellSession} from '@/lib/shell-session';
-import {openAsk} from '@/lib/ask-open';
 import {parseDeepLink} from './model';
 import {MeaningLine} from './parts';
 import {CARD_MEANINGS} from './page-words';
@@ -135,15 +134,6 @@ function sectionBody(section) {
   if (section.id === 'ideas') {
     // T-3218: the face is one line (open now, how the closed ones ended); the list is the card's drawer (its title)
     return <><p className={s.lead} data-lead="ideas">{section.lead}</p><p className={s.dim}>{section.note}</p></>;
-  }
-  if (section.id === 'ask') {
-    // T-2475: the button opens the one Ask panel (mounted by the shell) with this page's symbol. T-3813: the card's
-    // meaning line already says what Ask answers from, so the slot does not say it a second time
-    return (
-      <div data-testid="research-ask-slot" data-subject={section.subject} title={section.reason}>
-        <button type="button" data-testid="research-ask-open" onClick={() => openAsk(section.subject)}>Ask about {section.label || section.subject}</button>
-      </div>
-    );
   }
   return null;
 }

@@ -2,7 +2,7 @@
 // Owner 9 Nov 2026 (Trades rebuild round 2): your last 30 days in one row of numbers (trades, win %, net, best, worst,
 // average hold) and, folded, the result by idea type and the trade types that lost you money. Every figure is the trades
 // service's (core/trades/view_results.py); this only says them. Facts about your own trades, never advice.
-import {familyName} from '@/components/backtesting/model.js';
+import {familyName} from '@/lib/plain-words';
 import Help from './Help';
 import {DASH, amount, tone} from './trades-words';
 import styles from './Trades.module.css';

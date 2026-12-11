@@ -7,15 +7,13 @@ const calls = [];
 vi.mock('@/lib/get-json', () => ({getJson: (url) => { calls.push(url); return Promise.resolve({research_rules: {state: 'OK', fired: []}}); }}));
 vi.mock('@/lib/backend-transport', () => ({ideasBaseUrl: () => ''}));
 
-import {researchFiredQuery, researchLoopQuery} from '../components/backtesting/research-loop-read.js';
-import {RESEARCH_FIRED_PATH, RESEARCH_LOOP_PATH} from '../components/backtesting/research-loop.js';
+import {RESEARCH_FIRED_PATH, researchFiredQuery} from '../components/backtesting/research-loop-read.js';
 import {researchFiredSection} from '../lib/chart-evening-lists.js';
 
 describe('Charts research signals read', () => {
-  it('has its own slim path and query key, apart from the whole research-loop answer', async () => {
+  it('reads its own slim path under its own query key', async () => {
     expect(RESEARCH_FIRED_PATH).toBe('/api/ideas/research-loop?only=fired');
     expect(researchFiredQuery().queryKey).toEqual(['orchestrator', RESEARCH_FIRED_PATH]);
-    expect(researchFiredQuery().queryKey).not.toEqual(researchLoopQuery().queryKey);
     await researchFiredQuery().queryFn();
     expect(calls).toEqual([RESEARCH_FIRED_PATH]);
   });

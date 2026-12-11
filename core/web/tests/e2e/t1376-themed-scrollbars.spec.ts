@@ -7,7 +7,7 @@ for (const theme of ['dark', 'light']) {
   test(`scrollbars follow the ${theme} theme and overflowing content still scrolls`, async ({page}) => {
     await page.clock.setFixedTime(new Date('2026-10-22T06:00:00Z'));
     await page.route('**/api/news**', route => route.fulfill({json: {items: [], total: 0}}));
-    await page.goto('/ai/news');
+    await page.goto('/news');
     await page.evaluate(theme => {
       document.documentElement.dataset.theme = theme;
       const box = document.createElement('section');

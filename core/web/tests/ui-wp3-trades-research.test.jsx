@@ -11,33 +11,18 @@ import {LEG_COLUMNS, StrategyBody, aheadLines, strategyCards} from '../component
 import {PortfolioRiskBody, eventGroups, faceLines} from '../components/trades/PortfolioRisk.jsx';
 import {tradesCards} from '../components/trades/TradesPage.jsx';
 import {totalsKpis} from '../lib/trade-totals';
-import {FamiliesTable, recordText, untestedLine} from '../components/backtesting/FamiliesTab.jsx';
 import {DrawerProvider} from '../components/ui/Drawer.tsx';
-import {familyName, scenarioName} from '../components/backtesting/model.js';
-import {rowLabel} from '../components/backtesting/research-rules.js';
-import {packagesCard} from '../components/backtesting/BacktestTestDayRuns.jsx';
-import {COLUMNS} from '../components/paper-ledger/Scorecard.jsx';
 import {paperKpi, splitWord} from '../components/paper-ledger/paper-board.js';
 import {LAYOUT} from '../lib/ui-layout.js';
-import {winningNow} from '../components/backtesting/winning-now.js';
 import {screenTokens} from '../lib/ui-core/plain-words.js';
 import {buildHoldingsView} from '../components/portfolio/holdings-view.js';
 import {checkRows} from '../components/trades/history/history-cards.jsx';
-import {summaryLines} from '../components/paper-ledger/performance-model.js';
 import {spanWords} from '../components/trades/history/history-model.js';
 import {HOLDING_COLUMNS, HoldingsTable} from '../components/portfolio/holdings-cards.jsx';
 import {reviewHeadLine} from '../components/portfolio/holding-review.jsx';
 import {KiteHoldingsTable} from '../components/portfolio/PortfolioPage.jsx';
 
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
-
-describe('RP7: the research summary in words', () => {
-  it('the session is a day; the top reason stays a glance (its long plain words are in the lines below)', () => {
-    const v = summaryLines({status: 'OK', kind: 'daily', period: '2026-11-13', top_failures: [{code: 'WRONG_REGIME', plain: 'the market type did not fit', count: 3}]});
-    expect(v.title).toBe('Session Fri 13 Nov');
-    expect(v.face.map(l => l.text)).toContain('top reason: wrong regime');
-  });
-});
 
 describe('TH2 / TH4: Trades › History', () => {
   it('the three near-empty check cards are one Checks card, a row per check with its count', () => {
@@ -66,7 +51,6 @@ describe('HO2 / HO3 / HO4 / HO7: Trades › Holdings', () => {
     const html = renderToStaticMarkup(<HoldingsTable rows={v.watch} showRupees testid="holdings-watch" />);
     expect([...html.matchAll(/data-symbol="(\w+)"/g)].map(m => m[1])).toEqual(['BBB', 'AAA']);
     for (const c of HOLDING_COLUMNS.slice(0, 5)) expect(html).toContain(`>${c}</th>`);
-    expect(html).toMatch(/Ask AI <span[^>]*data-ai-label="on"/);   // HO10: the one AI label heads the Ask column
     expect(text(html)).toMatch(/BBB .*−30\.0%/);
   });
   it('the review head says when it was built and that its settings are not tested yet, in words', () => {
@@ -194,60 +178,7 @@ describe('TS2 / TS3 / TS4 / TS6 / TS7: Trades › Strategies cards', () => {
   });
 });
 
-const ROW = (over = {}) => ({key: 'TRIAL_NIFTY_ORB60-CE', name: `${familyName('TRIAL_NIFTY_ORB60')} · CE`, grade: 'NO EDGE', badge: {word: 'No edge yet', tone: 'act'},
-  why: '', missing: [], earned: null, estimate: false, trades: '35', win: '40%', result: '−₹12', tone: 'loss', lastRun: 'Mon 16 Nov', raw: {}, ...over});
-
-describe('RR1 / RR2 / RR7: Research › Idea types reads as words and numbers apart', () => {
-  it('the trades and the hit rate are labelled number columns (T-3800: one line each); the date is never glued to a dash', () => {
-    expect(recordText(ROW())).toBe('35 trades · 40% hit target 1');
-    expect(recordText(ROW({trades: '1', win: '—'}))).toBe('1 trade');
-    const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={[ROW(), ROW({key: 'X-PE', trades: '2,121', win: '4%'})]} view={null} /></DrawerProvider>);
-    const t = text(html);
-    expect(t).toMatch(/Idea type Grade Trades Hit target 1 Net ₹ a trade/);
-    expect(html).toContain('title="35 trades · 40% hit target 1"');
-    expect(html).toContain('title="2,121 trades · 4% hit target 1"');
-    expect(t).not.toMatch(/\d{3,}%|—\s*Mon 16 Nov|3540/);
-  });
-  it('register ids are names: no "Trial nifty orb60", "S02 trend pullback"', () => {
-    expect(familyName('TRIAL_NIFTY_ORB60')).toBe('NIFTY 60-min opening range (trial)');
-    expect(familyName('TRIAL_BANKNIFTY_ST30')).toBe('BANKNIFTY Supertrend 30 min (trial)');
-    expect(familyName('trial_nifty_gapdown_go')).toBe('NIFTY Gap-down follow-through (trial)');   // the shared map (X10)
-    expect(familyName('S02_TREND_PULLBACK')).toBe('Trend pullback');
-    expect(familyName('S03_VOL_COMPRESSION')).not.toMatch(/S03|vol compression/i);
-  });
-  it('the untested types are one line, not one row each', () => {
-    const rows = [ROW(), {key: 'A-untested', kind: 'UNTESTED', name: 'Index levels', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []},
-      {key: 'B-untested', kind: 'UNTESTED', name: 'Gap fill', trades: '—', win: '—', result: '—', badge: {word: 'Not tested', tone: 'mute'}, missing: []}];
-    expect(untestedLine(rows)).toEqual({text: '2 types not tested yet', names: 'Index levels, Gap fill'});
-    const html = renderToStaticMarkup(<DrawerProvider><FamiliesTable rows={rows} view={null} /></DrawerProvider>);
-    expect((html.match(/data-testid="family-row"/g) || []).length).toBe(1);
-    expect(text(html)).not.toContain('Not tested');
-  });
-});
-
-describe('RR3 / RT1: research rule rows name their rule; a run with no package block draws no card', () => {
-  it('a bare "signal" line is labelled with the rule\'s short name, within the glance word limit', () => {
-    expect(rowLabel({name: 'XO_EMA_9_21_STOCKS', title: 'EMA 9 crosses EMA 21: up through on a closed candle'}, 'signal')).toBe('EMA 9 crosses EMA 21 · stocks');
-    expect(rowLabel({name: 'FLAG_POLE', title: 'Bull and bear flag'}, 'bull')).toBe('Bull flag');
-    const long = rowLabel({name: 'X_INDEX', title: 'A very long rule name with many words in it'}, 'signal');
-    expect(long.split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w)).length).toBeLessThanOrEqual(LAYOUT.glanceWords);
-  });
-  it('no package block: no card; a built block still draws', () => {
-    expect(packagesCard({data: {packages: null}}, {id: 'r1', label: '2026-11-12'}, 'TEST')).toBeNull();
-  });
-});
-
 describe('RP1 / RP2 / RP4 / RP5: Research › Paper in plain words', () => {
-  it('lane scenarios and a retired My strategy id read as names', () => {
-    expect(familyName('SCENARIO_S2A')).toBe('Pullback short in a rising market');   // the shared map (X10)
-    expect(familyName('SCENARIO_S3')).toBe('Bearish breakdown');
-    expect(familyName('MY_DEMA_10_20_15_BREAKDOWN')).toBe('My DEMA 10 / 20 / 15 breakdown');
-    expect(scenarioName('s1')).toBe('Bearish trend day');
-  });
-  it('the scorecard face has four columns; the drawer keeps all of them', () => {
-    expect(COLUMNS.filter(c => c.face).map(c => c.head)).toEqual(['Alerts', 'Target 1', 'Stopped', 'Paper ₹']);
-    expect(COLUMNS).toHaveLength(10);   // T-3746: + the base win share
-  });
   it('outside the session the paper scores carry no stale chip and say when they were built', () => {
     const paper = {status: 'OK', live_rows: 40, min_n: 30, cells: [{n: 40, status: 'OK'}], runs: [{built_at: '2026-11-13T16:30:00+05:30'}]};
     const closed = paperKpi(paper, {}, {closed: true});
@@ -257,13 +188,5 @@ describe('RP1 / RP2 / RP4 / RP5: Research › Paper in plain words', () => {
   });
   it('study periods in plain words', () => {
     expect(['development', 'embargo', 'holdout'].map(splitWord)).toEqual(['Tuning period', 'Held back', 'Final test']);
-  });
-});
-
-describe('RR4: an empty Winning now ranks info, never act-now', () => {
-  it('nothing winning is info; something winning is watch', () => {
-    expect(winningNow({rows: []})).toMatchObject({winning: 0, chip: 'None winning now', urgency: 'info'});
-    const edge = {key: 'E', name: 'Edge · CE', grade: 'PROVEN', badge: {word: 'Proven'}, result: '+₹50', trades: '90', raw: {recent: {last_60: {expectancy_rs: 20}}}};
-    expect(winningNow({rows: [edge]})).toMatchObject({winning: 1, urgency: 'watch'});
   });
 });

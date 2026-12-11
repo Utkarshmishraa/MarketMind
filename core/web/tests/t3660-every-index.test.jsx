@@ -14,7 +14,7 @@ import {everyIndexRows} from '../components/dashboard/model.js';
 import {indexPicks} from '../components/chart/rail-model.js';
 import {parseChartLink} from '../components/chart/display.js';
 import {kindCatalogue, kindSections, rowUnder, underChips} from '../components/desk/kinds.js';
-import {IndexFilter} from '../components/ai/news/NewsBoard';
+import {IndexFilter} from '../components/news/NewsBoard';
 import {dataCollectionCard} from '../components/system/data-collection.js';
 import IndexDatalist from '../components/trades/IndexDatalist.jsx';
 

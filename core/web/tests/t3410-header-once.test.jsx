@@ -53,7 +53,7 @@ describe('T-3410 one row of tabs', () => {
     const row = header.slice(header.indexOf('data-testid="shell-navs"'), header.indexOf('data-testid="status-chips"'));
     expect(row.indexOf('aria-label="Pages"')).toBeGreaterThan(-1);
     expect(row.indexOf('data-testid="page-tabs"')).toBeGreaterThan(row.indexOf('aria-label="Pages"'));
-    expect(row).toMatch(/class="ui-tab"[^>]*aria-current="page"[^>]*>Results</);
+    expect(row).toMatch(/class="ui-tab"[^>]*aria-current="page"[^>]*>Strategies</);
   });
 
   it('from the one-row width the row never wraps and swipes instead; below it pages and tabs are the first row', () => {

@@ -45,6 +45,10 @@ paper_only:
     decided: "owner, 19 Nov 2026 21:00"
     after: "2026-11-19"   # paper only from the next session; the day of the decision was alerted as before
     basis: "24 sent since 9 Nov, -661 per lot after costs, 6 sessions; research development t -8.0, forward 151 signals t -4.6, grade no edge"
+  - family: MY_STRONG_RUNNING_TREND
+    decided: "owner, 11 Dec 2026: only option-profitable setups go live"
+    after: "2026-12-10"
+    basis: "recorded option quotes to 8 Dec: NIFTY and BANKNIFTY 6 trades, 1 won, -2,759 per lot; other indexes 17 trades, 1 won, -5,367 per lot"
 
 # Owner 9 Dec 2026 (too many ideas, most hit the stop; fewer, better): only a family with an edge may raise a LIVE idea
 # (family_standing.edge_hold, one rule for the options lane and the idea engine). An edge is the research library grade
@@ -57,4 +61,11 @@ paper_only:
 live_edge:
   enabled: true
   grades: ["Proven", "Small edge"]
-  families: []
+  families:
+    # Owner 11 Dec 2026 ("good ideas I can trade now ... I trust the setup that sometimes works from Liquide"): the staged index
+    # call (break of the level, entry on the option's pullback high). MEASURED, paper ledger on recorded option quotes, 22 Oct -
+    # 9 Dec 2026, all index symbols: 36 closed on 19 sessions, 56 % reached target 1, +1,957 per lot after costs; 95 % range -156 to
+    # +4,095, and the best 3 days make most of it: NOT PROVEN. Picked after the result; FINNIFTY (1) and MIDCPNIFTY (lost) left out.
+    - family: STAGED_BREAKOUT
+      symbols: [NIFTY, BANKNIFTY, SENSEX]
+      basis: "index calls only: +1,957 per lot on 36 paper trades, not proven; trade one lot"

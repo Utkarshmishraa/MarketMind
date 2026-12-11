@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from backtest import setup_runs
 from backtest.sandbox import day_runs, run_retention as rr
 from jobs.jobs import load_settings
 from shared.contracts import archive_copy
@@ -53,8 +52,8 @@ def place(tmp_path):
     return runs, outbox
 
 
-def night(runs, outbox, days=DAYS, setup=None, now=NOW):
-    return rr.night(now, runs=runs, requests=runs.parent / "no-spool", setup_runs_dir=setup or runs.parent / "no-setup",
+def night(runs, outbox, days=DAYS, now=NOW):
+    return rr.night(now, runs=runs, requests=runs.parent / "no-spool",
                     outbox=outbox, days=days)
 
 
@@ -62,7 +61,7 @@ def test_the_chain_runs_retention_after_test_a_day_and_before_the_summary():
     jobs = load_settings().jobs
     names = [j.name for j in jobs]
     job = next(j for j in jobs if j.name == "run_retention")
-    assert names.index("test_day_run") < names.index("run_retention") < names.index("chain_summary")
+    assert names.index("run_retention") < names.index("chain_summary")
     assert job.module == "backtest.sandbox.run_retention" and list(job.args) == ["night"]
 
 
@@ -176,24 +175,3 @@ def make_setup_run(home, stamp, state=day_runs.DONE):
     (d / "view.json").write_text(json.dumps({"top_line": "x"}))
     (d / "result.json").write_text("{}" * 500)
     return d
-
-
-def test_setup_runs_keep_the_newest_listed_and_older_ones_leave_only_behind_a_receipt(place, tmp_path):
-    runs, outbox = place
-    home, requests = tmp_path / "setup-test", tmp_path / "setup-requests"
-    requests.mkdir()
-    made = []
-    for i in range(setup_runs.RUNS_SHOWN + 2):
-        run = make_setup_run(home, (NOW - timedelta(hours=i)).strftime("%Y%m%dT%H%M%SZ"))
-        (requests / f"{run.name}.json").write_text((run / "request.json").read_text())
-        made.append(run)
-    old = made[setup_runs.RUNS_SHOWN:]
-    first = night(runs, outbox, setup=home)["setup_runs"]
-    assert sorted(r["run_id"] for r in first) == sorted(r.name for r in old)
-    assert all(r["action"] == "packed" for r in first) and all((r / "result.json").is_file() for r in old)
-    mirror(rr.package_dir(outbox, rr.SETUP_RUN, old[0].name))
-    second = {r["run_id"]: r["action"] for r in night(runs, outbox, setup=home)["setup_runs"]}
-    assert second == {old[0].name: "removed", old[1].name: "waiting"}
-    assert set(rr.run_files(old[0])) == {"status.json", "request.json", rr.ARCHIVED_FILE}
-    assert all((r / "view.json").is_file() for r in made[:setup_runs.RUNS_SHOWN])
-    assert setup_runs.waiting(requests, home) == []                     # a removed run is never taken as waiting again

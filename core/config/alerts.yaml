@@ -33,9 +33,7 @@ tiers:
              PLAN_EXIT_NEAR,                # T-400: plan exit in N minutes
              STOP_PRICE_DOUBT,              # T-3194: a price through your stop that is not believed (trades/stop_read.py)
              WATCH_LOST,                       # T-400 (review should-fix 12): positions unreadable while you hold some
-             ENTRY_DETECTED,                   # T-1041 AT-7: your buy of a tracked idea was linked (quiet, no sound)
-             # Owner 7 Nov 2026: the pullback read: its first read of a leg in a session, then each change of read
-             PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_FAILING, PULLBACK_UNCLEAR]
+             ENTRY_DETECTED]                   # T-1041 AT-7: your buy of a tracked idea was linked (quiet, no sound)
   idea_action:                      # T-502: visible ACTION (no sound) although you do NOT hold the idea
     # AT-8 (T-1042, owner 18 Oct): only while you TRACK the idea (approved: waiting for your buy, or bought; link state
     # WAITING_ENTRY / ENTERED, ideas/alert_budget.TRACKED_LINK_STATES). A stop hit on an idea you did not take
@@ -125,17 +123,6 @@ alert_confidence:
   # On because it is only a label on the alert: nothing reads it to decide. Figures: config/alert_confidence_seed.json, then the nightly job alert_confidence over the forward record.
   enabled: true
 
-second_opinion:
-  # T-3651 (owner 15 Nov 2026): the badge "Numbers + market data agree / disagree / measuring" on an Ideas card and a small
-  # Act now sort tilt by it (ideas/alerts/second_opinion.py; the model is ai/'s). Never blocks, delays or silences an alert.
-  # On: a label and a tie-break only. agree_margin_pct: how far the model's chance must sit from the base rate to say
-  # agree / disagree (percentage points). UNCALIBRATED: small data, measuring.
-  enabled: true
-  agree_margin_pct: 5
-  # T-3656 (owner 16 Nov 2026): the Round 3 explainer's words on the numeric verdict in the Ideas AI note (AI, EXPERIMENTAL):
-  # owner = shown to the owner only (until the 50-case human review passes, at least 48 of 50), off, or all.
-  explainer: "off"   # owner 16 Nov release: off in session (the 8.7 GB Q8 explainer would swap with qwen3:8b on the 12 GB GPU); switch to owner after the evening check
-
 grouping:
   window_seconds: 300             # repeats of the same symbol + type inside this window fold into one row with xN
 
@@ -209,23 +196,12 @@ service:
       TARGET_APPROACHING: 900
       EARLY_EXIT_WARNING: 3600
       LIQUIDITY_WORSENED: 900
-      # Owner 7 Nov 2026: a change of read always sounds, even back to a read seen earlier in the session
-      PULLBACK_HOLDING: 0
-      PULLBACK_FAILING: 0
-      PULLBACK_UNCLEAR: 0
   supersedes:                       # a higher alert on the same subject resolves these open lower ones (SUPERSEDED)
     # T-1315 (live 22 Oct: 31 entry alerts of withdrawn / cancelled / stopped ideas FIRING until 15:40, 17 COFORGE): an
     # entry kind (IDEA / NEW_IDEA / ACTIVATED) in a row means that event of an idea resolves the idea's open entry alerts
     # whatever its own decision or subject (ideas/alerts/service._resolve_idea_entries). Bookkeeping only.
-    PULLBACK_HOLDING: [PULLBACK_READ, PULLBACK_FAILING, PULLBACK_UNCLEAR]   # one open read per position (owner 7 Nov)
-    PULLBACK_FAILING: [PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_UNCLEAR]
-    PULLBACK_UNCLEAR: [PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_FAILING]
-    # Owner's review 7 Nov 2026 (one alert per dip): a stop alert carries the pullback read (trades/pullback_read.py), so
-    # it ends the position's open read alert
-    STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED, PULLBACK_READ, PULLBACK_HOLDING, PULLBACK_FAILING,
-               PULLBACK_UNCLEAR]
-    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED, PULLBACK_READ, PULLBACK_HOLDING,
-                        PULLBACK_FAILING, PULLBACK_UNCLEAR]
+    STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
+    TRAILING_STOP_HIT: [STOP_NEAR, STOP_APPROACHING, IDEA, NEW_IDEA, ACTIVATED]
     PLAN_EXIT_REACHED: [PLAN_EXIT_NEAR]
     ACTIVATED: [IDEA, NEW_IDEA]        # T-3092: the rail shows an idea's latest stage; each stage rang once
     TARGET_HIT: [IDEA, NEW_IDEA, ACTIVATED]

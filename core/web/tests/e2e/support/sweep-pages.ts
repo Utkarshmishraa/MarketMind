@@ -92,7 +92,6 @@ export async function mockSystem(page: Page) {
   await page.route('**/api/ideas/operations/board', r => r.fulfill(json({...BOARD_AI_ON, computed_at: iso(5_000)})));   // the shell's own read
   await page.route('**/api/ideas/view/system/*', r => r.fulfill(json(systemView(new URL(r.request().url()).pathname.split('/').pop() || ''))));
   await page.route('**/system/links', r => r.fulfill(json({items: [{name: 'Orchestrator', status: 'UP', ms: 12}], observed_at: iso(20_000)})));
-  await page.route('**/ai/model', r => r.fulfill(json({state: 'loaded', checked_at: iso(30_000), models: [{name: 'qwen2.5:7b-instruct'}]})));
   await page.route('**/api/ideas/settings-overview', r => r.fulfill(json(SETTINGS)));   // the Dev board's settings read
 }
 
@@ -118,7 +117,7 @@ export const PAGES: {name: string; path: string; when: Date | string | number; m
     await page.route(u => u.pathname.endsWith('/api/ideas/paper-today'), r => r.fulfill(json({status: 'OK', basis: 'PAPER', session: '2026-10-30', is_today: false, in_session: false, counts: {}, open: {count: 0}, closed: {count: 0}, rows: []})));   // T-3068
     await page.route('**/api/ideas/test-day/runs*', r => r.fulfill(json({days: ['2026-10-21'], runs: [], label: 'TEST / HISTORICAL REPLAY (SIMULATED)'})));
   }})),
-  ...['/system', '/system?view=kite', '/system?view=setup', '/ai']
+  ...['/system', '/system?view=kite', '/system?view=setup']
     .map(path => ({name: `System ${path}`, path, when: SHELL_NOW, mock: mockSystem})),
   // T-3266: the Desk is its one view read: an empty SIMULATED view (no rows), as a quiet start of day
   {name: 'Desk', path: '/ideas', when: SHELL_NOW, mock: async page => {

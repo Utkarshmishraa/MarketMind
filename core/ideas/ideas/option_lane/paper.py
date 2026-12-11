@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ideas import family_standing
 from ideas.ideas import paper_only
 from ideas.ideas.option_lane import watch
 from ideas.ideas.option_lane.check import Verdict
@@ -22,19 +23,33 @@ from ideas.ideas.option_lane.fire import PAPER as PAPER_CHECK
 PAPER = "PAPER"   # the decision's state (record.PAPER); never stored as a state
 
 
+def counter_trend(d) -> bool:
+    """Owner 11 Dec 2026 ("rules must be aware of the market regime before firing"): a put while NIFTY trends up, or a
+    call while it trends down (fire_context.against_market), is paper. MEASURED, paper ledger 9 Nov - 10 Dec 2026, the
+    lane's own classifier replayed at each entry: against the trend 23 % reached target 1, -0.34 R (210) and 24 %,
+    -0.26 R (134) in the earlier and later sessions; with it 38 %, 0.00 R (525) and 37 %, -0.07 R (479). The shock
+    rule keeps its own (a stock breaking down while NIFTY rises is its event, T-3704). Pure."""
+    return d.trigger.source != watch.SHOCK and bool((getattr(d, "context", None) or {}).get("against_market"))
+
+
 def mark(decisions: list, scfg: dict | None, ecfg: dict | None, families: frozenset = frozenset()) -> list:
     """``decisions`` [(Decision, score)] with every ALERTED one of a source in paper mode, or of a paper only family
-    (ideas/family_standing.py: the owner's list and the automatic demotions, 19 Nov 2026), turned PAPER."""
+    (ideas/family_standing.py: the owner's list and the automatic demotions, 19 Nov 2026), or one against NIFTY's trend
+    (:func:`counter_trend`), turned PAPER."""
     paper = watch.paper_sources((watch.SHOCK, scfg), (watch.INDEX_EXPANSION, ecfg))
-    return [(replace(d, state=PAPER) if d.state == "ALERTED" and (d.trigger.source in paper or d.trigger.family in families)
+    return [(replace(d, state=PAPER) if d.state == "ALERTED" and (d.trigger.source in paper or d.trigger.family in families
+                                                                  or (d.trigger.family, d.trigger.root) in families
+                                                                  or counter_trend(d))
              else d, s) for d, s in decisions]
 
 
 def without_edge(decisions, gate) -> frozenset:
-    """The families of the ALERTED ``decisions`` (Decision objects) that ``gate`` (LaneDeps.edge_gate: family, grade -> why not, or None)
-    holds to paper because they have no edge yet (owner 9 Dec 2026). Pure; no gate: none."""
+    """The (family, symbol) of the ALERTED ``decisions`` (Decision objects) that ``gate`` (LaneDeps.edge_gate: family, grade -> why not,
+    or None) holds to paper because they have no edge yet (owner 9 Dec 2026). A family cleared on that symbol is not held
+    (family_standing.cleared_on, owner 11 Dec 2026). No gate: none."""
     return frozenset() if gate is None else frozenset(
-        d.trigger.family for d in decisions if d.state == "ALERTED" and gate(d.trigger.family, d.trigger.grade))
+        (d.trigger.family, d.trigger.root) for d in decisions if d.state == "ALERTED" and gate(d.trigger.family, d.trigger.grade)
+        and not family_standing.cleared_on(d.trigger.family, d.trigger.root))
 
 
 def silence(idea, facts: dict, lines: list) -> str:

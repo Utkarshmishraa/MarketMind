@@ -108,16 +108,6 @@ def test_one_closing_event_rule():
     assert not others, f"the closing-event rule spelled again; call shared.contracts.event_kinds.closes_idea: {others}"
 
 
-def test_ai_intake_closing_kinds_match_the_terminal_set():
-    """ai/ cannot import core (a separate project), so its intake keeps a literal copy; it may never drift."""
-    terminal = CONCEPTS["terminal event kinds"]["members"]   # the home defines exactly these (test_one_definition_...)
-    tree = ast.parse((ROOT / "ai/src/aiad/knowledge/intake.py").read_text(encoding="utf-8"))
-    closing = [n.value for n in ast.walk(tree) if isinstance(n, ast.Assign)
-               and any(isinstance(t, ast.Name) and t.id == "CLOSING" for t in n.targets)]
-    assert len(closing) == 1, "ai intake CLOSING moved; point this guard at its new home"
-    assert _literal_members(closing[0]) == terminal
-
-
 # ── T-2167: one real clock (shared.session.SYSTEM_CLOCK); ideas.clock is the engine's seam over it ────────────────
 REAL_CLOCK_HOME = "core/shared/session.py"
 _WALL_READS = {("now", "datetime"), ("monotonic", "time"), ("monotonic", "_time")}

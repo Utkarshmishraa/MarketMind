@@ -1,6 +1,6 @@
 import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
-import {NewsToolbar} from '../components/ai/news/NewsBoard';
+import {NewsToolbar} from '../components/news/NewsBoard';
 const noop=()=>{};
 describe('News toolbar accessible names',()=>{
   it('names every input and retains a button name when the load-more label is empty',()=>{

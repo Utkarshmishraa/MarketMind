@@ -41,7 +41,6 @@ from shared.contracts.numeric import finite_number as _num
 from shared.contracts.kite_names import INDEX_LABELS, INDEX_SPOT_NAMES, contract_name
 from ideas.desk_view_words import ACT, BANDS, INFO, WATCH, WHY_MAX, _first, _numbers, _parse, _stamp, plain, price
 
-AGREEMENT_NONE = 1   # T-3651: a row without a second opinion sorts with "measuring" (ideas/alerts/second_opinion.TILT)
 # the Desk's group order inside a band (owner 8 Nov: option alerts first, index then stock)
 GROUPS = ("index_option", "stock_option", "stock", "index_level", "strategy", "pick", "alert", "other")
 _LANE_GROUP = {desk_row_kinds.INDEX_OPTION: "index_option", desk_row_kinds.STOCK_OPTION: "stock_option",
@@ -203,7 +202,6 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
         row["lines"] = [why, *(x for x in row.get("lines", []) if x != why)][:desk_view_facts.LINES_MAX]
     _fold_and_label(row, item, lv)
     news_row(row, item.get("news_context"))
-    opinion_row(row, item.get("second_opinion"))
     from ideas import alert_record
     record_row(row, alert_record.current_view(item))
     if detail.get("my_strategy") or item.get("my_strategy"):
@@ -215,6 +213,8 @@ def idea_row(item: dict, lane: str, as_of: Any = None, priority: dict | None = N
     # T-4054: one card per contract (internal, never served): its key and, for an idea the options lane did not make, its
     # rule in plain words (a lane idea's rules come from the lane log, option_lane.agree.agreeing)
     row["contract_key"] = desk_row_kinds.contract_key(item)
+    if isinstance(item.get("paper_only"), dict):
+        row["held_back"] = True
     if not lane_facts and row["family"]:
         row["rule"] = plain(row["family"].lower().replace("_", " "))
     if (listed := entry_for(item, priority)):
@@ -263,20 +263,6 @@ def record_row(row: dict, record: Any) -> None:
              for c in record.get("chips") or [] if isinstance(c, dict) and c.get("text")]
     if chips:
         row["chips"] = [*row.get("chips", []), *chips]
-
-
-def opinion_row(row: dict, opinion: Any) -> None:
-    """T-3651: a sent alert's second opinion on its row: one chip ("Numbers + market data agree / disagree / measuring",
-    precomputed: the read never waits for a score), ``second_opinion`` for the case, and ``agreement`` for the Act now
-    sort tilt (rank). Never the status, the band or the alert."""
-    if not isinstance(opinion, dict) or not opinion.get("text"):
-        return
-    row["second_opinion"] = {"state": opinion.get("state"), "text": plain(opinion["text"], 60),
-                             "tone": opinion.get("tone") or "mute", "basis": plain(opinion.get("basis"), 300),
-                             "note": plain(opinion.get("note"), 200)}
-    row["agreement"] = int(opinion.get("rank", AGREEMENT_NONE))
-    row["chips"] = [*row.get("chips", []), {"text": row["second_opinion"]["text"], "tone": row["second_opinion"]["tone"],
-                                            "title": f"{row['second_opinion']['basis']} {row['second_opinion']['note']}".strip()}]
 
 
 def lane_row(entry: dict) -> dict:
@@ -382,7 +368,6 @@ def lifecycle_row(entry: dict) -> dict:
     if (levels := ended_case_levels(entry.get("levels"))):   # T-4231: an ended idea keeps its entry, final stop and targets
         row["case"] = {"why": [row["why"]] if row["why"] else [], "levels": levels, "chart": None}
     news_row(row, entry.get("news_context"))
-    opinion_row(row, entry.get("second_opinion"))
     return row
 
 
@@ -468,6 +453,8 @@ def alert_row(alert: dict) -> dict:
     if paper:
         row["paper_result"] = True
         row["chips"] = [{"text": "Paper", "tone": "mute", "title": PAPER_RESULT}]
+    if code == NOT_OFFERED:
+        row["held_back"] = True
     if code == NOT_OFFERED and alert.get("tradingsymbol"):
         row["contract_key"] = f"{str(alert['tradingsymbol']).strip().upper()}:BUY"   # T-4054: folds into its contract's card
     symbol = str(alert.get("symbol") or "").strip()
@@ -996,10 +983,10 @@ def rank(rows: list[dict]) -> list[dict]:
     no time at all, e.g. an index level, last). The page keeps this served order under every filter, so the newest is
     first under every button. Ties keep the earlier rank: a setup on the paper priority list first (owner 12 Nov 2026),
     then a row whose idea type is not proven on paper (T-3381), then by group (index options first), then by evidence
-    grade (T-3358), then in Act now by the second opinion (T-3651: agree first, disagree last). Each row carries
+    grade (T-3358). Each row carries
     ``changed``, the time it sorts by in words ("since 10:32"), so the order is readable on the card."""
     ties = sorted(rows, key=lambda r: ("priority" not in r, "fold" in r, GROUPS.index(r["group"]),
-                                       r.get("edge_rank", my_strategies.edge_rank(None)), _tilt(r)))
+                                       r.get("edge_rank", my_strategies.edge_rank(None))))
     for r in ties:
         if (words := _changed_words(r)):
             r["changed"] = words
@@ -1016,36 +1003,25 @@ def rank(rows: list[dict]) -> list[dict]:
     return sorted(by_time, key=lambda r: (BANDS.index(r["band"]), parts.index(r.get("part"))))
 
 
-def _tilt(row: dict) -> int:
-    """T-3651: the Act now sort tilt by the second opinion: agree, then measuring (or none), then disagree, among rows
-    otherwise equal. Act now only; every row stays."""
-    return int(row.get("agreement", AGREEMENT_NONE)) if row.get("band") == ACT else AGREEMENT_NONE
-
-
-def standing_rows(rows: list[dict], standing: dict | None) -> list[dict]:
-    """Owner 19 Nov 2026 21:00: a paper only family's idea row (a paper row that is not takeable) is served with its measured
-    record, what promotion takes and where the gate stands (``paper_standing``; ideas/family_standing.views), the record as
-    its first line, so Ideas shows it under Paper only. A sent card of the family that is still running (Act now, Sent) is
-    not changed: it was alerted before the decision. Rows in place; returns ``rows``."""
-    from ideas import desk_view_facts
-    for row in rows:
-        view = (standing or {}).get(row.get("family")) if row.get("kind") == "idea" else None
-        if view is None or row.get("band") == ACT or row.get("part") == needs_you.RUNNING:
-            continue
-        row["status"] = "Paper"
-        row["paper_standing"] = {"label": plain(view["label"]), "record": plain(view["record"], 160),
-                                 "promote": plain(view["promote"], 400), "gate": plain(view["gate"]),
-                                 "source": view["source"]}
-        row["lines"] = [plain(view["record"], 160), *(x for x in row.get("lines", []) if x != view["record"])][:desk_view_facts.LINES_MAX]
-    return rows
+def held_back(row: dict, standing: dict | None = None) -> bool:
+    """Owner 11 Dec 2026 ("only good candidates reach the Ideas page"; 10 Dec: every idea of the day was a paper one):
+    True for a row that was never an idea you could take: paper (the item's own mark, or its family in ``standing``),
+    experimental or a multi-leg trial, a setup or notice that was not offered, a paper result. Those keep running and
+    are measured on Research > Paper. A row in Act now or still running is never held back."""
+    if row.get("band") == ACT or row.get("part") == needs_you.RUNNING:
+        return False
+    return bool(row.get("held_back") or row.get("experimental") or row.get("paper_result")
+                or row.get("kind") == "strategy" or row.get("status") in ("Paper", "Not alerted")
+                or (row.get("kind") == "idea" and row.get("family") in (standing or {})))
 
 
 def build(result: dict | None, meta: dict | None = None, error: str | None = None, watch: dict | None = None,
-          priority: dict | None = None, standing: dict | None = None) -> dict:
+          priority: dict | None = None, standing: dict | None = None, only_takeable: bool = False) -> dict:
     """The Desk view body from one monitor build ``result`` (or the reason it could not be read) and the Watch band's
     inputs (``watch``, T-3287). Owner 10 Nov 2026: no index line (the header ticker has NIFTY and BANK NIFTY).
     ``priority``: the night's paper priority list ({family: entry}, ideas/ideas/priority_list.py; owner 12 Nov 2026).
-    ``standing``: the paper only families' views ({family: ideas/family_standing.views}, owner 19 Nov 2026)."""
+    ``standing``: the paper only families' views ({family: ideas/family_standing.views}): their rows are held back.
+    ``only_takeable``: what the page is served (the router): the rows ``held_back`` names are left out and counted."""
     from ideas import desk_view_kpis
     watching, p_watch = _part(_watch, watch)
     experimental, p_exp = _part(_experimental, watch)   # owner 16 Nov 2026: hedges, option sells, holding reviews
@@ -1053,13 +1029,14 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
     if result is None:
         reason = plain(error or "the ideas service did not answer", WHY_MAX)
         parts = {name: {"state": "error", "reason": reason} for name in ("ideas", "alerts")}
-        return _body(rank([*watching, *experimental]), {**parts, "watch": p_watch, "experimental": p_exp}, meta, [],
+        return _body(rank([*watching, *(r for r in experimental if not (only_takeable and held_back(r)))]),
+                     {**parts, "watch": p_watch, "experimental": p_exp}, meta, [],
                      scanner)
     ideas, p_ideas = _part(_ideas, result, priority)
-    standing_rows(ideas, standing)
     listed = {r["idea_id"] for r in ideas if r.get("idea_id")}
     alerts, p_alerts = _part(_alerts, result, listed, {r["contract_key"] for r in ideas if r.get("contract_key")})
-    rows = rank([*ideas, *alerts, *watching, *experimental])
+    every = rank([*ideas, *alerts, *watching, *experimental])
+    rows = [r for r in every if not held_back(r, standing)] if only_takeable else every
     parts = {"ideas": p_ideas, "alerts": p_alerts, "watch": p_watch, "experimental": p_exp}
     # T-3773: nothing to take now: the silence card says so, with its time and what would change it
     from ideas import desk_view_silence
@@ -1068,7 +1045,7 @@ def build(result: dict | None, meta: dict | None = None, error: str | None = Non
                                       watch.get("clock") if isinstance(watch, dict) else None, plain)
     from ideas import desk_view_thin
     thin = desk_view_thin.thin_indices(rows, result.get("as_of"), plain)   # T-4006: an index too thin today says so once
-    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows), scanner, quiet, thin, positions_read(result))
+    return _body(rows, parts, meta, desk_view_kpis.kpis(result, rows, len(every) - len(rows) if only_takeable else None), scanner, quiet, thin, positions_read(result))
 
 
 def positions_read(result: dict | None) -> dict | None:

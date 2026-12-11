@@ -10,7 +10,7 @@ import {holdingsKpis, kiteFigures} from '../components/portfolio/holdings-templa
 import {eventsView, nextEvent} from '../components/dashboard/model.js';
 import {dashboardKpis} from '../components/dashboard/template.js';
 import {EventsBody} from '../components/dashboard/parts.jsx';
-import {mapSystemCard} from '../components/ai/model';
+import {mapSystemCard} from '../components/system/board-model';
 import {serviceCards} from '../components/system/system-screens.js';
 import {healthKpis, healthSummary, jobsFigure} from '../components/system/health-summary.js';
 import {servedReadiness} from './support/served-readiness.js';

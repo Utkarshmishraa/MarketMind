@@ -237,7 +237,6 @@ def test_the_job_adds_due_official_sources_to_the_batch_and_records_their_health
     asked = []
     monkeypatch.setattr(sources, "build_sources", lambda: [WIRE])
     monkeypatch.setattr(job.universe, "refresh", lambda now: {})
-    monkeypatch.setattr(job, "_index_into_knowledge", lambda c: (0, None))
     monkeypatch.setattr(official, "enabled", lambda: [NSE, SEBI])
 
     def fetch(source, _timeout):

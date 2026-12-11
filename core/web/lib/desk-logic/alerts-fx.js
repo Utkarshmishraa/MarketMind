@@ -50,9 +50,6 @@
       STOP_HIT:           {severity: 'critical', sound: 'siren',    banner: true,  hold: true,  stopRelated: true, label: 'Stop level reached: your plan says exit'},
       STOP_APPROACHING:   {severity: 'warn',     sound: 'siren',    banner: false, hold: false, stopRelated: true, label: 'Stop approaching'},
       EARLY_EXIT_WARNING: {severity: 'warn',     sound: 'siren',    banner: false, hold: true,  stopRelated: true, label: "Early-exit warning: review the position (not a stop; uncalibrated)"},
-      // Owner 7 Nov 2026: one sound at a leg's first pullback read and one at each change of read; the answer itself
-      // updates the panel quietly. Not a stop: nothing here says the money is at risk, the read is AI and labelled.
-      PULLBACK_READ:      {severity: 'warn',     sound: 'consider', banner: false, hold: false, label: 'Pullback read (AI): at its 20 EMA'},
       TARGET_APPROACHING: {severity: 'good',     sound: 'rise',     banner: false, hold: false, label: 'Target approaching'},
       TARGET_HIT:         {severity: 'good',     sound: 'coins',    banner: true,  hold: true,  label: 'Target reached: time for the exit you planned (take profit or trail)'},
       // T-366 (Q-009): a held position whose quote is stale is NOT being watched: say so instead of staying silent
@@ -125,7 +122,6 @@
       STOP_PRICE_DOUBT: 'STOP_PRICE_DOUBT', LIQUIDITY_WORSENED: 'HARD_TO_EXIT',
       ENTRY_DETECTED: 'ENTRY_DETECTED', ENTRY_AGAINST_EVIDENCE: 'ENTRY_AGAINST_EVIDENCE', SERVICE_DOWN: 'SERVICE_DOWN', CAPTURE_LOSS: 'CAPTURE_LOSS', BACKUP_DRIVE_MISSING: 'BACKUP_DRIVE_MISSING',
       NEWS_SOURCE_SILENT: 'NEWS_SOURCE_SILENT',   // T-3738
-      PULLBACK_READ: 'PULLBACK_READ', PULLBACK_HOLDING: 'PULLBACK_READ', PULLBACK_FAILING: 'PULLBACK_READ', PULLBACK_UNCLEAR: 'PULLBACK_READ',
       IDEA: 'NEW_IDEA', NEW_IDEA: 'NEW_IDEA', ACTIVATED: 'ENTRY_REACHED', READY_TO_TAKE: 'READY_VERIFIED',
     },
   };

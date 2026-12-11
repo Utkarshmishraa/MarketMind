@@ -83,8 +83,6 @@ def test_no_research_tool_computes_its_own_boundary():
         text = path.read_text(encoding="utf-8")
         assert not re.search(r"\b(embargoed_split|chronological_split)\(", text), path.name
         assert not re.search(r"date\(2024, ?4, ?(2\d|30)\)|['\"]2024-04-(2\d|30)['\"]", text), path.name
-    from backtest.tools import pullback_model_bench as bench
-    assert not hasattr(bench, "HOLDOUT_FROM") and bench.development_before() == date(2024, 4, 26)
 
 
 def test_the_research_boundary_leaves_the_backtest_version(tmp_path):

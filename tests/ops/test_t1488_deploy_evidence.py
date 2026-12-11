@@ -32,7 +32,7 @@ def test_mm_deploy_checks_the_evidence_before_anything_runs():
     assert re.search(r"EvidenceOnly \$ev\s+\[void\]\(BacktestFingerprint \$full\)", deploy)
     assert "refused: full deploys" not in deploy and "SessionPlan $full $named" in deploy
     collector = deploy[deploy.index("if ($collector) {\n            # T-2123"):]
-    assert collector.index("Get-CollectorDeployHold") < collector.index("EvidenceOnly $ev") < collector.index("DeployCollector")
+    assert collector.index("Get-DeployHold -Collector") < collector.index("EvidenceOnly $ev") < collector.index("DeployCollector")
     assert "-NoGate needs a reason" in deploy and "Lane = 'no-gate'" in deploy
 
 

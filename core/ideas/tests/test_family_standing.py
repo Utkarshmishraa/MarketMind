@@ -45,11 +45,11 @@ def ledger(tmp_path):
     return ledger
 
 
-def test_the_shipped_list_is_exactly_the_four_families_the_owner_named_each_with_its_basis():
+def test_the_shipped_list_is_exactly_the_families_the_owner_named_each_with_its_basis():
     cfg = fs.load()
-    assert not cfg.problems and set(cfg.owner) == FOUR
+    assert not cfg.problems and set(cfg.owner) == FOUR | {"MY_STRONG_RUNNING_TREND"}   # owner 11 Dec 2026: lost on recorded option quotes
     assert cfg.auto and cfg.since == "2026-11-09"
-    assert all(v["decided"].startswith("owner, 19 Nov 2026") and v["basis"] for v in cfg.owner.values())
+    assert all(v["decided"].startswith(("owner, 19 Nov 2026", "owner, 11 Dec 2026")) and v["basis"] for v in cfg.owner.values())
 
 
 def test_the_automatic_rule_needs_the_sample_and_an_interval_wholly_below_zero(proof):
@@ -157,7 +157,7 @@ def test_the_gate_reads_only_the_paper_only_period_of_an_owner_family(proof):
     assert fs.view_of(fam, cfg, {}, before, proof)["gate"] == "Does not pass the gate yet"
 
 
-def test_ideas_serves_the_paper_only_row_with_its_record_and_leaves_a_sent_card_alone(proof):
+def test_ideas_holds_back_what_was_never_takeable_and_keeps_a_sent_card(proof):
     from ideas import desk_view
     cfg = fs.load()
     rows = [{"family": "MY_EMA_9_20_30_BREAKOUT", "provenance": "LIVE", "status": "CLOSED", "session": s,
@@ -166,11 +166,13 @@ def test_ideas_serves_the_paper_only_row_with_its_record_and_leaves_a_sent_card_
     paper = {"kind": "idea", "family": "MY_EMA_9_20_30_BREAKOUT", "band": "watch", "status": "Paper", "lines": ["x"]}
     sent = {"kind": "idea", "family": "MY_EMA_9_20_30_BREAKOUT", "band": "act", "status": "Ready", "lines": []}
     other = {"kind": "idea", "family": "STAGED_BREAKOUT", "band": "watch", "status": "Watch", "lines": []}
-    desk_view.standing_rows([paper, sent, other], {"MY_EMA_9_20_30_BREAKOUT": view})
-    assert paper["status"] == "Paper" and paper["paper_standing"]["label"] == "Paper only: no edge yet"
-    assert paper["lines"][0] == "56 ideas, 0 % reached target 1, −₹700 per lot after costs, no edge"
-    assert paper["paper_standing"]["promote"].startswith("Needs a variant")
-    assert "paper_standing" not in sent and sent["status"] == "Ready" and "paper_standing" not in other
+    standing = {"MY_EMA_9_20_30_BREAKOUT": view}
+    assert desk_view.held_back(paper, standing)
+    assert not desk_view.held_back(sent, standing) and not desk_view.held_back(other, standing)
+    for row in ({"kind": "setup", "band": "info", "status": "Not alerted"}, {"kind": "strategy", "band": "watch"},
+                {"kind": "alert", "band": "info", "status": "New", "held_back": True}):
+        assert desk_view.held_back(row)
+    assert not desk_view.held_back({"kind": "setup", "band": "info", "status": "Ended"})
 
 
 def test_the_day_review_labels_a_paper_only_card_only_on_sessions_after_the_decision(ledger):
@@ -197,3 +199,13 @@ def test_the_nightly_ledger_run_applies_the_rule_and_states_a_failure(ledger, mo
     out = [{"rows": 1}]
     paper_ledger._family_standing(ledger, out)
     assert out[0]["family_standing_error"] == "ValueError"      # said in the run summary, never hidden
+
+
+def test_the_served_ideas_view_leaves_out_and_counts_what_was_never_takeable():
+    from ideas import desk_view
+    result = {"queue": {"why_none": {"lane_rows": [
+        {"trigger_id": "a", "symbol": "SIMSTOCK", "side": "CE", "status": "Not alerted", "words": "spread 1.3% (max 1%)"},
+        {"trigger_id": "b", "symbol": "SIMCO", "side": "PE", "status": "Missed", "words": "seen late"}]}}}
+    body = desk_view.build(result, only_takeable=True)
+    assert [r["key"] for r in body["rows"]] == ["lane:b"]
+    assert next(k for k in body["kpis"] if k["key"] == "held")["value"] == "1"

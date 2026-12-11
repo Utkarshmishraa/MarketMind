@@ -35,7 +35,6 @@ describe('T-3409 every old System address lands on its new home', () => {
     [{view: 'storage'}, '/system#storage-act'],   // UI refinement ST5: the stores are Health's
     [{view: 'settings'}, '/system?view=setup#settings'],
     [{view: 'strategies'}, '/system?view=setup#strategy-now'],
-    [{tab: 'ai'}, '/ai'],
     [{view: 'accounts'}, '/system?view=kite'],
     [{view: 'services', kite_error: 'x'}, '/system?kite_error=x'],
   ])('%j -> %s', async (params, home) => {
@@ -46,11 +45,6 @@ describe('T-3409 every old System address lands on its new home', () => {
     for (const params of [{}, {view: 'kite'}, {view: 'setup'}]) expect(await landing(params), JSON.stringify(params)).toBeNull();
   });
 
-  it('the AI is a page of its own (/ai), not a System tab', async () => {
-    const {PAGE_TABS, PAGES} = await import('../components/shell/nav.js');
-    expect(PAGES.find(p => p.id === 'ai')).toMatchObject({href: '/ai', label: 'AI'});
-    expect(PAGE_TABS.system.map(t => t.href)).toEqual(['/system', '/system?view=kite', '/system?view=setup', '/logs', '/development']);   // T-3414: + Logs
-  });
 });
 
 describe('T-3409 the card an old address names is on its new page; merged cards keep their facts', () => {
@@ -67,25 +61,3 @@ describe('T-3409 the card an old address names is on its new page; merged cards 
   });
 });
 
-describe('T-3409 the AI page: its readiness (it was a System › Health item) and its settings', () => {
-  it('a reachable runtime with a model says Ready; an unreachable one in the day says the model is not running and what to do', async () => {
-    const {aiReadiness} = await import('../components/ai/ai-readiness.js');
-    const board = runtime => ({header: {night_rest: {stack: false}}, ai: {state: 'OK', fetched_at: '2026-11-12T10:00:00Z', runtime}});
-    expect(aiReadiness({board: board({state: 'READY', runtime_reachable: true, text_ready: true, loaded: ['qwen3:8b']})}))
-      .toMatchObject({urgency: 'info', state: 'Ready', todo: null});
-    expect(aiReadiness({board: board({state: 'READY', runtime_reachable: false})}))
-      .toMatchObject({urgency: 'watch', state: 'Model not running', todo: expect.stringMatching(/Start AI on this card/)});
-    expect(aiReadiness({board: null, boardFailed: true})).toMatchObject({urgency: 'watch', state: 'Could not check'});
-  });
-
-  it('the AI settings card holds the AI’s registry rows and switches only', async () => {
-    const {splitAiSettings} = await import('../components/ai/ai-settings.js');
-    const rows = ['ops.ai_hidden', 'rules.pullback_read_ai_limit_seconds', 'ops.rest_keep_ai_off_days', 'ops.aiad_ask_messages_days',
-      'alerts.budget', 'data.retain_days', 'rules.trail_after'].map(id => ({id}));
-    const split = splitAiSettings(rows, [{id: 'ai-hidden'}, {id: 'ai'}, {id: 'alert-cap'}]);
-    expect(split.ai.rows.map(r => r.id)).toEqual(['ops.ai_hidden', 'rules.pullback_read_ai_limit_seconds', 'ops.rest_keep_ai_off_days', 'ops.aiad_ask_messages_days']);
-    expect(split.rest.rows.map(r => r.id)).toEqual(['alerts.budget', 'data.retain_days', 'rules.trail_after']);   // "trail" holds "ai", not as a word
-    expect(split.ai.controls.map(c => c.id)).toEqual(['ai-hidden', 'ai']);
-    expect(split.rest.controls.map(c => c.id)).toEqual(['alert-cap']);
-  });
-});

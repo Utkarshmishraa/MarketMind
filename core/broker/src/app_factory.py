@@ -31,10 +31,6 @@ from src.services.knowledge_repository import (
     ensure_knowledge_schema,
 )
 
-from src.services.knowledge_client import (
-    ensure_rag_schema,
-)
-
 from src.services.wealth_db import (
     ensure_wealth_schema,
 )
@@ -289,12 +285,6 @@ def create_app() -> FastAPI:
     schema_results["research"] = _bootstrap_schema(
         "research",
         ensure_research_schema,
-    )
-
-    schema_results["rag"] = _bootstrap_schema(
-        "rag",
-        ensure_rag_schema,
-        kwargs={"timeout": 5.0},
     )
 
     app.state.schema_bootstrap = schema_results

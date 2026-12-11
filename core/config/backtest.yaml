@@ -521,7 +521,7 @@ research_split:
 # research run TESTS. The nightly rebuild (backtest/core/engine.py modelled_trades / equity_trades) simulates and scores
 # trades only on sessions on or after it; indicators, daily contexts and the 44 EMA series still warm up on the stored
 # bars before it, so the first 2018 signals are the ones the full history gives. Every research tool's development
-# window starts here (index_study_common.research_split; setup_search / pullback_model_bench years follow it). Fetch
+# window starts here (index_study_common.research_split; setup_search years follow it). Fetch
 # windows (fetch.intervals days) and the stored data are NOT cut by it. Inside the backtest version
 # (gate_store.gate_config_version), so changing it rebuilds the stored results. An owner choice, not a market fact.
 history_from: "2018-01-01"

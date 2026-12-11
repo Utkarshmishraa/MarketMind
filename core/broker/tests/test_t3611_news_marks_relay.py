@@ -66,10 +66,10 @@ def test_the_old_store_shows_nothing_as_matching_a_mark_filter(monkeypatch):
 def _client():
     from fastapi import FastAPI
 
-    from src.controllers import knowledge_controller
+    from src.controllers import news_feed_controller
 
     app = FastAPI()
-    app.include_router(knowledge_controller.router)
+    app.include_router(news_feed_controller.router)
     return TestClient(app)
 
 

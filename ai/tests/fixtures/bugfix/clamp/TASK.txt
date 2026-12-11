@@ -1,1 +1,0 @@
-clamp(42, 0, 10) returns 0 and clamp(-3, 0, 10) returns 10, the opposite of what a clamp should do. Fix clamp.

@@ -7,9 +7,9 @@
 // cards and both tiles are counted from it, and a window too large for it says so. Fails on the old code: one page,
 // no ideas in the read, ideas counted from the feed. SIMULATED stories.
 import {describe, expect, it} from 'vitest';
-import {ABOUT_MAX, groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, NAMES_NEWS_PAGES, namesOffsets, namesReadState, namesView} from '../components/ai/news/priority';
-import {newsKpis} from '../components/ai/news/news-screens';
-import type {StoryView} from '../components/ai/news/model';
+import {ABOUT_MAX, groupBySymbol, holdingsAbout, HOLDINGS_NEWS_LIMIT, NAMES_NEWS_PAGES, namesOffsets, namesReadState, namesView} from '../components/news/priority';
+import {newsKpis} from '../components/news/news-screens';
+import type {StoryView} from '../components/news/model';
 
 const story = (key: string, symbols: string[], at = '2026-11-18T10:00:00+05:30') =>
   ({key, id: key, title: `Story ${key}`, symbols, publishedAt: at, india: false, outletCount: 1}) as unknown as StoryView;

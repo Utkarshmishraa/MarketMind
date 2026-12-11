@@ -92,7 +92,7 @@ def test_committed_dump_loads_into_sqlite_and_dumps_back_byte_for_byte(tmp_path)
     with sqlite3.connect(root / ".collaboration" / "tasks.sqlite3") as conn:
         assert conn.execute("SELECT value FROM board_meta WHERE key='schema_version'").fetchone()[0] == str(tasks.SCHEMA_VERSION)
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert conn.execute("SELECT count(*) FROM board_items").fetchone()[0] > 100
+        assert conn.execute("SELECT count(*) FROM board_items").fetchone()[0] == len(list(tasks._items(elements)))
 
 
 def test_the_hand_edited_summary_script_is_retired():

@@ -16,7 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ideas import ask_contract, runtime_switches
+from ideas import owner_read, runtime_switches
 from ideas.system_view import kite_api
 from shared.contracts import kite_api_catalogue
 from shared.observability.service_token import LOOPBACK_WRITE_HEADER
@@ -32,7 +32,7 @@ ROOTS = "user|portfolio|orders|trades|gtt|alerts|quote|instruments|margins|charg
 LITERAL = re.compile(r"""["'](?:https://api\.kite\.trade)?(/(?:%s)(?:/[^"'\s?]*)?)""" % ROOTS)
 # literals in a caller that are not a Kite call (each with its reason)
 NOT_A_CALL = {("core/market_data/kite.py", "/instruments"): "a prefix test of the account-key rule, not a call"}
-OWNER_READ = {ask_contract.OWNER_READ_HEADER: "1"}
+OWNER_READ = {owner_read.OWNER_READ_HEADER: "1"}
 OWNER_WRITE = {LOOPBACK_WRITE_HEADER: "1"}
 
 

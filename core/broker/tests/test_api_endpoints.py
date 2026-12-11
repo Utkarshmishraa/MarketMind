@@ -93,62 +93,6 @@ def test_request_logging_returns_503_for_cancelled_requests():
     assert response.json()["reason"] == "server_shutting_down"
 
 
-def test_knowledge_search_endpoint_returns_citations(monkeypatch, tmp_path):
-    from src.services.knowledge_repository import project_market_knowledge_from_snapshot
-
-    from fake_ai import install
-
-    install(monkeypatch)
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "news.db"))
-    snapshot = {
-        "items": [
-            {
-                "id": "news-1",
-                "title": "Infosys reports earnings breakout",
-                "description": "Strong revenue and margin expansion support a bullish breakout.",
-                "source": "Economic Times",
-                "publishedAt": "2026-07-01T00:00:00+00:00",
-                "signal": "BUY",
-                "confidence": 0.86,
-                "tickers": ["INFY"],
-                "region": "IN",
-                "marketCapBucket": "LARGE",
-                "macroFactors": ["earnings", "growth"],
-                "verification": {"sources": ["Economic Times", "Moneycontrol"], "sourceCount": 2, "clusterSize": 2},
-                "rankScore": 88.5,
-                "whyThisCall": "Revenue growth and expanding margins support a bullish setup.",
-                "aiPreview": {"keyTakeaways": ["Revenue up", "Margins expanding"]},
-            }
-        ],
-        "fetched_at": "2026-07-01T00:00:00+00:00",
-    }
-    project_market_knowledge_from_snapshot(snapshot)
-
-    app = create_app()
-    client = TestClient(app)
-
-    response = client.get("/knowledge/search?q=earnings breakout&symbol=INFY&limit=3")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["count"] >= 1
-    assert body["results"][0]["symbol"] == "INFY"
-    assert body["results"][0]["citations"]
-    assert body["results"][0]["confidence"] >= 0
-
-
-def test_ai_status_reports_aiad_and_mia_runs_no_model(monkeypatch):
-    from src.services import ai_gateway
-
-    monkeypatch.setattr(ai_gateway, "status", lambda: {"available": True, "provider": "local AI",
-                                                       "capabilities": ["text/generate"], "local_only": True})
-    client = TestClient(create_app())
-    body = client.get("/ai/status").json()
-    assert body["provider"] == "local AI" and body["local_only"] is True and "usage" in body
-    for retired in ("/ai/llm-status", "/ai/gpu-stats", "/ai/usage", "/ai/metrics", "/capabilities"):
-        assert client.get(retired).status_code == 404
-
-
 def test_sources_endpoint_lists_sources_without_models(monkeypatch):
     from src.services import market_feed
 
@@ -203,7 +147,7 @@ def test_news_list_endpoint_contract(monkeypatch):
 
 
 def test_news_refresh_queues_background_refresh(monkeypatch):
-    from src.controllers import knowledge_controller
+    from src.controllers import news_feed_controller
     from src.controllers import news_controller
 
     captured = {"force": None, "refresh_started": False}
@@ -239,7 +183,7 @@ def test_news_refresh_queues_background_refresh(monkeypatch):
     response = client.get("/news?refresh=true")   # T-1257: an old client's refresh=true starts nothing (no writer)
     assert response.status_code == 200
     assert captured["force"] is False
-    assert not hasattr(knowledge_controller, "start_news_refresh")
+    assert not hasattr(news_feed_controller, "start_news_refresh")
 
 
 def test_news_detail_endpoint_contract(monkeypatch):

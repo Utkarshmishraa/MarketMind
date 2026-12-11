@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from ideas import ai_validation, regime_vocab
+from ideas import regime_vocab
 from ideas.ideas import backtest_gate, direction_arbiter, intraday_regime
 from shared.contracts import ideas_params
 from ideas.ideas.store import IdeaStore
@@ -31,7 +31,6 @@ STATUSES = ["PENDING_APPROVAL", "ALERT_ONLY", "HELD_BACKTEST", "LAPSED"]
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_validation, "submit_idea", lambda *a, **k: None)
     s = IdeaStore(tmp_path / "o.sqlite3", "LIVE")
     s.initialize()
     return s

@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from ideas import day_review as dr, day_table as dt, paper_ledger as pl
 from ideas.alerts import service as _service  # noqa: F401
-from ideas.ask_contract import OWNER_READ_HEADER
+from ideas.owner_read import OWNER_READ_HEADER
 from ideas.day_review_router import build_router
 from ideas.tests.test_t1594_day_review import AFTER_CLOSE, DAY, _gate_advisory, session, stores  # noqa: F401
 from option_charges import load_costs
