@@ -162,8 +162,8 @@ def test_a_hedge_row_names_its_contracts_never_their_raw_codes():
 def test_an_index_levels_card_names_the_index_as_its_title_does():
     from ideas import desk_view_case
     why = desk_view_case.level_case("MIDCPNIFTY", 14375.0, 14210.5)["why"]
-    assert why[0].startswith("A call (CE) alert fires when a Midcap NIFTY candle closes above 14,375.00")   # old: 'a MIDCPNIFTY candle'
-    assert "a Midcap NIFTY candle closes below 14,210.50" in why[1]
+    assert why[0].startswith("A Midcap NIFTY close above 14,375.00")   # old: 'a MIDCPNIFTY candle'
+    assert why[1].startswith("A Midcap NIFTY close below 14,210.50")
 
 
 def test_a_sent_idea_that_can_no_longer_be_taken_says_why_on_its_face():

@@ -4,6 +4,7 @@ Fixed rows in a temporary paper ledger (SIMULATED); no clock, no network. Fails 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -116,6 +117,50 @@ def test_a_demoted_family_comes_back_only_when_the_gate_passes_on_later_days(led
     assert (back["family"], back["state"]) == ("F1", fs.LIVE) and "F1" not in fs.paper_families(ledger, cfg)
     # what it lost before the gate let it back never demotes it again
     assert fs.refresh(ledger, proof, cfg, NOW) == []
+
+
+@pytest.mark.parametrize("reader", ["paper_families", "views"])
+def test_external_wal_demotion_and_promotion_refresh_the_reader(ledger, proof, reader):
+    """T-4406: jobs writes independently; its local cache clear cannot reach the ideas service."""
+    cfg = fs.Config(auto=True)
+
+    def append(state):
+        with ledger.connect() as conn:
+            conn.execute(
+                "INSERT INTO family_standing (family, state, decided_at, session, reason) VALUES (?,?,?,?,?)",
+                ("F1", state, NOW.isoformat(), "2026-11-18", "synthetic standing"))
+
+    def read():
+        return (fs.paper_families(ledger, cfg) if reader == "paper_families"
+                else fs.views(ledger, cfg, proof))
+
+    with ledger.connect() as conn:
+        conn.executescript(fs.TABLE)
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+    # A separate thread gets a separate pooled connection, retained until both reads finish.
+    with ThreadPoolExecutor(max_workers=1) as writer:
+        assert "F1" not in read()
+        stamp = ledger.database_path.stat().st_mtime_ns
+        writer.submit(append, fs.PAPER_ONLY).result()
+        assert ledger.database_path.stat().st_mtime_ns == stamp
+        assert read()["F1"]["source"] == fs.AUTO
+        writer.submit(append, fs.LIVE).result()
+        assert ledger.database_path.stat().st_mtime_ns == stamp
+        assert "F1" not in read()
+
+
+def test_external_wal_results_refresh_the_displayed_record(ledger, proof):
+    """The standing need not change for newly priced ideas to invalidate its displayed record."""
+    cfg = fs.load()
+    family = "MY_DEMA_10_20_15_BREAKDOWN"
+    with ledger.connect() as conn:
+        conn.execute("PRAGMA wal_autocheckpoint=0")
+    with ThreadPoolExecutor(max_workers=1) as writer:
+        assert fs.views(ledger, cfg, proof)[family]["record"].startswith("Not measured yet")
+        stamp = ledger.database_path.stat().st_mtime_ns
+        writer.submit(_insert, ledger, family, ["2026-11-20"], 1, lambda *_: -1000.0).result()
+        assert ledger.database_path.stat().st_mtime_ns == stamp
+        assert fs.views(ledger, cfg, proof)[family]["record"].startswith("1 ideas")
 
 
 def test_the_gate_fails_closed_without_a_record_and_on_one_dominating_day(proof):

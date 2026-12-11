@@ -30,6 +30,7 @@ import yaml
 
 from config_cache import load_yaml
 from ideas import clock as clk
+from ideas.read_flights import sqlite_stamp
 from shared.contracts.money import rupees
 
 _log = logging.getLogger(__name__)
@@ -152,6 +153,17 @@ def cleared_on(family: str, symbol: str | None, cfg: Config | None = None) -> bo
     return not cfg.problems and str(symbol or "").upper() in cfg.edge_symbols.get(family, ())
 
 
+def level_alerts(symbol: str, side: str, grade: str | None = None, cfg: Config | None = None) -> bool:
+    """Whether a close past ``symbol``'s last-session level on ``side`` (CE above the high, PE below the low) can be a live alert
+    under the same holds the lane applies, so no screen promises an alert for a paper rule. Fails closed."""
+    from shared.contracts.kite_names import INDEX_LABELS
+    cfg = cfg or load()
+    word = "BREAKOUT" if side == "CE" else "BREAKDOWN"
+    families = (f"STAGED_{word}", f"INDEX_{word}") if symbol in INDEX_LABELS else (f"INTRADAY_{word}",)
+    return not cfg.problems and any(f not in cfg.owner and (edge_hold(cfg, f, grade) is None or cleared_on(f, symbol, cfg))
+                                    for f in families)
+
+
 PAPER_WORDS = {OWNER: "You moved it to paper after it lost on its record",
                AUTO: "It lost money after costs on its paper record, so it moved to paper"}
 
@@ -271,12 +283,12 @@ _MEMO: dict = {}
 
 
 def paper_families(ledger, cfg: Config | None = None) -> dict[str, dict]:
-    """``standing`` of the live ledger, the ledger read again only when its file changed (one stat). Never raises: an
+    """``standing`` of the live ledger, read again when its database or WAL changed. Never raises: an
     unreadable ledger gives the owner's list alone (the automatic demotions are then not known; logged)."""
     import sqlite3
     cfg = cfg or load()
     try:
-        stamp = ledger.database_path.stat().st_mtime_ns if ledger.exists() else None
+        stamp = sqlite_stamp(ledger.database_path)
         key = (str(ledger.database_path), stamp, cfg)   # a frozen dataclass: equal config, same answer
         if _MEMO.get("key") != key:
             _MEMO.update(key=key, value=standing(cfg, states(ledger)))
@@ -361,12 +373,12 @@ _VIEWS: dict = {}
 
 def views(ledger, cfg: Config | None = None, proof: dict | None = None) -> dict[str, dict]:
     """{family: view_of(...)} of every paper only family, for the Ideas read and the Day review: its measured record from
-    the live ledger, what promotion takes and whether the gate is passed. Re-read only when the ledger file changed.
+    the live ledger, what promotion takes and whether the gate is passed. Re-read when the database or WAL changed.
     Never raises: an unreadable ledger gives each family its words with "Not measured yet" (logged)."""
     import sqlite3
     cfg = cfg or load()
     try:
-        stamp = ledger.database_path.stat().st_mtime_ns if ledger.exists() else None
+        stamp = sqlite_stamp(ledger.database_path)
     except OSError:
         stamp = None
     key = (str(ledger.database_path), stamp, cfg)

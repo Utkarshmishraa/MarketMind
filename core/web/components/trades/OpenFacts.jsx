@@ -102,7 +102,8 @@ export function gttChip(gtt) {
   const status = String(gtt.status || '').toUpperCase();
   if (status === 'UNAVAILABLE') return {key: 'gtt', text: 'GTT not read', tone: 'act', help: 'Kite GTTs could not be read just now.'};
   const set = Array.isArray(gtt.triggers) && gtt.triggers.length > 0;
-  if (!set) return {key: 'gtt', text: 'No GTT at Kite', tone: 'info', help: `${gttWords('no_matching_active_exit')}.`};
+  // owner 11 Dec 2026: a position with no stop at the broker stands out; the stop shown on the card is watched here only
+  if (!set) return {key: 'gtt', text: 'No GTT at Kite', tone: 'act', help: `${gttWords('no_matching_active_exit')}. The stop shown here is watched by this app, which places no order.`};
   return {key: 'gtt', text: 'Kite GTT set', tone: 'ok', help: `${gttWords('matching_active_exit')}${triggerList(gtt.triggers)}`};
 }
 

@@ -100,10 +100,10 @@ def test_index_levels_and_watch_list_picks_say_what_they_alert_on():
     body = _body([], watch={"levels": {"NIFTY": (25384.8, 25142.95)}, "live": live})
     nifty = _case(body, "level:NIFTY")
     # T-4171: the index by its card's own name (was the raw root: 'a MIDCPNIFTY candle' under 'Midcap NIFTY')
-    assert nifty["why"][0] == "A call (CE) alert fires when a NIFTY 50 candle closes above 25,384.80, the last session's high."
+    assert nifty["why"][0] == "A call (CE) alert can fire when a NIFTY 50 candle closes above 25,384.80, the last session's high, unless NIFTY trends down."
     assert [lv["value"] for lv in nifty["levels"]] == ["25,384.80", "25,142.95"] and nifty["chart"] == {"symbol": "NIFTY"}
     pick = _case(body, "pick:KALYANKJIL")
-    assert pick["why"] == ["Setup: CE, bullish", "A CE alert fires when KALYANKJIL closes a candle above 717.00.",
+    assert pick["why"] == ["Setup: CE, bullish", "KALYANKJIL closing above 717.00 is paper only: no CE alert.",
                            desk_view_case.UNTESTED_LINE]
     assert _levels(pick)["level1"]["value"] == "717.00" and _levels(pick)["now"]["value"] == "705.00"
 
@@ -115,7 +115,7 @@ def test_next_session_and_provisional_picks_carry_their_case():
                      "picks": {"DLF": {"call": "CE, bullish", "hold": "Hold 2 days", "triggers": [{"level": 770.0}]}}}}
     body = _body([], watch={"levels": {}, "live": live})
     nxt = _case(body, "pick:PAYTM")
-    assert nxt["why"][1] == "A PE alert fires when PAYTM closes a candle below 1,210.00." and "Waits for Fri 13 Nov open" in nxt["why"]
+    assert nxt["why"][1] == "PAYTM closing below 1,210.00 is paper only: no PE alert." and "Waits for Fri 13 Nov open" in nxt["why"]
     prov = _case(body, "next:DLF")
     assert "Hold 2 days" in prov["why"] and "Overnight gap risk" in prov["why"]
     assert _levels(prov)["level1"]["name"] == "CE above"
