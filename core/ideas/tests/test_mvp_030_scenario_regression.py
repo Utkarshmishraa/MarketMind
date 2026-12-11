@@ -50,7 +50,7 @@ def test_the_baseline_scenarios_and_t1_have_their_positive_and_negative_cases():
         "B1": [lane["test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenarios"],   # alert / veto
                lane["test_switching_b1_off_refuses_the_uptrend_triggers"]],
         "R": [router["test_a_sideways_market_judges_with_the_sideways_rule"]],
-        "D": [router["test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_never_quoted_never_on_the_desk"],
+        "D": [router["test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_kept_on_paper_never_on_the_desk"],
               _tests_of("test_t3658_index_lane_owner_16_nov.py")["test_a_downtrend_index_put_fires_through_the_d_rule"]],
         "T1": [lane["test_a_transition_runs_only_what_t1_allows"],
                _tests_of("test_t3299_scenario_rules.py")["test_t1_lets_only_its_listed_scenarios_run_in_a_transition_and_nothing_when_uncertain"]],
