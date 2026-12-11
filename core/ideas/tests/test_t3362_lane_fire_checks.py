@@ -59,7 +59,7 @@ def test_t3494_a_live_lane_whose_ban_reader_has_no_store_refuses_a_stock(monkeyp
     assert [d.state for d in go("REPLAY")] == [record.ALERTED, record.ALERTED]
 
 
-def test_results_before_expiry_and_a_put_in_an_uptrend_are_said_never_blocked(monkeypatch):
+def test_results_before_expiry_and_a_put_in_an_uptrend_are_said_on_the_alert(monkeypatch):
     event = {"state": "EVENT_IN_WINDOW", "events": [{"kind": "RESULTS", "date": "2026-11-18"}]}
     got = run([decision("TCS", "PE", tid="t1")], TODAY_LIST, {"t1": "uptrend"}, monkeypatch, event)[0]
     assert got.state == record.ALERTED
@@ -89,3 +89,15 @@ def test_same_minute_same_side_alerts_take_one_slot_of_the_open_cap():
     alerts = [{"fired_at": minute, "side": "PE"}, {"fired_at": minute.replace(second=40), "side": "PE"},
               {"fired_at": minute, "side": "CE"}, {"fired_at": minute.replace(minute=45), "side": "PE"}]
     assert len({open_cap.slot_of(a) for a in alerts}) == 3
+
+
+def test_an_alert_against_niftys_trend_is_held_to_paper_and_one_with_it_is_not():
+    from types import SimpleNamespace as NS
+
+    from ideas.ideas.option_lane import paper, watch
+
+    def held(source, words):
+        return paper.counter_trend(NS(trigger=NS(source=source), context={"against_market": words}))
+    assert held("my_strategy", "A put while NIFTY is in an uptrend (the lane's regime)")
+    assert not held("my_strategy", None)
+    assert not held(watch.SHOCK, "A put while NIFTY is in an uptrend (the lane's regime)")

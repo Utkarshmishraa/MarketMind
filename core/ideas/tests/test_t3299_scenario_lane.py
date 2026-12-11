@@ -372,7 +372,9 @@ def test_the_baseline_reproduces_the_same_decisions_with_or_without_the_scenario
     assert first == _baseline(fresh("d"), _all_on(), _five(step))               # new scenarios never touch it
     # the frozen decisions: uptrend -> alert on the first OTM strike at the ask; owner 16 Nov 2026: a downtrend has
     # its rule (D) too, so it alerts the same way (was vetoed)
-    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", "ALERTED", "RELIANCE26NOV1520CE", 25.25,
+    # owner 11 Dec 2026: a call while NIFTY trends down is against the market: decided the same way, held to paper
+    state = "ALERTED" if step > 0 else "PAPER"
+    assert first == [("RELIANCE", "CE", "INTRADAY_BREAKOUT", "watchlist", state, "RELIANCE26NOV1520CE", 25.25,
                       first[0][7], first[0][8], None, "Alert sent")]
     assert first[0][7] < 25.25 and first[0][8][0] > 25.25   # the ask + one tick of slippage
 

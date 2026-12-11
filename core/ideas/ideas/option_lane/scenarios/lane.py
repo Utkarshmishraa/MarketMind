@@ -230,8 +230,8 @@ async def run(at: datetime, deps, day: date, win, cfg: dict, xcfg: dict, book, b
     pending = [(d, *rest) for d, (_, *rest) in zip(checked, pending)]
     # T-4333: an alert of a paper only family is recorded and scored but silent (the baseline's lane_paper.mark): never an alert, never an inbox row
     standing = standing | lane_paper.without_edge((p[0] for p in pending), deps.edge_gate)   # owner 9 Dec 2026: live needs an edge
-    pending = [(replace(d, state=lane_paper.PAPER) if d.state == record.ALERTED and d.trigger.family in standing else d, *rest)
-               for d, *rest in pending]
+    pending = [(replace(d, state=lane_paper.PAPER) if d.state == record.ALERTED
+                and (d.trigger.family in standing or lane_paper.counter_trend(d)) else d, *rest) for d, *rest in pending]
     results = []
     for decision, o, env_, choice, policy in pending:
         decision = replace(decision, fired_at=deps.clock(), work_s=deps.monotonic() - began, window_end=win.end)

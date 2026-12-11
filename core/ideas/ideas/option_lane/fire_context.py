@@ -8,8 +8,8 @@
 * **Results before expiry (a label).** The contract's event window (ideas.ideas.event_check, kind OPTION: today to the
   contract expiry): a results date inside it is said with its date ("premiums usually fall after results"); a source
   that could not be read is said as unknown, never as "no results". Never a block (R-100, D-006).
-* **Against the market (a label).** A put while NIFTY's regime (the lane's own router) is an uptrend, or a call in a
-  downtrend, says so. Never a block (D-013: no backtest-based block).
+* **Against the market (paper).** A put while NIFTY's regime (the lane's own router) is an uptrend, or a call in a
+  downtrend, says so and is held to paper (option_lane/paper.counter_trend, owner 11 Dec 2026).
 * **Risk and decay in rupees (labels).** Risk to the stop per lot (entry - stop) x lot size; the entry's implied
   volatility; time decay per lot per calendar day at that volatility (Black-Scholes theta, shared.contracts.option_facts,
   the same model the lane's levels use). Facts, never a size: lots stay the owner's choice (D-006).
