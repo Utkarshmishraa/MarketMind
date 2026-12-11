@@ -48,6 +48,8 @@ import GlanceRows from '@/components/ui/GlanceRows';
 import MoodLine from '@/components/mood/MoodLine';
 import {useOwnerTradesAccess} from '@/lib/use-shell-status';
 import {useOpportunities} from '@/components/opportunities/useOpportunities';
+import {useOpenTradeRows} from '@/hooks/useTradesView';
+import {noStopAtKite} from '@/components/trades/OpenFacts';
 
 const LAST_CLOSE_KEY = 'mia.dash.last-close.v1';
 const FOCUS_INDEX = 'NSE:NIFTY 500';   // the sector map of every pick (the heatmap's own member list)
@@ -281,6 +283,23 @@ export function eventsCard(view) {
     body: view.planLoading || !view.events ? <Loading label="Loading the events" lines={2} /> : <EventsBody events={view.events} />};
 }
 
+/** The open positions Kite holds no exit trigger for (T-4391); an expired leg has nothing left to protect. */
+export function noGttPositionRows(rows = []) {
+  return (Array.isArray(rows) ? rows : []).filter(row => !row?.expired && noStopAtKite(row?.file?.gtt));
+}
+
+export function NoGttHomeWarning({rows}) {
+  const flagged = noGttPositionRows(rows);
+  if (!flagged.length) return null;
+  const names = flagged.map(row => row.name || row.symbol || 'Open position');
+  return <div data-testid="home-no-gtt-warning" data-count={flagged.length}>
+    <p className="ui-state" data-tone="act"><b>No GTT at Kite for {flagged.length} open {flagged.length === 1 ? 'position' : 'positions'}.</b>{' '}
+      The stop shown in MarketMind is watched here; this app places no order.</p>
+    <ul aria-label="Positions without a Kite GTT">{names.map((name, i) => <li key={`${name}-${i}`}>{name}</li>)}</ul>
+    <a href="/trades">Review open positions in Trades ›</a>
+  </div>;
+}
+
 /**
  * The market-wide cards of this page in reading order (the template places them, each as tall as its content): design
  * 8.2 urgency, act now (Trade ideas), then watch (Every index, Events), then info (the phase card, the watchlist, your
@@ -292,6 +311,8 @@ export function dashboardCards({view, ui, set, sparks = {}, pagePhase = 'session
   const indexAge = row => (row?.timestamp ? {asOf: row.timestamp, staleAfterS: stale, closed} : {});
   // T-2555 (owner 1 Nov): Trade ideas and the NIFTY plan are always on the page, in their final places
   const cards = view.ideasPrivate ? [] : [deskCard(view)];
+  if (view.ownerKite && view.noGttRows?.length) cards.push({id: 'no-gtt', title: 'Check your stop', urgency: 'act',
+    body: <NoGttHomeWarning rows={view.noGttRows} />});
   cards.push(
     // T-3660 (owner 16 Nov 2026): every recorded index, one glance row each; no price yet = "not recorded"
     // spec row H9: each index's day change, against yesterday's high / low and today's range, and the lane's state;
@@ -542,9 +563,11 @@ function DashboardLive({config}) {
     closeDate: closeSnapshot.date,
   } : universe;
   const ownerKite = access === 'owner';   // T-3397: Your Kite alerts is the owner's card alone
+  const openTrades = useOpenTradeRows('both', ownerKite);
   const opportunities = useOpportunities(!ideasPrivate);   // T-3765: Home's one opportunities line (the board is on Ideas)
   const dayType = useDayType(!ideasPrivate);   // T-3761: the day-type call and its record, in the Trade ideas card
-  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite, opportunities: opportunities.data, dayType: dayType.data,
+  const view = {...buildView({config, now, insight, universe: displayUniverse, catalogue, monitor, plan, news, ui, ideasPrivate}), watchlistLive, ownerKite,
+    noGttRows: openTrades.data?.ok ? noGttPositionRows(openTrades.data.rows) : [], opportunities: opportunities.data, dayType: dayType.data,
     sectorOf: sym => sectorMap.get(sym) || universe.items.find(i => i.symbol === sym)?.sector || ''};
   if (showLastClose) view.heatFresh = {...view.heatFresh, stale: false, closed: true,
     text: `last close · ${dayLabel(closeSnapshot.date)}`, title: `Company values from the last session close · ${dayLabel(closeSnapshot.date)}`};

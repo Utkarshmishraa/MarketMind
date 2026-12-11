@@ -192,6 +192,12 @@ def fetch_politely(fetch: Fetch, source: dict, timeout: int, manners: Politeness
         raise FeedError("ON_HOLD", f"not asked: the site asked us to wait until {until.astimezone(_IST):%H:%M} IST")
     attempts = 1 if source.get("ask_once") else RETRY_ATTEMPTS   # T-4067: BSE's heavy list is asked once per cadence
     with manners.gate(host):
+        # Many query feeds share one host. A request may have passed the first check and waited
+        # for this gate while another feed received a 429 and put the host on hold. Recheck after
+        # acquiring the slot so queued Google searches do not keep asking during that hold.
+        until = manners.held_until(host)
+        if until is not None:
+            raise FeedError("ON_HOLD", f"not asked: the site asked us to wait until {until.astimezone(_IST):%H:%M} IST")
         for asks in range(1, attempts + 1):   # bounded asks inside one read, not a schedule
             try:
                 return fetch(source, timeout)

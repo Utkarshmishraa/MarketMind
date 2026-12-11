@@ -68,6 +68,8 @@ def runnable(record: dict | None, now: datetime, latest_due: date | None) -> boo
         return False
     if status not in RETRYABLE:
         return True
+    if retry_policy.gave_up(record):
+        return False
     if record.get("stopped") or login_window_over(record, now):
         started = record.get("round_session")
         return bool(started and latest_due and latest_due.isoformat() > str(started))
@@ -83,6 +85,8 @@ def skip_reason(record: dict | None, now: datetime, latest_due: date | None) -> 
     record = record if isinstance(record, dict) else {}
     if record.get("status") == SUCCESS:
         return "already succeeded"
+    if retry_policy.gave_up(record):
+        return "gave up on this session: only --force-session runs it again"
     if record.get("stopped"):
         return "retry round stopped: waits for a newer session"
     if login_window_over(record, now):

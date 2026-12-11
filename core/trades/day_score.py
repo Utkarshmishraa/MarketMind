@@ -326,6 +326,31 @@ class DayScore:
                                (day.isoformat(), account)).fetchone()
         return {"built_at": row[0], **json.loads(row[1])} if row else None
 
+    def read(self, ids: tuple[str, ...], day: date | None = None, now: datetime | None = None) -> dict[str, Any]:
+        """Use the worker's stored deterministic post-market review when it is available.
+
+        A live build still supplies midday and the first post-close answer before the worker has
+        recorded it. Later page reads avoid rebuilding each closed trade and its awareness view.
+        """
+        now = now or self.clock.now()
+        day = day or now.astimezone(IST).date()
+        state, why = phase(now, day, midday_at(self.config_path), self.schedule())
+        if state != "POST":
+            return self.build(ids, day, now)
+        kept = {account: self.stored(day, account) for account in ids}
+        # Before the worker writes the first copy for this session, the route still builds from
+        # the source trades. Once any account has a kept row, accounts without one had no trades.
+        if not any(kept.values()):
+            return self.build(ids, day, now)
+        blocks = []
+        for account in ids:
+            held = kept[account]
+            post = ({key: value for key, value in held.items() if key != "built_at"}
+                    if held is not None else post_market(day.isoformat(), [], {}))
+            blocks.append({"account": account_meta(account), "post_market": post})
+        return {"session": day.isoformat(), "state": state, "state_reason": why, "label": LABEL,
+                "as_of": now.astimezone(timezone.utc).isoformat(), "accounts": blocks}
+
 
 def day_score_router(engine: DayScore) -> APIRouter:
     """GET ROUTE: your day, scored (owner-only prefix). Read only. ``date`` (an IST session day, default today) and
@@ -340,6 +365,6 @@ def day_score_router(engine: DayScore) -> APIRouter:
             day = date.fromisoformat(date_) if date_ else None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        return await asyncio.to_thread(engine.build, ids, day)
+        return await asyncio.to_thread(engine.read, ids, day)
 
     return router

@@ -848,6 +848,7 @@ def review_row(review: dict) -> dict:
             "numbers": numbers,
             "why": plain("Research, not advice: " + "; ".join(str(r) for r in review.get("reasons") or []), WHY_MAX * 3)
             or None, "at": None, "kind": "review",
+            "fold": "Your holding reviews",   # T-4398: one closed line in Info, not one row per share
             # T-4266 (live review 20 Nov 2026: 'Not reviewed' beside 'Reviewed after the close of Thu 19 Nov'): only a review that was made says so
             "lines": [plain(x, LINE_MAX) for x in (*lines, ok and day and f"Reviewed after the close of {day}") if x],
             "chips": [{"text": "Holding review", "tone": "info"}],

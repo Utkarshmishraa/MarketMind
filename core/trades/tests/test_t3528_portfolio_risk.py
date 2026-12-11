@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import math
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -201,6 +202,26 @@ def test_margin_unavailable_stays_unavailable_and_the_route_serves_the_read(monk
     app.include_router(pr.portfolio_risk_router(engine))
     body = TestClient(app).get(pr.ROUTE).json()
     assert body["information_only"] is True and body["margin"]["primary"]["state"] == "not_read"
+
+
+def test_independent_upstream_reads_run_together(monkeypatch):
+    engine = pr.PortfolioRisk(_Tracker([BOOK[0]]), _Book(), clock=_Clock())
+    engine.open_positions = lambda _now, _accounts=None: [BOOK[0]]
+    barrier = threading.Barrier(5)
+
+    def read(*_args):
+        barrier.wait(timeout=2)
+        return {}
+
+    engine.closes_for = read
+    engine.sectors_for = read
+    engine.margins_for = read
+    engine.event_inputs = read
+    engine.fallbacks = read
+    monkeypatch.setattr(pr, "assess", lambda *_args, **kwargs: kwargs)
+    out = engine.read(NOW)
+    assert out["closes"] == out["sectors"] == out["margins"] == out["fallbacks"] == {}
+    assert out["event_inputs"] == {}
 
 
 def _basket(seen):

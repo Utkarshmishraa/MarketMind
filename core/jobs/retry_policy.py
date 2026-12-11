@@ -15,6 +15,9 @@ Rules (per job and session, one "round"):
   with no in-run retry either;
 - a stopped round starts again only when a newer session of that job is due ("next session"); a `catch_up: latest`
   job simply moves to the new session's own fresh record. ``--force-session`` always runs.
+- T-4393: after ``MAX_ROUNDS`` stopped rounds for one session the job gives up on it (11 Dec: a `catch_up: each` job
+  started every old failed day again each day, though what it reads for that day could no longer change). A dead
+  Kite login does not count towards giving up.
 The failure stays FAILED in the state and stays an INCIDENT on the Operations page; only the re-running stops.
 
 T-1659 (owner, 24 Oct 2026: "Backtest Fetch: failed with exit code 1" at 02:46 while market-data was stopped on purpose):
@@ -54,6 +57,7 @@ LOGIN_NEEDED = "LOGIN_NEEDED"
 # the same container. Not the job's fault: DEFERRED (no back-off pass used, no incident) with a ``next_attempt_at`` every
 # ``dependency_retry_minutes``; the loop wakes for it and the job runs once that backtest run has ended.
 HEAVY_BUSY = "HEAVY_BUSY"
+MAX_ROUNDS = 3   # rounds (each started on a newer session) before one session's failure is given up (T-4393)
 # exit codes of a process ended by SIGKILL: -9 from subprocess (Python), 137 from a shell wrapper (128 + 9)
 KILLED_EXIT_CODES = (-9, 137)
 
@@ -217,6 +221,12 @@ def next_attempt(finished: datetime, passes: int, backoff_minutes: tuple[float, 
     if passes <= len(backoff_minutes):
         return finished + timedelta(minutes=float(backoff_minutes[passes - 1]))
     return None
+
+
+def gave_up(record: dict) -> bool:
+    """T-4393: this session's failure used all its rounds: it stays FAILED and no later session runs it again."""
+    return bool(record.get("stopped")) and int(record.get("rounds") or 1) >= MAX_ROUNDS \
+        and record.get("failure_class") != LOGIN_NEEDED
 
 
 def heavy_busy_text(retry_at: datetime) -> str:

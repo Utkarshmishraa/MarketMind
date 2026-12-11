@@ -206,3 +206,19 @@ def test_operations_status_says_stopped_and_when_it_tries_again(tmp_path):
     assert alert["severity"] == "INCIDENT" and alert["retry_stopped"] is True
     assert "stopped after 1 attempt(s)" in alert["reason"] and "next session" in alert["message"]
     assert "It is retried on the next run" not in alert["message"]
+
+
+def test_an_old_failed_session_is_given_up_after_three_rounds(tmp_path):
+    """T-4393: a `catch_up: each` job started every old failed day again on each new day. Old code: 5 calls for Monday."""
+    s = settings_for(tmp_path, [job(catch_up="each", max_retries=0)], recovery_sessions=10)
+    ex = Exec((1, "exit code 1", READ_ONLY))
+    for day in range(5, 10):                      # Monday to Friday evenings
+        run(s, ex, at(date(2026, 10, day), "16:05"))
+    assert state(tmp_path)["jobs"]["a"]["2026-10-05"]["rounds"] == retry_policy.MAX_ROUNDS
+    rec = state(tmp_path)["jobs"]["a"]["2026-10-05"]
+    assert rec["status"] == FAILED and rec["attempts"] == 1 and "gave up on this session" in rec["retry_status"]
+    before = len(ex.calls)
+    run(s, ex, at(date(2026, 10, 12), "16:05"))   # next Monday: only the days not yet given up run
+    assert "2026-10-05" not in {d for d, r in state(tmp_path)["jobs"]["a"].items() if r["rounds"] > retry_policy.MAX_ROUNDS}
+    assert len(ex.calls) - before == 3            # Thu, Fri and the new Monday
+    assert not retry_policy.gave_up({"stopped": True, "rounds": 9, "failure_class": retry_policy.LOGIN_NEEDED})

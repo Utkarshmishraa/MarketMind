@@ -49,15 +49,15 @@ export function useTradesResults(account: string = DEFAULT_ACCOUNT, enabled = tr
 /** T-4286: the open positions of EVERY Kite account (the rows Home and Trades list), through the same held view as the
  *  Trades page ('both'). The News page and Insights read their own symbols here, never the primary account's Kite
  *  positions alone. `ok` is false while the open part could not be read (its own state line says why on Trades). */
-export function openTradeRowsQuery(client: ReturnType<typeof useQueryClient>, account: string = 'both') {
+export function openTradeRowsQuery(client: ReturnType<typeof useQueryClient>, account: string = 'both', enabled = true) {
   const key = [...TRADES_VIEW_KEY, account];
-  return {queryKey: key, queryFn: viewQueryFn(client, key, account),
+  return {queryKey: key, queryFn: viewQueryFn(client, key, account), enabled,
     select: (view: View | null) => ({ok: view?.parts?.open?.state === 'ok', rows: rowsOf(view?.parts?.open) as Array<Record<string, any>>}),
     refetchInterval: () => sessionPeriod(QUIET_PERIOD_MS), refetchIntervalInBackground: false, refetchOnWindowFocus: false,
     retry: false, staleTime: 12_000};
 }
-export function useOpenTradeRows(account: string = 'both') {
-  return useQuery(openTradeRowsQuery(useQueryClient(), account));
+export function useOpenTradeRows(account: string = 'both', enabled = true) {
+  return useQuery(openTradeRowsQuery(useQueryClient(), account, enabled));
 }
 
 /** The page's read of one account choice (React Query options). */

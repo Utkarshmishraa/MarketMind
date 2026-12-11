@@ -76,6 +76,7 @@ def test_a_stock_held_in_both_accounts_is_one_row_naming_both():
                                     desk_view.review_row({**a, "account": "second", "account_label": "Account B (main)"})])
     assert [r["underlying"] for r in rows] == ["SHIPWAVES", "ARE&M"]
     assert rows[0]["lines"][0] == "Held in Account A and Account B" and rows[0]["key"] == "review:all:SHIPWAVES"
+    assert {r["fold"] for r in rows} == {"Your holding reviews"}   # T-4398: folded into one closed line
     # reviews that differ (another average cost) stay apart, each naming its account
     other = desk_view.review_row({**REVIEW, "account": "primary", "account_label": "Account A",
                                   "targets": [{"price": 800.0, "kind": "BREAK_EVEN"}]})

@@ -107,6 +107,7 @@ class Outcome:
     next_attempt_at: str | None = None
     stopped: bool = False
     round_session: str | None = None
+    rounds: int = 1                   # T-4393: stopped rounds restarted on newer sessions, this one included
     retry_status: str | None = None   # plain words: "stopped after N attempt(s): ...; will try again ..."
     plain_reason: str | None = None   # T-1659: the failure in plain words when it has a known cause (DEPENDENCY_DOWN)
     retry_until: str | None = None    # T-1746: LOGIN_NEEDED: later passes run the job again until then (no timer)
@@ -467,10 +468,13 @@ class Runner:
         if carry:
             prior_attempts, passes_before = int(prev.get("attempts") or 0), int(prev.get("passes") or 0)
             round_session = prev.get("round_session") or session.isoformat()
+            rounds = int(prev.get("rounds") or 1)
         else:
             prior_attempts = int(prev.get("attempts") or 0) if prev.get("status") in (DEFERRED, SKIPPED) else 0
             passes_before, round_session = 0, (latest_due or session).isoformat()
-        keep = {"passes": passes_before, "round_session": round_session,
+            again = not forced and prev.get("status") in (FAILED, TIMEOUT)
+            rounds = int(prev.get("rounds") or 1) + 1 if again else 1
+        keep = {"passes": passes_before, "round_session": round_session, "rounds": rounds,
                 "failure_class": prev.get("failure_class") if carry else None}
         # T-1307: a forced run skips the catch-up rules, but a Kite-heavy / CPU-heavy job still keeps the market-hours
         # guard (hold_heavy) unless --allow-market-hours was given.
@@ -523,7 +527,8 @@ class Runner:
             window_end = self.window_end(job, started)
             return Outcome(job.name, session.isoformat(), FAILED, prior_attempts, prev.get("exit_code"),
                            prev.get("reason") or KITE_SESSION_MESSAGE, started.isoformat(), self.clock().isoformat(),
-                           passes=passes_before, round_session=round_session, failure_class=retry_policy.LOGIN_NEEDED,
+                           passes=passes_before, round_session=round_session, rounds=rounds,
+                           failure_class=retry_policy.LOGIN_NEEDED,
                            retry_status=retry_policy.login_hold_text(window_end), next_attempt_at=None,
                            stopped=window_end is None, retry_until=window_end.isoformat() if window_end else None)
         ok, reason = self.module_check(job.module)
@@ -635,7 +640,7 @@ class Runner:
         total = prior_attempts + attempts - login_attempts
         finished = self.clock()
         passes = passes_before + (1 if attempts else 0)
-        retry = {"passes": passes, "round_session": round_session}
+        retry = {"passes": passes, "round_session": round_session, "rounds": rounds}
         plain_reason, window_end, retry_at, retry_until = None, None, None, None
         if status in (FAILED, TIMEOUT) and failure_class == retry_policy.LOGIN_NEEDED:
             # T-1746: a dead Kite login: every later pass inside the job's window runs it again (no timer, no back-off
@@ -666,6 +671,9 @@ class Runner:
                          stopped=(window_end is None if failure_class == retry_policy.LOGIN_NEEDED
                                   else retry_at is None),
                          passes=passes, plain_reason=plain_reason, retry_until=retry_until)
+            if retry_policy.gave_up({**retry, "rounds": rounds}):
+                retry["retry_status"] = (f"gave up on this session after {rounds} rounds ({total} attempt(s) in this one); "
+                                         "run it by hand with --force-session once the cause is fixed")
         elif status == DEFERRED and failure_class == retry_policy.HEAVY_BUSY:
             retry_at = finished + timedelta(minutes=self.settings.dependency_retry_minutes)
             retry.update(passes=passes_before, failure_class=failure_class, next_attempt_at=retry_at.isoformat(),
