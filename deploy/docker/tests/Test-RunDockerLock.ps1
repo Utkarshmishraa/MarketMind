@@ -94,6 +94,7 @@ try {
         'function docker { Add-Content -LiteralPath $env:MM_PROBE_DOCKER -Value ($args -join '' '') }'
         'function Get-ChangeFreezeHold { [pscustomobject]@{ Held = $true; Clock = ''09:40''; Start = ''08:15''; End = ''15:45''; Day = ''2026-10-23'' } }'
         'function Get-CollectorDeployHold { Get-ChangeFreezeHold }'
+        'function Get-DeployHold { Get-ChangeFreezeHold }'
         $fn.Extent.Text
         'Assert-MmSessionUnchanged ''while it built''; exit 0')
     foreach ($act in @('up', 'feed-up', 'down')) {

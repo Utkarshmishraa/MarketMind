@@ -78,6 +78,8 @@ def test_round_trip_on_a_copy_of_the_committed_board_keeps_every_other_row(tmp_p
         shutil.copy(ROOT / "docs" / name, root / "docs" / name)
     if (ROOT / "docs" / "board-archive").is_dir():
         shutil.copytree(ROOT / "docs" / "board-archive", root / "docs" / "board-archive")
+    committed = (ROOT / "docs" / "board.json").read_text(encoding="utf-8")
+    assert cli(root, "add", "--title", "P2 round trip row", "--details", "x") == 0   # the committed board may hold no ticket
     before = (root / "docs" / "board.json").read_text(encoding="utf-8").splitlines()
     target = next(json.loads(line.rstrip(","))["item"] for line in before
                   if line.startswith('{"item": {"id": "T-') and '"status": "TODO' in line)
@@ -91,4 +93,4 @@ def test_round_trip_on_a_copy_of_the_committed_board_keeps_every_other_row(tmp_p
     prefix, severity, rest = tasks._PAGE.split_severity(title)
     assert severity == "S2" and rest == tasks._PAGE.split_severity(target["title"])[2]
     assert tasks.consistency_problems(root) == []
-    assert (ROOT / "docs" / "board.json").read_text(encoding="utf-8").splitlines() == before   # the real board untouched
+    assert (ROOT / "docs" / "board.json").read_text(encoding="utf-8") == committed   # the real board untouched

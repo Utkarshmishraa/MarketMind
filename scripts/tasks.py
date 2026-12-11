@@ -790,9 +790,14 @@ def add_item(root: Path, elements, *, kind="T", title, owner="Claude", status="T
     elif same:
         anchor = max(same, key=lambda it: _sort_key(it["id"]))
     else:
-        raise SystemExit(f"no {kind}- row on the board to place the new one after: pass --after ID")
+        anchor = None   # no row of this kind (a cleared board): the new one goes under the last table's header
     new_id = next_id(root, elements, kind)
-    pos = next(i for i, e in enumerate(elements) if e.get("item") is anchor)
+    if anchor is not None:
+        pos = next(i for i, e in enumerate(elements) if e.get("item") is anchor)
+    else:
+        pos = next((i for i in reversed(range(len(elements))) if elements[i].get("line", "").startswith("|---")), None)
+        if pos is None:
+            raise SystemExit(f"no table on the board to place the new {kind}- row in")
     layout = _layout_at(elements, pos)
     if reviewer and "reviewer" not in layout:
         raise SystemExit(f"the table holding {anchor['id']} has no Reviewer column")

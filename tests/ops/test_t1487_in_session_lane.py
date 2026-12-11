@@ -24,10 +24,10 @@ def _hold_block() -> str:
 
 def test_the_hold_is_the_session_window_and_runs_the_one_rule():
     block = _hold_block()
-    assert "$hold = Get-ChangeFreezeHold -Now $Now" in block   # T-1521: the ops.conf window, not the 08:45 default
+    assert "$hold = Get-DeployHold -Now $Now" in block   # owner 11 Dec 2026: the ops.conf window, lifted by DEPLOY_SESSION_HOLD=0
     assert "Get-MmInSessionDecision" in block and "if (-not $decision.Allowed) { throw $decision.Message }" in block
     assert "-AllowInSession:$AllowInSession" in block and "-Reason $Reason" in block
-    assert block.index("Get-ChangeFreezeHold") < block.index("Get-MmInSessionDecision")
+    assert block.index("Get-DeployHold") < block.index("Get-MmInSessionDecision")
     # a whole-stack up/build/down stays refused (it would restart market-data and recreate every container)
     assert "'down' refused" in block and "a whole-stack '$Action' refused" in block
 

@@ -9,8 +9,8 @@ def test_development_page_reads_the_single_marketmind_board():
     rows = {row['id']: row for row in parse_tracker(TRACKER.read_text(encoding='utf-8'))}
     if TRACKER.name == 'BOARD.md':  # MarketMind layout: one board for core + ai
         # the board holds live work only (done rows are archived, 9 Oct cleanup): it parses, every row has a scope, and
-        # owners are a known set, not free text
-        assert rows and all(r['scope'] for r in rows.values() if r['category'] == 'TASK')
+        # owners are a known set, not free text. It may be empty (owner cleared every ticket, 11 Dec 2026)
+        assert all(r['scope'] for r in rows.values() if r['category'] == 'TASK')
         assert {row['owner'] for row in rows.values() if row['category'] == 'TASK'} <= {'Claude', 'Claude B', 'Codex', 'User'}
     else:
         assert rows

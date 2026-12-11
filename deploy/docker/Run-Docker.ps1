@@ -824,7 +824,7 @@ try {
         Write-MmLogCopy -RepoRoot $repoRoot   # T-3537: one retry, then a loud line; the step goes on
     }
     if (-not $skipCompose -and $Action -in @('up', 'down', 'feed-up', 'feed-down')) { Assert-MmSessionUnchanged 'while it built' }   # T-3802 review B1
-    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-DeployHold -Now $Now).Held) {
+    if (-not $skipCompose -and $Action -eq 'up' -and $Stack -eq 'prod' -and $NoBuild -and (Get-ChangeFreezeHold -Now $Now).Held -and ($StartOnly -or (Get-DeployHold -Now $Now).Held)) {
         # second review 17 Nov: a start (start-desired, the morning start) inside the session only starts stopped
         # containers; it never recreates a running one, whatever image the record names (market-data included)
         $dockerArgs = @(Add-MmNoRecreate -Words $dockerArgs)

@@ -31,6 +31,7 @@ function Get-MmRestingMark { $null }
 function Set-MmDesiredStack { $script:calls += , ('desired ' + $(if ($args -contains '-Restore') { 'restore' } else { ($args | Where-Object { $_ -in @('deploying', 'running', 'rollback-failed') }) -join ' ' })) }
 function StartDesired { $script:calls += , 'start-desired'; 0 }
 function MarketHours { [bool]$script:inSession }
+function DeployHeld { [bool]$script:inSession }
 $ProdEnv = @{ name = 'marketmind-prod' }
 $script:stamps = @{}
 function Get-MmContainerBuildSha($name) { $script:stamps[$name] }
