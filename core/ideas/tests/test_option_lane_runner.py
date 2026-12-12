@@ -163,12 +163,13 @@ def test_a_refusal_is_one_not_alerted_row_with_its_quote_and_never_a_sound(store
     lane = Lane(store, lambda c, now: _good(c, now, bid=24.0, ask=26.0))
     (refused,) = _run(lane, 10)
     assert refused.state == "REFUSED" and refused.check["failed_check"] == "spread" and refused.quote["ask"] == 26.0
-    rows = _rows(store, "SELECT * FROM notification_inbox")
+    rows = _rows(store, "SELECT * FROM notification_inbox WHERE category = 'OPTION_IDEA'")   # + the stock's watch notice (12 Dec 2026)
     assert len(rows) == 1 and rows[0]["status"] == "ALERT_ONLY"
     assert rows[0]["title"].endswith("Not alerted: spread 4% (max 1%)") and "ask 26" in rows[0]["title"]
     (paper,) = _rows(store, "SELECT * FROM ideas")   # T-4012: the refusal's levels are kept as a silent paper idea
     assert json.loads(paper["payload_json"])["silent_reasons"]["*"]["reason"] == "lane_refused"
-    assert all(a["severity"] == "info" for a in _rows(store, "SELECT * FROM alerts"))
+    # the option itself never sounds; the stock's watch notice (owner 12 Dec 2026) is the one action row
+    assert all(a["severity"] == "info" for a in _rows(store, "SELECT * FROM alerts WHERE kind != 'STOCK_WATCH'"))
     _run(lane, 11)
     assert len(_rows(store, "SELECT * FROM option_lane_log")) == 1   # refused once, never re-decided
 

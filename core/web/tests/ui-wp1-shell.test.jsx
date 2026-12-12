@@ -23,13 +23,13 @@ describe('section 19: the new research and news tabs', () => {
 
 describe('X14: the phone header', () => {
   const pages = PAGES.map((p, i) => ({...p, active: i === PAGES.length - 1}));
-  const tabs = pageTabs('/logs', '', true);
+  const tabs = pageTabs('/system', '', true);
 
   it('two menus name the open page and the open tab', () => {
     const html = renderToStaticMarkup(<PhoneNav pages={pages} tabs={tabs} />);
     expect(html).toContain('data-testid="phone-pages"');
     expect(html).toMatch(/data-testid="phone-pages"[^>]*>System ▾/);
-    expect(html).toMatch(/data-testid="phone-tabs"[^>]*>Logs ▾/);
+    expect(html).toMatch(/data-testid="phone-tabs"[^>]*>Health ▾/);
     // every page and tab is named in the menus' accessible labels (reachable in one tap)
     for (const p of PAGES) expect(html).toContain(p.label);
     for (const t of tabs) expect(html).toContain(t.label);

@@ -35,14 +35,15 @@ describe('T-3409 every old System address lands on its new home', () => {
     [{view: 'storage'}, '/system#storage-act'],   // UI refinement ST5: the stores are Health's
     [{view: 'settings'}, '/system?view=setup#settings'],
     [{view: 'strategies'}, '/system?view=setup#strategy-now'],
-    [{view: 'accounts'}, '/system?view=kite'],
+    [{view: 'accounts'}, '/system?view=setup'],
+    [{view: 'kite'}, '/system?view=setup#kite'],   // owner 12 Dec 2026: Kite is part of Settings
     [{view: 'services', kite_error: 'x'}, '/system?kite_error=x'],
   ])('%j -> %s', async (params, home) => {
     expect(await landing(params)).toBe(home);
   });
 
   it('the current addresses draw their page', async () => {
-    for (const params of [{}, {view: 'kite'}, {view: 'setup'}]) expect(await landing(params), JSON.stringify(params)).toBeNull();
+    for (const params of [{}, {view: 'setup'}]) expect(await landing(params), JSON.stringify(params)).toBeNull();
   });
 
 });

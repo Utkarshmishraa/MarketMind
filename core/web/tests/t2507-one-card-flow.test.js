@@ -137,7 +137,11 @@ describe('no page renders two stacked card grids', () => {
 
   it('a file renders a second card grid only in another branch, never under the first', () => {
     const stacked = [];
+    // owner 12 Dec 2026 ("put all the tabs in one page"): News (India, Drishti, Insights, World) and System (Health with the
+    // logs, Settings with Kite and accounts) are one page of sections, each the board it was as a tab: a reasoned exception
+    const BY_OWNER = new Set(['components/news/NewsOnePage.jsx', 'components/system/SystemViews.jsx']);
     for (const f of gridFiles) {
+      if (BY_OWNER.has(f)) continue;
       const {src, grids} = gridsIn(f, importedNames(f, gridFiles));
       for (let i = 1; i < grids.length; i += 1) {
         const between = src.slice(grids[i - 1].end, grids[i].start);

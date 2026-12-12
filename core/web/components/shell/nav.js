@@ -47,8 +47,8 @@ export const PAGE_TABS = Object.freeze({
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [
     // Owner 12 Dec 2026: two System pages (was four): Health with the logs below it, Settings with Kite and accounts above it
-    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages, tonight’s jobs, the stores and backups, and every service’s log lines'},
-    {href: '/system?view=setup', label: 'Settings', title: 'Kite login for each account, the key and secret, API use, broker accounts, the options lane’s strategies and every setting and switch'},
+    {href: '/system', label: 'Health', title: 'Can you trade, services, data, jobs, stores and the log lines'},
+    {href: '/system?view=setup', label: 'Settings', title: 'Kite and accounts, the options lane’s strategies, every setting and switch'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],
 });

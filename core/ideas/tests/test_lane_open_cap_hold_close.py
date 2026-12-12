@@ -150,7 +150,7 @@ def test_a_fourth_qualified_alert_while_3_are_open_is_refused_open_cap_in_the_la
     # T-4012: the levels the alert would have had are kept as a silent refused-paper idea (never an inbox row or an alert)
     (paper,) = _rows(store, "SELECT * FROM ideas")
     assert result.idea_id == paper["idea_id"] and '"lane_refused"' in paper["payload_json"]
-    assert _rows(store, "SELECT * FROM notification_inbox") == []
+    assert _rows(store, "SELECT * FROM notification_inbox WHERE category = 'OPTION_IDEA'") == []   # the stock's watch notice (12 Dec 2026) is the only row
     (row,) = [r for r in _rows(store, "SELECT * FROM option_lane_log") if not r["trigger_id"].startswith("earlier")]
     assert row["failed_check"] == "open_cap" and json.loads(row["quote_json"])["open_cap"] == {"open": 3, "max": 3}
 
