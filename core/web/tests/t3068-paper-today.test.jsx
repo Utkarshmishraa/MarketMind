@@ -77,6 +77,11 @@ describe('paperTodayView', () => {
     expect(row.pnlEntrySource).toBe('Live ask at the alert');
   });
 
+  it.each([['CANDLE', 'Candle price'], ['OVERNIGHT_GAP_OPEN', 'Next day’s opening price']])('names the %s entry the server can answer', (basis, words) => {
+    const [row] = paperTodayView(body([closed({result: {...closed().result, fill_basis: basis}})])).closed;
+    expect(row.pnlEntrySource).toBe(words);
+  });
+
   it('does not expose an unknown fill-basis code', () => {
     const [row] = paperTodayView(body([closed({result: {...closed().result, fill_basis: 'UNEXPECTED'}})])).closed;
     expect(row.pnlEntrySource).toBe('Not recorded');

@@ -320,8 +320,11 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
                 live = body["picks"].get(symbol)
                 if live is None:
                     continue
-                side = "PE" if str(live.get("call") or "").startswith("PE") else "CE"
-                live["status"] = statuses.get((symbol, side)) or _fallback_watchlist_status(live)
+                call = str(live.get("call") or "")   # tomorrow_watchlist_result.call_words: a mixed pick can trigger either side
+                sides = ("CE", "PE") if "either way" in call else ("PE",) if call.startswith("PE") else ("CE",)
+                held = [statuses[(symbol, s)] for s in sides if (symbol, s) in statuses]
+                live["status"] = (next((h for h in held if h["word"] == "Triggered"), held[0]) if held
+                                  else _fallback_watchlist_status(live))
                 live["news"] = articles.get(symbol, [])
         live_kept.update(at=clk.monotonic(), body=body)
         return body
