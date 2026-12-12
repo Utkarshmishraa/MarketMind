@@ -5,18 +5,18 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 10:44 IST (after `f126d5145`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 1 | 13 | 1 | 11 | 5 |
-| Codex |  | 5 |  | 62 | 4 |
+| Codex |  | 6 |  | 61 | 4 |
 | User |  |  |  | 2 |  |
-| **All (104)** | **1** | **18** | **1** | **75** | **9** |
+| **All (104)** | **1** | **19** | **1** | **74** | **9** |
 
 **In Progress:** T-4386 (Claude)
 
-**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
+**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4480 (Codex), T-4481 (Claude)
 
 **Blocked:** T-4395 (Claude)
 <!-- status:end -->
@@ -119,7 +119,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4477 | P1 - System pages: overlapping buttons and details hidden behind cards | Codex | TODO | Owner 12 Dec: buttons overlap on cards, some details hide behind cards on System. Test: `Live scroll of both System pages: nothing overlaps or hides.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
 | T-4478 | P1 - Trades page: Targets and stop first, then position; remove meaningless details; fill the empty middle | Claude | IN REVIEW | Owner 12 Dec: Targets and stop card first, then Position now, rest below. Gaps and empty middle column. Analyse every page as market and UX expert and arrange backend and UI accordingly. Test: `Open page shows ladder first; no empty column at 1024-1920.`. |
 | T-4479 | P1 - Trades: merge tabs and show the daily profit and loss calendar | Claude | IN REVIEW | Owner 12 Dec: merge Trades tabs; the calendar of earned or lost each day was not visible (hidden in a fold). Strategies and Holdings are one Book tab; the calendar is its own open card on History. Day review merge still open. Test: `History shows the calendar open; /trades?tab=holdings opens Book.`. |
-| T-4480 | P1 - Expert review of every page (market and UX): order cards by what the trader needs first | Codex | TODO | Owner 12 Dec: analyse all pages as market and UX expert, arrange backend and UI accordingly. Pages: Home, Ideas, Trades, Option chain, Charts, News, Research, System. Test: `One written review per page and fixes ticketed.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
+| T-4480 | P1 - Expert review of every page (market and UX): order cards by what the trader needs first | Codex | IN REVIEW | Owner 12 Dec: analyse all pages as market and UX expert, arrange backend and UI accordingly. Pages: Home, Ideas, Trades, Option chain, Charts, News, Research, System. Test: `One written review per page and fixes ticketed.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt Review result: no shared card-ordering bug found in source; the existing urgency framework already implements act-now / watch / info. Page notes: Home — act: Desk and current-day cards, then watch/market context; broad index map is reference; no missing field established. Ideas — action/review row and watch facts precede context; option-leg facts are reference; API field coverage not checked live. Trades — selected position Targets and stop then Position now; book-level context follows; selected trade facts remain the priority. Option chain — What to check now, positions/near-price changes, then reference readings; no needed field established from tests. Charts — own trades first in chart rail; chart is primary, overlays are context; no missing field established. News — Drishti, India, Insights, World; world headlines are lower urgency; existing jump links remain. Research — Find then idea record; old results are contextual; no missing field established. System — fixes/readiness, slow/services/jobs then safety and notifications; Chrome notification controls are informational. No source change: current code already carries these priorities and no safe additional rearrangement or backend field move was supported by checked fixtures. Not verified: live display, API values, all tabs/widths; this ticket branch is offline and the work brief forbids live stack access. Tests: t1474-urgency, t1829-urgency-desk, t2196-own-trades-first, t2449-research-page, ui-wp2-home, t2507-one-card-flow — 6 files, 41 passed. GUARDS/PRECHECK pending. |
 | T-4481 | P2 - News one page and System two pages | Claude | IN REVIEW | Owner 12 Dec: News tabs merged into one page with sections; System is Health (with logs) and Settings (with Kite). Deployed ad436bc7. Test: `Live: /news four sections; /system two tabs.`. |
 | T-4482 | P2 - Research: alerted triggers average -0.13% to close, worse than refused ones | Codex | TODO | Research, from the 7-week study (242 triggers): the filters pass the worst group. Study which filter keeps losers and which refused groups carry the edge; explain to owner in plain words. Test: `Written finding with numbers per refusal reason, re-run end of January.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
 | T-4483 | P2 - Re-test the news edge about end of January | Codex | TODO | First study: label direction +0.50% excess (t 2.3), strong +1.07% (n 18); sample small. Re-test with live paper tally. Test: `Report in plain words with n and t.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
@@ -230,7 +230,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4477 | 2026-12-12 |  |  |  |
 | T-4478 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4479 | 2026-12-12 |  | 2026-12-12 |  |
-| T-4480 | 2026-12-12 |  |  |  |
+| T-4480 | 2026-12-12 | 2026-12-12 | 2026-12-12 |  |
 | T-4481 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4482 | 2026-12-12 |  |  |  |
 | T-4483 | 2026-12-12 |  |  |  |
