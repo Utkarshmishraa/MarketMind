@@ -52,8 +52,10 @@ def test_a_spread_refusal_keeps_its_levels_and_is_a_silent_refused_paper_idea(st
     assert log["state"] == "REFUSED" and log["idea_id"] == idea["idea_id"]   # the lane's own walk follows it
     assert store.own_levels_open(before=base.DAY)[0]["idea_id"] == idea["idea_id"]
     # no alert, no sound, no Ready row: the one inbox row is still the information "Not alerted" row, without a price
-    inbox = base._rows(store, "SELECT status, title, payload_json FROM notification_inbox")
+    inbox = base._rows(store, "SELECT status, title, payload_json FROM notification_inbox WHERE category = 'OPTION_IDEA'")
     assert len(inbox) == 1 and inbox[0]["status"] == "ALERT_ONLY" and "entry" not in inbox[0]["title"]
+    # owner 12 Dec 2026: a refused option of a stock still tells the stock's cash plan, one watch notice
+    assert len(base._rows(store, "SELECT * FROM notification_inbox WHERE category = 'STOCK_IDEA'")) == 1
     assert json.loads(inbox[0]["payload_json"])["price"] is None
     assert base._rows(store, "SELECT * FROM alert_lifecycle") == []
 
@@ -92,7 +94,9 @@ def test_a_paper_only_family_is_recorded_silent_and_its_refused_setup_stays_a_re
     (idea,) = store.ideas(limit=10, events="full")
     assert paper_only.lane_paper(idea) and not paper_only.refused_paper(idea)
     assert session_outcomes.provenance(idea, "LIVE", None) == session_outcomes.LIVE   # a paper-mode row, as before
-    assert base._rows(store, "SELECT * FROM alert_lifecycle") == [] and base._rows(store, "SELECT * FROM alerts") == []
+    # no option alert; the stock's own watch notice (owner 12 Dec 2026) is the one row, and it is no buy call
+    assert base._rows(store, "SELECT * FROM alert_lifecycle") == []
+    assert {a["kind"] for a in base._rows(store, "SELECT kind FROM alerts")} <= {"STOCK_WATCH"}
 
 
 def test_a_paper_only_familys_refused_setup_is_a_refused_paper_row_with_no_alert(store):
@@ -101,7 +105,7 @@ def test_a_paper_only_familys_refused_setup_is_a_refused_paper_row_with_no_alert
     assert refused.state == "REFUSED" and refused.check["failed_check"] == "spread"
     (idea,) = store.ideas(limit=10, events="full")
     assert paper_only.refused_paper(idea) and session_outcomes.provenance(idea, "LIVE", None) == session_outcomes.REFUSED_PAPER
-    assert {(a["kind"], a["severity"]) for a in base._rows(store, "SELECT kind, severity FROM alerts")} == {("NOT_OFFERED", "info")}
+    assert {(a["kind"], a["severity"]) for a in base._rows(store, "SELECT kind, severity FROM alerts")} == {("NOT_OFFERED", "info"), ("STOCK_WATCH", "action")}
 
 
 def test_a_replay_sandbox_store_keeps_the_setup_facts_but_opens_no_idea(store):

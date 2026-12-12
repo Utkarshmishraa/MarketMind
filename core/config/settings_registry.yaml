@@ -12676,7 +12676,7 @@ settings:
   status: NOT_APPLICABLE
   enforcement: ENFORCED
   decided_by: USER
-  how_to_change: 'Owner decision pending: which machine-only file the ai service reads (none is mounted into ai today).'
+  how_to_change: 'Put DRISHTI_API_KEY=... in local-data/docker/drishti/drishti.env on this PC (mounted read-only into ai at /run/drishti since 11 Dec 2026), then restart ai.'
 - id: data.channel_watch_switch
   group: data
   source:
@@ -14289,6 +14289,18 @@ code_constants:
      reason: "T-3266: how long the options alert lane reuses its evening-list read and how long one close's bar reads may take; T-3701: the margin between the two confirming Desk passes a lane alert wakes (confirm_seconds itself is alerts.yaml lifecycle) and how long and how often a running worker pass is waited out; T-3740 (review A F-12): how long one lane run may run before the lane is reported stalled (a monitoring alert); T-3867: how often a close whose source could not be reached (a restart's first seconds) is run again, never past the next 1-minute close; plumbing with no trading value"}
   - {file: core/ideas/startup_sources.py, class: OPERATIONS, names: ["EVERY_S", "TRY_S", "READ_TRY_S"],
      reason: "T-3867: one start-up probe's bound and the pause between probes of a source (market data, the broker) that does not answer yet; T-4074: the longer bound of the probe that is a real read (market data's index list); the wait itself is bounded by startup_warm_seconds; plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/paper.py, name: WATCH_MIN_RISK_PCT, class: TRADING_VALUE, value: 1.0, status: UNCALIBRATED,
+     meaning: "Owner 11 Dec 2026: the least a stock watch notice's stop sits from its entry, in % of the price (about half a typical F&O stock's daily range); a house value, no source"}
+  - {file: core/ideas/ideas/option_lane/paper.py, name: WATCH_MAX_RISK_PCT, class: TRADING_VALUE, value: 2.0, status: UNCALIBRATED,
+     meaning: "Owner 11 Dec 2026: the most a stock watch notice's stop sits from its entry, in % of the price (a broken level far behind a big move is not the stop of a trade taken now); a house value, no source"}
+  - {file: core/ideas/ideas/option_lane/news_watch.py, name: STRONG_NET, class: TRADING_VALUE, value: 2, status: UNCALIBRATED,
+     meaning: "Owner 12 Dec 2026: stories net the same way (positives minus negatives of the vendor's labels) for a stock's news watch notice at the first close of the window, whatever the price did (the news is trusted for the first weeks); a house value, no source"}
+  - {file: core/ideas/ideas/option_lane/news_watch.py, name: CONFIRM_PCT, class: TRADING_VALUE, value: 0.5, status: UNCALIBRATED,
+     meaning: "Owner 12 Dec 2026: the % move since the open in the label's direction a single-story news name waits for before its watch notice; a house value, no source"}
+  - {file: core/ideas/ideas/option_lane/news_watch.py, name: NEW_NOTICE_UNTIL_MIN, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
+     meaning: "Owner 12 Dec 2026: no new news watch notice in the last minutes before the F&O close (a plan that cannot develop); a house value, no source"}
+  - {file: core/ideas/ideas/option_lane/news_watch.py, class: OPERATIONS, names: ["REFRESH_S"],
+     reason: "how often the stored news is read again: plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["PAPER_QUOTES_S"],
      reason: "Owner 11 Dec 2026: how long the quotes of signals that did not qualify (read only to score them on paper) may hold a close; plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/rereads.py, class: OPERATIONS, names: ["QUOTE_REREAD_S", "MAX_REREADS"],

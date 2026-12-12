@@ -269,7 +269,7 @@ function plainNewsCard(plan: CardPlan, now: number): GridCard {
   // T-4050: a list card scrolls inside its body (layout.json grid.bodyMaxVh, elastic down to bodyMinVh) so no list card
   // stretches its column past the others; a card with nothing for this choice keeps its place, calm (no urgency word)
   const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count, calm: !plan.count,
-    scroll: Boolean(plan.rows?.length || plan.stories?.length)};
+    scroll: false};   // owner 12 Dec 2026: no scroll bar inside a news card; the card grows and the page scrolls
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
   if (plan.rows?.length) {
@@ -304,7 +304,7 @@ export function firstAnswerStatus({feedPending, feedError, world = false, minePe
   return feedPending || (!world && (minePending || heldPending)) ? 'loading' : 'ok';
 }
 
-export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' | 'world'; symbol?: string}) {
+export default function NewsBoard({tab = 'india', symbol = '', embedded = false}: {tab?: 'india' | 'world'; symbol?: string; embedded?: boolean}) {
   const focus = symbol.trim().toUpperCase();
   const focusName: string = (focus && indexEntry(focus)?.label) || focus;   // an index reads by its name, never its code
   const client = useQueryClient();
@@ -424,7 +424,7 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
     onRefresh={refresh} refreshing={busy} refreshDisabled={first.isPending || busy}
     onMore={() => setOffsets((list) => (list.includes(feed.nextOffset) ? list : [...list, feed.nextOffset]))}
     moreLabel={loadingMore ? 'Loading…' : feed.hasMore ? 'Load more' : 'All loaded'} moreDisabled={loadingMore || !feed.hasMore} error={refreshError}
-    focus={focus} allHref={world ? '/news?tab=world' : '/news'} world={world} filterCount={filterCount(filters)}
+    focus={focus} allHref={'/news'} world={world} filterCount={filterCount(filters)}
     filters={<NewsFilters value={filters} onChange={setFilter} />} />;
   const failedRead = (id: string, what: string, read: {data?: unknown; dataUpdatedAt: number; refetch: () => unknown}, hasData = Boolean(read.data)): NewsReadFailure =>
     ({id, what, at: read.dataUpdatedAt, hasData, retry: () => read.refetch()});
@@ -454,10 +454,11 @@ export default function NewsBoard({tab = 'india', symbol = ''}: {tab?: 'india' |
   const briefKind = closed ? 'aftermarket' : 'premarket';
   const brief: GridCard[] = world || focus || access === 'tester' || planInput.status !== 'ok' ? []
     : [{id: 'brief', title: briefTitle(briefKind), urgency: 'info', body: <Brief kind={briefKind} />}];
+  const Screen = embedded ? 'section' : 'main';   // Owner 12 Dec 2026: the News page is one page; its boards sit in sections
   return (
-    <main className={own.screen} data-page="news" data-tab={tab}>
-      <h1 className="ui-sr">{label}</h1>
+    <Screen className={own.screen} data-page={embedded ? undefined : 'news'} data-tab={tab}>
+      {embedded ? null : <h1 className="ui-sr">{label}</h1>}
       <PageLayout label={label} kpis={world ? worldKpis(kpis, bodies, kpiInput) : kpis} top={top} cards={[...brief, ...plans.map((p) => toCard(p, now, failuresFor(p), ['other', 'mine'].includes(p.id) ? holdingsNote : null, updating))]} />
-    </main>
+    </Screen>
   );
 }

@@ -210,6 +210,7 @@ flowchart LR
 - **Index option expiry** settles at 15:30. The cash-market closing auction for F&O stocks runs 15:15-15:35, and
   derivatives trade to 15:40, from 3 Aug 2026 per NSE CMTR/74466 and FAOP/74467 (`543472879:docs/designs/T-360-session-schedule.md`).
 - **ai** reads core's public HTTP API (evidence only, after decisions are final) and never writes trading state.
+- **ai** key folder (11 Dec 2026): `local-data/docker/drishti/` is bind-mounted read-only into ai at `/run/drishti` and holds only the Drishti key file `drishti.env` (`DRISHTI_API_KEY=...`, named by `AIAD_DRISHTI_ENV_FILE`); the compose switch names are `AIAD_*`, as the code reads them (they had been written `AI_*`, so Drishti never fetched).
 - **ai** switches (compose env of the ai service): `AIAD_ANALYSIS_PROVIDERS=local` (Qwen on the owner's Ollama), `AIAD_NEWS_EMBED_BESIDE_MODEL=1`, the Drishti news run (`AIAD_NEWS_DRISHTI=1`, once a day, credit-guarded with a 700 reserve; fails closed until the key file is mounted), and since 20 Nov 2026 `AIAD_CHANNEL_WATCH=1` (T-4238: the studied channel's posts arrive from the owner's DOM-only Chrome extension through ideas' token-checked ingest route, only inside the session's watch window; nothing arrives until the extension is paired; no Telegram bot, token or login exists).
 
 ## 4. Stores and writers
@@ -815,7 +816,7 @@ inventory test):
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Web Next.js pages | 13 | — | web client views |
+| Web Next.js pages | 12 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 70 declarations | Server |
 | Orchestrator FastAPI | — | 159 declarations | Orchestrator |

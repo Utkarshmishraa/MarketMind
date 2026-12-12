@@ -11,7 +11,7 @@ import {renderWithQuery} from './support/render-query.jsx';
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
 const {ClosedFileView} = await import('../components/trades/TradeFile.jsx');
-const {tradesCards, BOOK_PREFIX} = await import('../components/trades/TradesPage.jsx');
+const {tradesCards} = await import('../components/trades/TradesPage.jsx');
 const {WhatChangedBody, splitByTrade} = await import('../components/changes/WhatChanged.jsx');
 const {executionOf} = await import('../components/trades/execution.js');
 
@@ -111,11 +111,16 @@ describe('the Trades page order with a closed trade selected', () => {
   const view = {parts: {open: {rows: []}, closed: {rows: [ROW]}, notes: null}};
   const cards = tradesCards({view, selected: {kind: 'closed', row: ROW}, now: NOW, canTrack: true});
 
-  it('leads with the selected trade; every other card is about your whole book and says so in its name', () => {
+  it('leads with the selected trade; whole-book facts stay under one closed fold', () => {
     expect(cards[0]).toMatchObject({id: 'trade', title: 'Trade file', lead: true});
-    const rest = cards.slice(1);
-    expect(rest.map(c => c.id)).toEqual(['alerts', 'what-changed', 'portfolio-risk', 'scenario', 'your-day']);
-    for (const c of rest) expect(c.title.startsWith(`${BOOK_PREFIX} · `)).toBe(true);
+    expect(cards.map(c => c.id)).toEqual(['trade', 'alerts', 'book-rest']);
+    expect(cards[1].title).toBe('Alerts for this position');
+    const fold = cards[2].body;
+    expect(fold.type).toBe('details');
+    expect(fold.props.open).toBeUndefined();
+    expect(fold.props.children[1].map(c => c.props['data-testid'])).toEqual([
+      'book-rest-book-alerts', 'book-rest-what-changed', 'book-rest-portfolio-risk', 'book-rest-scenario', 'book-rest-your-day',
+    ]);
   });
 
   it('with no trade selected the page keeps its old order and card names', () => {

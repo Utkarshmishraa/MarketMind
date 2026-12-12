@@ -1,5 +1,7 @@
 /* Owner 8 Nov 2026 (Trades rebuild): the one Trades page. Colours are the shared tokens only (ui-tokens). */
 .scope { color: var(--text); font-family: var(--font-sans); font-size: var(--f14); line-height: 1.42; height: 100%; min-height: 0; }
+.stack, .stack > * { height: auto; }   /* owner 12 Dec 2026: the Book tab's two views stack at their content's height */
+.stack :global(.ui-page) { height: auto; overflow: visible; }
 .scope *, .scope *::before, .scope *::after { box-sizing: border-box; }
 :where(.scope) button, :where(.scope) select, :where(.scope) input { font: inherit; color: inherit; }
 .scope input, .scope select { background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-control); padding: 1px 6px; min-height: var(--ctl-h); }

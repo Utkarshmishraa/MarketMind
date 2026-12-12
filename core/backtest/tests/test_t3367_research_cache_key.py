@@ -33,12 +33,26 @@ def _futures_costs_raised(costs: dict) -> dict:
 def test_a_cost_change_reruns_the_development_and_an_unrelated_cost_does_not(tmp_path, data):
     registry, costs = _registry(tmp_path, [_row()]), load_costs()
     first = _night(tmp_path, data, registry, costs)["rules"][0]
-    assert first["development_reused"] is False and set(first["development_inputs"]) == {"costs", "bars", "code"}
+    assert first["development_reused"] is False   # the toy universe holds NIFTY, so it is graded against the option too
+    assert set(first["development_inputs"]) == {"costs", "bars", "code", "option_model"}
     unrelated = copy.deepcopy(costs)
     unrelated["equity_delivery"] = {**unrelated["equity_delivery"], "t3367_unread": 1}   # a futures row never reads delivery costs
     assert _night(tmp_path, data, registry, unrelated)["rules"][0]["development_reused"] is True
     changed = _night(tmp_path, data, registry, _futures_costs_raised(costs))["rules"][0]
     assert changed["development_reused"] is False and changed["development_rerun_because"] == ["costs"]
+
+
+def test_a_row_graded_as_an_option_reruns_when_the_option_model_changes(monkeypatch):
+    from backtest.research import grading
+    for name in ("costs_digest", "bars_digest", "code_digest"):
+        monkeypatch.setattr(rr, name, lambda *a: "x")
+    monkeypatch.setattr(rr, "rule_symbols", lambda row, data: row["universe"])
+    index = {"costs": "futures", "universe": ["NIFTY 50"], "detector": "m:f"}
+    first = rr.dev_inputs(index, None, {})
+    assert "option_model" in first
+    assert "option_model" not in rr.dev_inputs({**index, "universe": ["AAA"]}, None, {})   # a stock research row: no option charged
+    monkeypatch.setattr(grading, "DELTA", 0.6)
+    assert rr.dev_inputs(index, None, {})["option_model"] != first["option_model"]
 
 
 def test_changed_development_bars_rerun_and_a_bar_after_the_split_does_not(tmp_path, data):

@@ -150,6 +150,12 @@ def test_an_index_rule_is_charged_an_option_round_trip_and_a_stock_research_row_
     one_sd = 100 * g.OPTION_MODEL["NIFTY"]["vol"] * math.sqrt(1 / 365)
     _, at_sd = g.option_cost_pct("NIFTY 50", 25000.0, date(2026, 6, 1), 1.0, costs, move_pct=one_sd)
     assert at_sd["gamma_credit_pts"] == pytest.approx(at_sd["theta_pts"], rel=0.15)
+    # 12 Dec 2026: a large move never breaks the option's bounds (the old 0.5 x gamma x move^2 credit paid a PROFIT on a big loss)
+    premium = 0.4 * g.OPTION_MODEL["NIFTY"]["vol"] * 25000 * math.sqrt(g.OPTION_MODEL["NIFTY"]["days_to_expiry"] / 365) / g.DELTA / 25000 * 100
+    for move in (-30.0, -10.0, -3.0, 3.0, 10.0, 30.0):
+        cost, _ = g.option_cost_pct("NIFTY 50", 25000.0, date(2026, 6, 1), 1.0, costs, move_pct=move)
+        net = move - cost
+        assert net >= -premium - 0.1 and net <= 2 * max(move, 0.0), (move, net)   # in delta-0.5 units; charges and spread on top
     stock = rr.priced(row, [{**ev, "symbol": "RELIANCE", "level": 1400.0, "entry_price": 1400.0, "exit_price": 1401.4}], costs, charge="traded")[0]
     assert stock["cost_pct"] == stock["traded_cost_pct"] == pytest.approx(rr.cost_pct(row, ev, costs, {}))
     assert "option round trip" in rr.traded_basis(row) and "UNCALIBRATED" in rr.traded_basis(row)

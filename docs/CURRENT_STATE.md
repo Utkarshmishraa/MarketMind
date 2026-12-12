@@ -8,25 +8,25 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `3bc8a7a6` | 11 Dec 16:55 IST | deploy/gate of 3bc8a7a6, check passed |
-| broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
-| collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
-| jobs | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
-| market-data | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
-| trades | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
-| web | `22c34b04` | 11 Dec 22:02 IST | deploy/gate of 22c34b04, check passed |
+| ai | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| broker | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| collector | `b480bf51` | 12 Dec 12:29 IST | deploy collector b480bf51, check passed |
+| ideas | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| jobs | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| market-data | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| trades | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| web | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
-- 11 Dec 22:29 IST · `d7381511` · deployed (ideas,jobs), check passed · ideas,jobs at d7381511; no ticket names this commit
-- 11 Dec 22:03 IST · `22c34b04` · deployed (jobs), check passed · jobs at 22c34b04; no ticket names this commit
-- 11 Dec 22:02 IST · `22c34b04` · deployed (ideas,web), check passed · ideas,web at 22c34b04; no ticket names this commit
-- 11 Dec 21:18 IST · `928ed4c5` · deployed (ideas), check passed · ideas at 928ed4c5; no ticket names this commit
-- 11 Dec 20:06 IST · `4c6c4292` · deployed (ideas,market-data,jobs,trades), check passed · ideas,market-data,jobs,trades at 4c6c4292; no ticket names this commit
+- 12 Dec 12:29 IST · `b480bf51` · collector deployed, check passed · collector at b480bf51; no ticket names this commit
+- 12 Dec 12:28 IST · `b480bf51` · deployed, check passed · T-4476, T-4477, T-4480
+- 12 Dec 12:09 IST · `62a45877` · deployed, check passed · T-4492
+- 12 Dec 09:36 IST · `f126d514` · deployed (web), check passed · web at f126d514; no ticket names this commit
+- 12 Dec 07:55 IST · `d020478a` · deployed (ideas,web), check passed · ideas,web at d020478a; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (24):
+**Open P0/P1 tickets** (40):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (in review): Checklist on every idea card
@@ -52,15 +52,18 @@
 - T-4448 P1 (todo): Review: Code review of trades, market data and news (core/trades, core/market_data, ai/)
 - T-4464 P1 (in review): Cash stock ideas lose: the target is half the risk
 - T-4465 P1 (in review): Why every index put idea lost on 11 Dec (replay)
+- T-4469 P1 (in review): Drishti key, 07:30 trading-day fetch, one fetch done 12 Dec
+- … and 15 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
 - T-4397 (todo): Compact the Docker disk after the close
 - T-4400 (todo): Send an export of Arjun's chat
 
-**In-session checks pending** (1; open tickets whose notes say Monday or in session):
+**In-session checks pending** (2; open tickets whose notes say Monday or in session):
 
 - T-4440 (todo): Review: News
+- T-4475 (in progress): Home: evening list picks show their news and live status
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in

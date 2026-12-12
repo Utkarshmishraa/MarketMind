@@ -131,11 +131,11 @@ describe('News: the same cards in the same places for every answer and every cho
     expect(firstAnswerStatus({feedPending: true, feedError: true})).toBe('error');
   });
 
-  it('list cards scroll inside their body (elastic); a card with nothing is calm', () => {
+  it('list cards grow, no scroll inside the card (owner 12 Dec 2026); a card with nothing is calm', () => {
     const plan = newsCardPlan(groupBySymbol(list, mine), ok);
     const cards = plan.map((p) => toCard(p, NOW));
     expect(cards.find((c) => c.id === 'market-companies')).toMatchObject({scroll: false, calm: true});
-    expect(cards.find((c) => c.id === 'market-economy')).toMatchObject({scroll: true, calm: false});
+    expect(cards.find((c) => c.id === 'market-economy')).toMatchObject({scroll: false, calm: false});
   });
 
   it('T-3945: a search keeps your stock in Your trades and holdings with the matching story count', () => {

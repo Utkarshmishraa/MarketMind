@@ -9,7 +9,7 @@ import {renderToStaticMarkup} from 'react-dom/server';
 
 vi.mock('next/navigation', () => ({usePathname: () => '/trades', useRouter: () => ({push: () => {}}),
   useSearchParams: () => new URLSearchParams('')}));
-const {TradeAlertsView, quietRows, withQuiet} = await import('../components/trades/history/DayAndAlerts.jsx');
+const {TradeAlertsView, alertsForPosition, quietRows, withQuiet} = await import('../components/trades/history/DayAndAlerts.jsx');
 
 const NOW = Date.parse('2026-11-17T11:30:00+05:30');
 const text = html => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -51,5 +51,15 @@ describe('T-3922 the quiet targets are on the Alerts on your trades card', () =>
     const html = renderToStaticMarkup(<TradeAlertsView feed={{error: 'no answer'}} now={NOW} quiet={QUIET} />);
     expect(text(html)).toContain('could not be read just now');
     expect(text(html)).toContain('Target 3 reached');
+  });
+  it('Open filters both fired and quiet alerts by the selected position_id from the response', () => {
+    const other = {...FEED.data.alerts[0], event_id: 'e2', position_id: 'p2', display_name: 'BANKNIFTY DEC FUT'};
+    const feed = {...FEED, data: {...FEED.data, alerts: [...FEED.data.alerts, other]}};
+    const quiet = {...QUIET, rows: [...QUIET.rows, {...QUIET.rows[0], id: 'p2:TARGET_2_HIT', position_id: 'p2', name: 'BANKNIFTY DEC FUT'}]};
+    expect(alertsForPosition(feed, 'p1').data.alerts.map(a => a.event_id)).toEqual(['e1']);
+    const html = renderToStaticMarkup(<TradeAlertsView feed={feed} now={NOW} quiet={quiet} positionId="p1" />);
+    expect(html).toContain('NIFTY 17th w NOV 25000 CE');
+    expect(html).not.toContain('BANKNIFTY DEC FUT');
+    expect((html.match(/data-testid="pt-alert"/g) || []).length).toBe(3);
   });
 });

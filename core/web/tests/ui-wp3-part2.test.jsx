@@ -22,7 +22,7 @@ describe('TO4 / TO7 / TO8 / TO12 / TO13: Trades › Open', () => {
     expect(g).toMatchObject({value: '₹0', change: 'no best point today', reason: undefined});
   });
   it('one "how to read this" on the Position now card', () => {
-    const [card] = tradesCards({view: {parts: {}}, selected: {kind: 'open', row: {id: 'p'}}, now: 0});
+    const card = tradesCards({view: {parts: {}}, selected: {kind: 'open', row: {id: 'p'}}, now: 0}).find(c => c.id === 'trade');
     expect(card).toMatchObject({id: 'trade', help: POSITION_HELP});
   });
   it('levels at the same price are one rung, the stop first; milestones are their own kind', () => {

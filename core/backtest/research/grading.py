@@ -23,6 +23,7 @@ label, never a gate on an alert (D-013). Method audit: local-data/reviews/2026-1
 from __future__ import annotations
 
 import hashlib
+import inspect
 import math
 from datetime import date
 
@@ -44,9 +45,9 @@ OPTION_MODEL = {
 DELTA = 0.5
 SESSION_YEARS = 1 / 365    # a session counts one calendar day of decay (setup_tuning.theta_cost_r's convention)
 OPTION_BASIS = ("option round trip (the instrument alerted): charges on the trade date's schedule + the measured half-spread both sides "
-                "(friction table, Kite quotes) + theta over the hold less the convexity the trade's own move earns (0.5 x gamma x move^2), "
-                "the move read at delta 0.5; premium = 0.4 x vol x spot x sqrt(T) (Brenner and Subrahmanyam 1988); vol, days to expiry and "
-                "lot UNCALIBRATED; a second-order approximation, not a priced option")
+                "(friction table, Kite quotes) + theta over the hold less the convexity the trade's own move earns (the ATM option repriced "
+                "by Black-Scholes, so a loss never exceeds the premium), the move read at delta 0.5; premium = 0.4 x vol x spot x sqrt(T) "
+                "(Brenner and Subrahmanyam 1988); vol, days to expiry and lot UNCALIBRATED; a model price, not a traded option")
 
 
 # ------------------------------------------------------------------------------------------------- moments of a daily series
@@ -188,25 +189,36 @@ def option_class(symbol: str) -> str:
     return got if got in OPTION_MODEL else "STOCK"
 
 
+def option_model_digest() -> str:
+    """sha256 (16 hex) of the option round-trip model's source and constants: a saved development figure checked against it reruns when
+    either changes (this module is outside a rule's own code digest)."""
+    text = inspect.getsource(option_cost_pct) + repr((OPTION_MODEL, DELTA, SESSION_YEARS, OPTION_BASIS))
+    return hashlib.sha256(text.replace("\r\n", "\n").encode()).hexdigest()[:16]
+
+
 def option_cost_pct(symbol: str, spot: float, day: date, sessions_held: float, costs: dict, memo: dict | None = None,
                     move_pct: float | None = None) -> tuple[float, dict]:
     """(one ATM option round trip as % of the underlying, its parts in underlying points with what each rests on). The spread part is 0 and
     says UNMEASURED when the friction table has no figure for the class; charges UNAVAILABLE give nan (the trade is then left out, as the
     futures path leaves a trade it cannot price).
 
-    ``move_pct``: the trade's own move of the underlying (its gross %). The trade's gross is read at delta 0.5, so the option's convexity
-    is credited for that move, 0.5 x gamma x move^2 (gamma of the ATM option, N'(0) / (spot x vol x sqrt(T))): charging theta without it
-    would charge the option's time value and never pay its convexity (in expectation the two cancel when the move matches the implied vol).
-    The second-order (delta-gamma-theta) reading of an option's result; a stated approximation, not a priced option."""
+    ``move_pct``: the trade's own move of the underlying (its gross %, positive when it went the trade's way). The trade's gross is read
+    at delta 0.5, so the option is credited for that move by REPRICING the ATM option (``shared.contracts.option_facts.bs_price``, same vol,
+    rate 0) instead of charging theta alone (in expectation the two cancel when the move matches the implied vol). A bought option never
+    loses more than its premium and never gains more than the underlying moved: until 12 Dec 2026 the credit was 0.5 x gamma x move^2,
+    which is unbounded and turned a large move AGAINST the trade into a profit."""
     base = _option_base(symbol, spot, day, sessions_held, costs, memo)
     pct, parts = base
     if move_pct is None or not math.isfinite(pct):
         return base
-    model, s = OPTION_MODEL[option_class(symbol)], float(spot)
-    t0 = model["days_to_expiry"] / 365
-    gamma = 0.3989422804014327 / (s * model["vol"] * math.sqrt(t0))
-    move = abs(float(move_pct)) / 100 * s
-    credit = 0.5 * gamma * move * move / DELTA
+    from shared.contracts.option_facts import bs_price
+    model, s, m = OPTION_MODEL[option_class(symbol)], float(spot), float(move_pct) / 100
+    t0, vol = model["days_to_expiry"] / 365, model["vol"]
+    premium = bs_price(s, s, t0, vol, 0.0, "CE")
+    change = bs_price(s * max(1 + m, 1e-9), s, t0, vol, 0.0, "CE") - premium   # the price effect of the move alone
+    theta = parts["theta_pts"] * DELTA
+    pnl = max(change - theta, -premium)   # the option's own result before charges and spread: never below the premium paid
+    credit = (pnl + theta) / DELTA - m * s
     return pct - credit / s * 100, {**parts, "gamma_credit_pts": round(credit, 3)}
 
 

@@ -25,12 +25,12 @@ const chars = (tabs) => tabs.reduce((n, t) => n + t.label.length, 0);
 const labels = (tabs) => tabs.map((t) => t.label);
 
 describe('T-2574 the page tabs fit the header; the rest are in a More menu', () => {
-  const SYSTEM_VIEWS = ['', 'view=kite', 'view=setup'];
+  const SYSTEM_VIEWS = ['', 'view=setup'];
 
   it('System keeps the open tab and every tab that still fits, in order; the rest fold into More', () => {
     // T-3409 (owner 12 Nov 2026): three System pages, so the row fits and nothing folds
     const health = foldTabs(pageTabs('/system', '', true));
-    expect(labels(health.shown)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);
+    expect(labels(health.shown)).toEqual(['Health', 'Settings', 'Dev board']);
     expect(health.more).toEqual([]);
     // a row that does not fit keeps the open tab, then each tab that still fits after the More button's own characters
     const long = [...pageTabs('/system', 'view=setup', true), {href: '/x', label: 'An extra tab with a much longer name than fits', active: false}];
@@ -54,12 +54,12 @@ describe('T-2574 the page tabs fit the header; the rest are in a More menu', () 
 
   it('the header draws the folded tabs behind one More button, not as tabs in the row', () => {
     // a tab row that does not fit (the System tabs plus one long extra): the extra folds behind More
-    const extra = {href: '/system?view=extra', label: 'An extra tab with a long name', active: false};
+    const extra = {href: '/system?view=extra', label: 'An extra tab with a name so long that it cannot fit the header row beside the others', active: false};
     const html = renderToStaticMarkup(<Strip pages={[{href: '/system', label: 'System', active: true}]} tabs={[...pageTabs('/system', '', true), extra]}
       now={NOW} pollMs={1000} />);
     expect(html).toContain('data-testid="page-tabs-more"');
-    expect(html).toContain('aria-label="More tabs: An extra tab with a long name"');
-    expect(html).not.toMatch(/class="ui-tab"[^>]*>An extra tab with a long name</);
+    expect(html).toContain('aria-label="More tabs: An extra tab with a name so long that it cannot fit the header row beside the others"');
+    expect(html).not.toMatch(/class="ui-tab"[^>]*>An extra tab with a name so long that it cannot fit the header row beside the others</);
     const backtest = renderToStaticMarkup(<Strip pages={[]} tabs={pageTabs('/research', '', true)} now={NOW} pollMs={1000} />);
     expect(backtest).not.toContain('page-tabs-more');
   });

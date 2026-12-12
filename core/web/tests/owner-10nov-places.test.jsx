@@ -55,17 +55,26 @@ describe('Trades: each thing at its old place', () => {
   const view = {parts: {results: {state: 'ok', performance: {net: 1000}}, kite: {state: 'ok'}}};
   const open = {kind: 'open', row: {id: 'p1', name: 'NIFTY NOV 25000 PE'}};
   const history = {period: 'month', setPeriod() {}, data: null, error: '', at: null, retry() {}};
-  it('Today: the selected trade only with its own facts (the check against Kite is the list\'s folded footer)', () => {
-    const ids = tradesCards({view, selected: open, now: NOW, history, tab: 'today'}).map(c => c.id);
-    expect(ids).toEqual(['trade', 'targets', 'alerts', 'portfolio-risk', 'scenario', 'your-day']);   // UI spec TO6: the ladder is its own card   // owner 13 Nov 2026: Alerts on your trades right below the Pullback read; T-3528: Portfolio risk under them; T-3771: What if under it
+  it('Today: selected position facts lead; whole-book cards stay in one closed fold', () => {
+    const cards = tradesCards({view, selected: open, now: NOW, history, tab: 'today'});
+    expect(cards.map(c => c.id)).toEqual(['targets', 'trade', 'alerts', 'book-rest']);
+    const rest = cards[3].body;
+    expect(rest.type).toBe('details');
+    expect(rest.props['data-testid']).toBe('book-rest-fold');
+    expect(rest.props.open).toBeUndefined();
+    const sections = rest.props.children[1];
+    // every other position's alert stays reachable in the fold
+    expect(sections.map(s => s.props['data-testid'])).toEqual(['book-rest-book-alerts', 'book-rest-portfolio-risk', 'book-rest-scenario', 'book-rest-your-day']);
+    expect(cards[2].title).toBe('Alerts for this position');
   });
   it('History: one view at a time, Performance (the default) or the journal, as the old page', () => {
     const perf = tradesCards({view, selected: open, now: NOW, history, tab: 'history'}).map(c => c.id);
     // T-3420 (13 Nov): the system's shadow GTT plan vs your own exits, beside the last 30 days
     // T-3760 (18 Nov): your record per kind of trade, right after the last 30 days
-    expect(perf).toEqual(['results', 'record-by-kind', 'gtt-vs', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // UI spec TH8: one grid   // owner 11 Nov: Trades in a range (the old From / To); T-3397 (owner 12 Nov): Kite's charges check on History
+    expect(perf).toEqual(['results', 'record-by-kind', 'ideas-day-review', 'gtt-vs', 'calendar', 'performance','gave-back', 'fix', 'checks', 'day-review', 'charges', 'range', 'notes', 'journal', 'import']);   // owner 12 Dec: day review joins History
   });
   it('the header has the History tab again', () => {
-    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Day review', 'Strategies', 'Holdings']);   // T-3527: + Strategies; owner 19 Nov: + Day review
+    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Book']);
+    expect(PAGE_TABS.trades.find(t => t.alias === 'tab=day')).toMatchObject({href: '/trades?tab=history', label: 'History'});
   });
 });

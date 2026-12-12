@@ -86,6 +86,8 @@ function sharedCards(account) {
 function periodCards(history, fallback, schedule) {
   const label = (PERIODS.find(([k]) => k === history.period) || [])[1] || '';
   return [
+    // owner 12 Dec 2026 ("unable to see the calendar of what I earned or lost each day"): open, right under the 30 days
+    {id: 'calendar', title: 'Profit and loss by day', w: 2, lead: true, body: needs(history, d => <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />)},
     {id: 'performance', title: 'Performance', w: 2, body: <PerformanceBody history={history} fallback={fallback} />},
     {id: 'gave-back', title: 'Gave back by session', body: needs(history, d => <GaveBack record={d.gave_back} />)},
     {id: 'fix', title: `What to fix · ${label}`, body: needs(history, d => <>
@@ -93,7 +95,7 @@ function periodCards(history, fallback, schedule) {
       {folded('Review checks and evidence', 'fix', <FixList fixes={d.fixes} findings={d.behaviour} />)}</>)},
     // UI spec TH2 (16 Nov: Rule adherence, Trade R buckets and Calendar were near-empty cards of one folded link each):
     // ONE "Checks" card, a row per check with its count, each table folded under its row as before
-    {id: 'checks', title: `Checks · ${label}`, w: 2, body: needs(history, d => <div data-testid="history-checks">{checkRows(d).map(r =>
+    {id: 'checks', title: `Checks · ${label}`, w: 2, body: needs(history, d => <div data-testid="history-checks">{checkRows(d).filter(r => r.id !== 'calendar').map(r =>
       <div key={r.id} data-check={r.id}>{folded(`${r.label} · ${r.count}`, r.id, r.id === 'adherence' ? <Adherence rows={d.adherence} />
         : r.id === 'r-buckets' ? <RBuckets buckets={d.r_buckets} />
           : <TradingCalendar period={d.period} schedule={schedule} calendar={d.booked_calendar} />)}</div>)}</div>)},

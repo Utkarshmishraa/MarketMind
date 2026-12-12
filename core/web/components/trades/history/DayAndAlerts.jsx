@@ -71,10 +71,17 @@ const WORDS = {nameOf: tradingsymbol => kiteDisplayName({tradingsymbol}), wordOf
  *  service keeps every target after the first quiet on purpose (one target alert a session), so those never reach the
  *  alert feed. The view's `quiet` part lists them; here they become rows of this card: time, contract, "Target 2
  *  reached", marked quiet (no sound, nothing to acknowledge). Pure. */
-export function quietRows(part) {
+export function quietRows(part, positionId = null) {
   const rows = part && part.state === 'ok' && Array.isArray(part.rows) ? part.rows : [];
-  return rows.filter(r => r && r.at).map(r => ({id: `quiet-${r.id}`, time: istClock(r.at) || '—', name: r.name || r.symbol || 'your position',
+  return rows.filter(r => r && r.at && (positionId == null || String(r.position_id ?? '') === String(positionId)))
+    .map(r => ({id: `quiet-${r.id}`, time: istClock(r.at) || '—', name: r.name || r.symbol || 'your position',
     what: `Target ${r.n} reached${typeof r.level === 'number' ? ` at ${price(r.level)}` : ''}`, tone: 'calm', quiet: true, why: r.why || ''}));
+}
+
+/** Keep the server's response shape; Open can narrow the shared feed by its documented position_id. */
+export function alertsForPosition(feed, positionId = null) {
+  if (positionId == null || !Array.isArray(feed?.data?.alerts)) return feed;
+  return {...feed, data: {...feed.data, alerts: feed.data.alerts.filter(a => a && String(a.position_id ?? '') === String(positionId))}};
 }
 
 /** The feed's rows and the quiet ones, newest first (both are today's, so the IST clock orders them). */
@@ -82,15 +89,15 @@ export function withQuiet(rows, quiet) {
   return [...rows, ...quiet].map((r, i) => [r, i]).sort((a, b) => (a[0].time < b[0].time ? 1 : a[0].time > b[0].time ? -1 : a[1] - b[1])).map(([r]) => r);
 }
 
-export function TradeAlertsView({feed, now, quiet = null}) {
-  const v = tradeAlertLines(feed, now, WORDS);
-  const silent = quietRows(quiet);
+export function TradeAlertsView({feed, now, quiet = null, positionId = null}) {
+  const v = tradeAlertLines(alertsForPosition(feed, positionId), now, WORDS);
+  const silent = quietRows(quiet, positionId);
   // the feed not read: the quiet rows (the trades service's own) still show, under the line that says so
   const rows = v.state === 'ok' ? withQuiet(v.rows, silent) : silent;
   return <div data-testid="pt-alerts" data-state={v.state}>
     {v.state === 'loading' ? <p className={styles.dim}>Reading alerts…</p>
-      : v.state === 'unavailable' ? <p className={styles.warn}>The alerts on your trades could not be read just now; the header reads them again on its next refresh. Never read this as &quot;no alert&quot;.</p>
-        : !rows.length ? <div data-testid="pt-alerts-empty"><EmptyState state="none" title="No alert on your trades today" today
+      : v.state === 'unavailable' ? <p className={styles.warn}>The alerts {positionId == null ? 'on your trades' : 'for this position'} could not be read just now; the header reads them again on its next refresh. Never read this as &quot;no alert&quot;.</p>
+      : !rows.length ? <div data-testid="pt-alerts-empty"><EmptyState state="none" title={positionId == null ? 'No alert on your trades today' : 'No alert on this position today'} today
           reason="An alert shows here when an open trade nears its stop or target, or its exit time comes." /></div> : null}
     {rows.length ? <ul className={styles.alertList}>{rows.map(r => <li key={r.id} data-testid="pt-alert" data-tone={r.tone} data-quiet={r.quiet ? 'true' : undefined}
       title={r.quiet ? r.why || undefined : undefined}>
@@ -101,6 +108,6 @@ export function TradeAlertsView({feed, now, quiet = null}) {
   </div>;
 }
 
-export function TradeAlerts({now, quiet = null}) {
-  return <TradeAlertsView feed={useMonitorFeed()} now={now} quiet={quiet} />;
+export function TradeAlerts({now, quiet = null, positionId = null}) {
+  return <TradeAlertsView feed={useMonitorFeed()} now={now} quiet={quiet} positionId={positionId} />;
 }

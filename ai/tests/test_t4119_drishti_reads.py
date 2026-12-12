@@ -121,10 +121,14 @@ def test_a_company_read_counts_the_labels_weighs_the_recent_and_says_lean_and_st
     assert infy["stories"] == 4 and infy["counts"] == {"positive": 0, "negative": 4, "neutral": 0}
     assert infy["weighted_score"] == -1.0 and infy["lean"] == "negative" and infy["strong"] is True
     assert infy["text"].startswith("4 stories in 3 days: 4 negative, newest ")
+    assert infy["articles"][0]["title"].startswith("INFY story number ")
+    assert infy["articles"][0]["sentiment"] == "negative" and infy["articles"][0]["age"].endswith("ago")
+    assert len(infy["articles"]) == reads.STORY_PREVIEW_LIMIT
     assert sbin["lean"] == "negative" and sbin["strong"] is False                  # 3 of 4 negative: a lean, not strong (-0.5)
     assert -0.6 < sbin["weighted_score"] < -0.4
     assert tcs["stories"] == 1 and tcs["lean"] is None and tcs["text"].startswith("1 story in 3 days: 1 positive")
     assert body["names"]["ITC"]["stories"] == 0 and body["names"]["ITC"]["text"] is None      # 14 Nov is outside 3 days
+    assert body["names"]["ITC"]["articles"] == []
     assert body["names"]["NOSTORY"]["lean"] is None and body["credits"] == 0 and body["label"] == di.LABEL
 
 

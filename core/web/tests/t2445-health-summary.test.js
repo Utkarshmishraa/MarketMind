@@ -146,24 +146,25 @@ describe('T-2445 health summary', () => {
 describe('T-2445 System tabs', () => {
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages", like Backtest): three pages, not seven tabs; every old
   // address lands on its new page and card; System › AI is the AI page (/ai)
-  it('three pages: Health, Kite and accounts, Setup (then Logs and the local Dev board); every old address lands on its new home', () => {
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);   // T-3414: + Logs
+  it('two pages: Health (with the logs) and Settings (with Kite and accounts), then the local Dev board; every old address lands on its new home', () => {
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Settings', 'Dev board']);   // owner 12 Dec 2026
     expect(pageNameFor('/system', 'view=setup')).toBe('System · Settings');
     expect(viewOf('setup')).toBe('setup');
-    expect(viewOf('kite')).toBe('kite');
+    expect(viewOf('kite')).toBe('health');   // an old address: redirectFor moves it to Settings first
     for (const old of ['jobs', 'storage', 'settings', 'strategies', 'nope']) expect(viewOf(old), old).toBe('health');
-    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'kite', 'setup']);
+    expect(SYSTEM_VIEWS.map(([id]) => id)).toEqual(['health', 'setup']);
     expect(redirectFor({view: 'jobs'})).toBe('/system#jobs-chain');
     expect(redirectFor({view: 'storage'})).toBe('/system#storage-act');   // UI refinement ST5
     expect(redirectFor({view: 'settings'})).toBe('/system?view=setup#settings');
     expect(redirectFor({view: 'strategies'})).toBe('/system?view=setup#strategy-now');
     expect(redirectFor({view: 'checks'})).toBe('/system');
     expect(redirectFor({view: 'services', kite_error: 'x'})).toBe('/system?kite_error=x');
-    expect(redirectFor({view: 'accounts'})).toBe('/system?view=kite');
-    expect(redirectFor({view: 'kite'})).toBeNull();
+    expect(redirectFor({view: 'accounts'})).toBe('/system?view=setup');
+    expect(redirectFor({view: 'kite', kite_error: 'x'})).toBe('/system?view=setup&kite_error=x#kite');
+    expect(redirectFor({view: 'kite'})).toBe('/system?view=setup#kite');
     expect(redirectFor({view: 'setup'})).toBeNull();
     expect(redirectFor({})).toBeNull();
     // each old address names a card its new page draws (the anchors the pages scroll to)
-    expect(Object.values(OLD_VIEWS).filter(o => o.at).map(o => o.at)).toEqual(['jobs-chain', 'storage-act', 'settings', 'strategy-now']);
+    expect(Object.values(OLD_VIEWS).filter(o => o.at).map(o => o.at)).toEqual(['kite', 'jobs-chain', 'storage-act', 'settings', 'strategy-now']);
   });
 });

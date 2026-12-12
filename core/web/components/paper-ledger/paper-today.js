@@ -17,7 +17,8 @@ const price = v => (isNum(v) ? exactMoney(v) : 'Not available');
 const plusMoney = v => sentenceMoney(v, {sign: true});
 const SIDE = {BUY: 'Buy', SELL: 'Sell'};
 const PRICE_WORD = {BID: 'bid', ASK: 'ask', LAST_TRADE: 'last trade', LAST_BAR: 'last bar'};
-const ENTRY_BASIS_WORD = {TAPE: 'Recorded quote tape', LANE_ASK: 'Live ask at the alert', ALERT_QUOTE: 'Alert quote', CARD: 'Signal/card price', FALLBACK: 'Fallback card price'};
+const ENTRY_BASIS_WORD = {TAPE: 'Recorded quote tape', LANE_ASK: 'Live ask at the alert', ALERT_QUOTE: 'Alert quote', CARD: 'Signal/card price', FALLBACK: 'Fallback card price',
+  CANDLE: 'Candle price', OVERNIGHT_GAP_OPEN: 'Next day’s opening price'};   // every entry basis paper_ledger.entry_fill can answer
 
 /** Why a closed paper trade ended, in plain words. */
 export function exitReason(type) {

@@ -8,7 +8,8 @@
 // Owner only (the Trades page shows anyone else one private line). Information only: no order is placed, ever.
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
-import {Chip, DataTable, PageLayout} from '@/components/ui';
+import {Chip, DataTable} from '@/components/ui';
+import KpiStrip from '@/components/ui/KpiStrip';
 import ReadError from '@/components/ui/ReadError';
 import {getJson} from '@/lib/get-json';
 import {ideasBaseUrl} from '@/lib/backend-transport';
@@ -155,38 +156,35 @@ function Filters({table, value, onChange}) {
   </p>;
 }
 
-/** The board over one answer (pure apart from its handlers). */
+/** The day's ideas inside Trades > History (owner 12 Dec 2026: Day review is merged into History): the headline numbers, the table, then
+ *  your trades and the results by kind and rule, folded. Pure apart from its handlers. */
 export function DayReviewBoard({table, shown, loading = false, error = '', filterError = '', onRetry = null, filters = {}, onFilters = () => {}, onSession = () => {}, csvHref = '', trades = []}) {
-  const label = 'Trades · Day review';
   const t = shown || table;
-  let body = null;
-  if (!t && loading) body = <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
+  if (!t && loading) return <p className={styles.dim} data-testid="day-loading">Reading the day’s ideas…</p>;
   // the endless-loader fix (live 9 Dec: the ideas service answered 503): a failed read says so in plain words, with Retry
-  else if (!t && error) body = <div role="alert" data-testid="day-unreadable"><ReadError what="the day’s ideas" lastGood="No successful read yet. The ideas service did not answer." onRetry={onRetry} /></div>;
-  const cards = t ? [
-    {id: 'day', title: `Every idea · ${dayWords(t)}`, w: 2, body: <>
-      <p className={styles.dim} data-testid="day-nav">
-        <button type="button" className="ui-btn" disabled={!t.previous_session} onClick={() => onSession(t.previous_session)} data-testid="day-prev">Earlier day</button>{' '}
-        <button type="button" className="ui-btn" disabled={!t.later_session} onClick={() => onSession(t.later_session)} data-testid="day-next">Later day</button>{' '}
-        <a className="ui-btn" href={csvHref} download data-testid="day-csv">Download the table (CSV)</a>
-        {t.outcome_basis ? <small> · {t.outcome_basis}</small> : null}
-      </p>
-      {t.note ? <p className="ui-state" data-tone="act" data-testid="day-note">{t.note}</p> : null}
-      <Filters table={table || t} value={filters} onChange={onFilters} />
-      {filterError ? <p className="ui-state" data-tone="act" role="alert" data-testid="day-filter-unreadable">This filter could not be read, so the table below is not filtered. Pick it again in a moment.</p> : null}
-      <DayTable table={t} />
-    </>},
-    {id: 'yours', title: 'Your trades this day', body: <YourTrades rows={trades} />},
-    {id: 'by-kind', title: 'By kind', body: <ByGroup title="Kind" groups={t.summary?.by_kind} />},
-    {id: 'by-rule', title: 'By rule', body: <ByGroup title="Rule" groups={t.summary?.by_rule} />},
-  ] : undefined;
-  return <main className={styles.scope} data-testid="day-review-page">
-    <h1 className="ui-sr">{label}</h1>
-    <PageLayout label={label} kpis={t ? stripKpis(t) : []} cards={cards}>{body}</PageLayout>
-  </main>;
+  if (!t && error) return <div role="alert" data-testid="day-unreadable"><ReadError what="the day’s ideas" lastGood="No successful read yet. The ideas service did not answer." onRetry={onRetry} /></div>;
+  if (!t) return <p className={styles.dim}>No day review is available.</p>;
+  return <div data-testid="day-review-history">
+    <KpiStrip kpis={stripKpis(t)} label="Day review: key figures" />
+    <p className={styles.dim} data-testid="day-nav">
+      <b>{dayWords(t)}</b>{' '}
+      <button type="button" className="ui-btn" disabled={!t.previous_session} onClick={() => onSession(t.previous_session)} data-testid="day-prev">Earlier day</button>{' '}
+      <button type="button" className="ui-btn" disabled={!t.later_session} onClick={() => onSession(t.later_session)} data-testid="day-next">Later day</button>{' '}
+      <a className="ui-btn" href={csvHref} download data-testid="day-csv">Download the table (CSV)</a>
+      {t.outcome_basis ? <small> · {t.outcome_basis}</small> : null}
+    </p>
+    {t.note ? <p className="ui-state" data-tone="act" data-testid="day-note">{t.note}</p> : null}
+    <Filters table={table || t} value={filters} onChange={onFilters} />
+    {filterError ? <p className="ui-state" data-tone="act" role="alert" data-testid="day-filter-unreadable">This filter could not be read, so the table below is not filtered. Pick it again in a moment.</p> : null}
+    <DayTable table={t} />
+    <details data-testid="day-history-trades"><summary>Your trades this day</summary><YourTrades rows={trades} /></details>
+    <details data-testid="day-history-groups"><summary>Results by kind and rule</summary>
+      <ByGroup title="Kind" groups={t.summary?.by_kind} /><ByGroup title="Rule" groups={t.summary?.by_rule} />
+    </details>
+  </div>;
 }
 
-export default function DayReviewView() {
+function useDayReviewData() {
   const [session, setSession] = useState('');
   const [filters, setFilters] = useState({});
   const active = Boolean(filters.kind || filters.rule || filters.verdict);
@@ -195,7 +193,13 @@ export default function DayReviewView() {
   const all = useDayTable({session});
   const cut = useDayTable({session, ...filters}, active);
   const pick = next => { setSession(next || ''); setFilters({}); };
-  return <DayReviewBoard table={all.data ?? null} shown={active ? cut.data ?? null : all.data ?? null} loading={all.isLoading}
-    error={all.error ? all.error.message || 'no answer' : ''} filterError={active && cut.error ? 'unreadable' : ''} onRetry={() => all.refetch()} trades={yourTradesOf(mine, all.data?.session)} filters={filters} onFilters={setFilters} onSession={pick}
-    csvHref={tableUrl({session: all.data?.session || session, ...filters}, true)} />;
+  return {table: all.data ?? null, shown: active ? cut.data ?? null : all.data ?? null, loading: all.isLoading,
+    error: all.error ? all.error.message || 'no answer' : '', filterError: active && cut.error ? 'unreadable' : '',
+    onRetry: () => all.refetch(), trades: yourTradesOf(mine, all.data?.session), filters, onFilters: setFilters, onSession: pick,
+    csvHref: tableUrl({session: all.data?.session || session, ...filters}, true)};
+}
+
+/** The day review card of Trades > History. */
+export function DayReviewHistory() {
+  return <DayReviewBoard {...useDayReviewData()} />;
 }

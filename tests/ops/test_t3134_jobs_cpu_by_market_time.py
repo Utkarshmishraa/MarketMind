@@ -201,7 +201,8 @@ def test_the_watchdog_holds_no_copy_of_the_numbers():
     block = source.split("# ── T-3134", 1)[1].split("\ndef run(", 1)[0]
     for literal in {f"{float(LIVE[k]):g}" for k in ("JOBS_CPUS_SESSION", "JOBS_CPUS_OFF_MARKET", "JOBS_CPUS_HEAVY",
                                                     "JOBS_MEMORY_MB", "JOBS_MEMORY_HEAVY_MB")} | {f"{OFF:g}"}:
-        assert f" {literal}\n" not in block and f"={literal}" not in block and f"({literal}" not in block
+        plain = block.replace(f"timeout={literal})", "")   # a subprocess timeout of the same number is not a policy value
+        assert f" {literal}\n" not in plain and f"={literal}" not in plain and f"({literal}" not in plain
 
 
 def test_compose_starts_at_the_session_value_with_memory_capped_and_no_worker_override():

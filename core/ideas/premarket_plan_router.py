@@ -51,6 +51,63 @@ def _yaml(path) -> dict:
         return {}
 
 
+
+def _watchlist_statuses(store, session: str, picks: list[dict]) -> dict[tuple[str, str], dict]:
+    """The current option-lane outcome for each watched stock and side; words only, from its stored decision log."""
+    symbols = sorted({str(p.get("symbol") or "") for p in picks if p.get("symbol")})
+    if not symbols:
+        return {}
+    try:
+        marks = ",".join("?" for _ in symbols)
+        with store.connect() as conn:
+            rows = conn.execute("SELECT symbol, side, state, failed_check, words, event_id FROM option_lane_log "
+                                f"WHERE mode=? AND session=? AND source='watchlist' AND symbol IN ({marks}) ORDER BY id DESC",
+                                (store.mode, session, *symbols)).fetchall()
+    except Exception as exc:  # noqa: BLE001 - this is a read-only label; missing history never changes a decision
+        _log.warning("watchlist_status_unreadable error=%s", type(exc).__name__)
+        return {}
+    from ideas.ideas.option_lane.paper import PAPER_CHECK
+    out = {}
+    for row in rows:
+        key = (str(row["symbol"]), str(row["side"]))
+        if key in out:
+            continue
+        if row["state"] == "ALERTED":
+            out[key] = {"word": "Triggered", "reason": "Notice recorded" if row["event_id"] else "Alert recorded"}
+        elif row["state"] == "REFUSED" and row["failed_check"] == PAPER_CHECK:
+            out[key] = {"word": "On paper", "reason": str(row["words"] or "Being measured before it alerts")}
+        elif row["state"] == "REFUSED":
+            out[key] = {"word": "Refused", "reason": str(row["words"] or "Reason not recorded")}
+        elif row["state"] == "MISSED":
+            out[key] = {"word": "Not triggered", "reason": "The level was not reached"}
+    return out
+
+
+def _fallback_watchlist_status(live: dict) -> dict:
+    """Describe only the live read's known level state when no lane decision is recorded."""
+    if live.get("state") == "UNVERIFIED":
+        return {"word": "Not known", "reason": "The market session is not confirmed"}
+    if any(str(t.get("state") or "").startswith("crossed") for t in live.get("triggers") or []):
+        return {"word": "Triggered", "reason": "Level reached; notice status not recorded"}
+    if live.get("state") == "CLOSED":
+        return {"word": "Not triggered", "reason": "The level was not reached in that session"}
+    return {"word": "Watching", "reason": ""}
+
+
+async def _watchlist_articles(picks: list[dict]) -> dict[str, list[dict]]:
+    """Read the AI service's stored Drishti articles once for the picked names; it never fetches news itself."""
+    from ideas import news_sentiment
+    symbols = sorted({str(p.get("symbol") or "") for p in picks if p.get("symbol")})
+    cfg = news_sentiment.settings()
+    if not symbols or not cfg:
+        return {}
+    try:
+        held = await news_sentiment.reads(cfg, symbols)
+    except Exception as exc:  # noqa: BLE001 - advisory only: news never blocks the live price read
+        _log.warning("watchlist_news_unreadable error=%s", type(exc).__name__)
+        return {}
+    return {symbol: list(((held.get(symbol) or {}).get("read") or {}).get("articles") or []) for symbol in symbols}
+
 def build_router(repo, idea_store, picks_service, ban_list, manager, config, market_context=None) -> APIRouter:
     from ideas import ban_list as ban_mod, session_mode, session_outcomes, market_context as mc_mod
     from shared.contracts import option_facts
@@ -252,6 +309,23 @@ def build_router(repo, idea_store, picks_service, ban_list, manager, config, mar
                 _log.info("watchlist_live_no_quotes error=%s", type(exc).__name__)
         body = twr.live_view(inputs, quotes, {}, now)
         body = twr.live_view(inputs, quotes, await fill_crossings(inputs, body, now), now)
+        row = inputs.get("row") or {}
+        picks = (row.get("body") or {}).get("picks") or []
+        if picks:
+            statuses = await asyncio.to_thread(_watchlist_statuses, idea_store,
+                                               (row.get("body") or {}).get("target_session", ""), picks)
+            articles = await _watchlist_articles(picks)
+            for item in picks:
+                symbol = str(item.get("symbol") or "")
+                live = body["picks"].get(symbol)
+                if live is None:
+                    continue
+                call = str(live.get("call") or "")   # tomorrow_watchlist_result.call_words: a mixed pick can trigger either side
+                sides = ("CE", "PE") if "either way" in call else ("PE",) if call.startswith("PE") else ("CE",)
+                held = [statuses[(symbol, s)] for s in sides if (symbol, s) in statuses]
+                live["status"] = (next((h for h in held if h["word"] == "Triggered"), held[0]) if held
+                                  else _fallback_watchlist_status(live))
+                live["news"] = articles.get(symbol, [])
         live_kept.update(at=clk.monotonic(), body=body)
         return body
 

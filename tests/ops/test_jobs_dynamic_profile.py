@@ -84,7 +84,7 @@ def update(cpus, memory_mb=None):
 
 def test_the_profile_values_are_the_owner_config():
     # the 14 Nov rebuild config for heavy jobs; small otherwise; the heavy CPUs fit the 20-CPU VM
-    assert tuple(float(LIVE_CONF[k]) for k in ("JOBS_CPUS_HEAVY", "JOBS_MEMORY_HEAVY_MB", "JOBS_HEAVY_LIVE_CPUS")) == (20, 10240, 0)
+    assert tuple(float(LIVE_CONF[k]) for k in ("JOBS_CPUS_HEAVY", "JOBS_MEMORY_HEAVY_MB", "JOBS_HEAVY_LIVE_CPUS")) == (10, 8192, 0)
     assert float(LIVE_CONF["JOBS_MEMORY_MB"]) < float(LIVE_CONF["JOBS_MEMORY_HEAVY_MB"]) and float(LIVE_CONF["JOBS_CPUS_OFF_MARKET"]) <= float(LIVE_CONF["WSL_VM_CPUS"])
     jobs = yaml.safe_load((ROOT / "deploy/docker/compose.yaml").read_text(encoding="utf-8"))["services"]["jobs"]
     assert float(jobs["cpus"]) == N["JOBS_CPUS_SESSION"]                       # a recreated container starts small
@@ -148,8 +148,8 @@ def test_t3804_the_heavy_memory_never_exceeds_the_vm_minus_the_docker_reserve():
 def test_the_owners_pc_never_keeps_a_night_job_small_for_windows_memory():
     # owner 10 Dec 2026: "size rule is always getting missed due to some job or the other"
     idle = wd.jobs_cpu_target(NIGHT, LIVE_CONF)
-    out = wd.heavy_target(idle, LIVE_CONF, "running: research_rules", 96.5, (16384.0, 20), live_used_mb=2900.0)
-    assert (out["profile"], out["cpus"], out["memory_mb"]) == ("OFF_HEAVY", 20, 10240) and "held" not in out
+    out = wd.heavy_target(idle, LIVE_CONF, "running: research_rules", 96.5, (12288.0, 14), live_used_mb=2900.0)
+    assert (out["profile"], out["cpus"], out["memory_mb"]) == ("OFF_HEAVY", 10, 8192) and "held" not in out
 
 
 def test_off_market_without_a_heavy_job_stays_idle(tmp_path):

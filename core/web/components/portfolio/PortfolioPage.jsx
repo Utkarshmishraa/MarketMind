@@ -82,7 +82,7 @@ export function KiteHoldingsTable({rows = [], showRupees = false, checkedAt = nu
 }
 
 // ── main page ────────────────────────────────────────────────────────────────
-export default function PortfolioPage() {
+export default function PortfolioPage({embedded = false}) {
   const portfolio = usePortfolio();
   // null until mounted, then true only on this PC: rupee values stay hidden until the browser is known to be local.
   const showRupees = useTrustedAppAccess();
@@ -145,14 +145,15 @@ export default function PortfolioPage() {
   // Until the Kite read has answered once (data or error), one loading card holds the grid; the cards are then drawn
   // once, at their settled places.
   const layoutKnown = Boolean(held || portfolio.kiteHoldings.isError);
+  const Frame = embedded ? 'section' : 'main';   // owner 12 Dec 2026: Holdings under Strategies in the one Book tab
   const shownCards = layoutKnown ? cards : [{id: 'loading', title: 'Holdings',
     body: <p className="ui-state" role="status" data-testid="portfolio-cards-loading">Reading your Kite holdings…</p>}];
   return (
-    <main className={styles.holdingsPage} data-testid="portfolio-page">
-      <h1 className="ui-sr">Trades · Holdings</h1>
+    <Frame className={styles.holdingsPage} data-testid="portfolio-page">
+      {embedded ? null : <h1 className="ui-sr">Trades · Holdings</h1>}
       <PageLayout label="Trades · Holdings" kpis={kpis} cards={shownCards}
         top={allGroups.length > 1 ? <AccountSelector choices={allGroups} /> : null} />
-    </main>
+    </Frame>
   );
 }
 

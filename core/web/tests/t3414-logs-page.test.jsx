@@ -138,10 +138,9 @@ describe('the page', () => {
 });
 
 describe('where it lives', () => {
-  it('a System tab for the owner, never for a tester', () => {
-    expect(pageFor('/logs').id).toBe('system');
-    expect(pageNameFor('/logs')).toBe('System · Logs');
-    expect(pageTabs('/logs').find((t) => t.active).label).toBe('Logs');
+  it('under System Health for the owner (owner 12 Dec 2026: two System pages), never for a tester', () => {
+    expect(pageFor('/system').id).toBe('system');
+    expect(pageTabs('/system').map((t) => t.label)).not.toContain('Logs');
     expect(testerPageAllowed('/logs')).toBe(false);
   });
 });

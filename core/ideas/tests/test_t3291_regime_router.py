@@ -210,7 +210,7 @@ def test_a_downtrend_set_off_is_refused_regime_with_the_owners_words_kept_on_pap
     assert row["facts"]["qualification"]["refusal"] == "NIFTY in a downtrend: no tested rule makes money here"
     assert row["facts"]["qualification"]["classifier_inputs"]["label"] == "TREND_DOWN"
     with store.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM notification_inbox").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM notification_inbox WHERE category != 'STOCK_IDEA'").fetchone()[0] == 0   # a stock still gets its watch notice (owner 12 Dec 2026)
 
 
 def test_an_unknown_regime_fails_closed(store, judged):

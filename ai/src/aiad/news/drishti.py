@@ -2,7 +2,7 @@
 Google RSS searches and the site feeds stay as they are).
 
 OFF by default (AIAD_NEWS_DRISHTI=1 switches it on): with the switch off nothing is read, no key is touched and no
-request is sent. When on, every AIAD_NEWS_DRISHTI_EVERY_DAYS days (default 3) one news run asks `/v1/news` for the
+request is sent. When on, every AIAD_NEWS_DRISHTI_EVERY_DAYS days (default 3; the app sets 1) at 07:30 IST one news run asks `/v1/news` for the
 traded universe (aiad.news.universe.stock_symbols) in groups of 20 symbols (Drishti's limit per request), one page of
 up to 50 items per group (AIAD_NEWS_DRISHTI_PAGES, 1 credit per page with results), for the IST days since the last
 cadence; every call goes through the one guarded client (aiad.providers.drishti: live balance first, reserve 700, run
@@ -28,7 +28,7 @@ import logging
 import os
 import sqlite3
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from aiad.news import sanitize as clean
@@ -41,6 +41,7 @@ TICKET = "T-4118"
 GROUP_SIZE = 20          # D7 https://drishti.manasija.in/docs/guides/pagination-filtering: at most 20 symbols
 PAGE_LIMIT = 50          # D1: the largest page of a list route
 SENTIMENTS = {"positive", "negative", "neutral"}   # data contracts 19 Nov 2026: 375 of 375 rows one of these
+MORNING = time(7, 30)   # IST: the daily run, 1 h 45 min before the F&O session opens (09:15)
 _IST = timezone(timedelta(hours=5, minutes=30), "IST")   # Drishti reads a bare date as an IST day (contracts.to_param)
 log = logging.getLogger(__name__)   # routed through shared logging by the service setup
 
@@ -86,10 +87,41 @@ def last_run(conn: sqlite3.Connection) -> datetime | None:
     return datetime.fromisoformat(row[0]) if row and row[0] else None
 
 
+def _market_day(day) -> bool:
+    """A trading day by the one session owner (shared.session: weekends, exchange holidays); no calendar: no run, since
+    nothing is spent on a day that cannot be confirmed."""
+    try:
+        from shared import session
+        return session.load().is_trading_day(day)
+    except Exception as exc:  # noqa: BLE001 - never raises into the news run
+        log.warning("news_drishti_calendar_unavailable reason=%s", exc)
+        return False
+
+
 def due(conn: sqlite3.Connection, now: datetime) -> bool:
-    """A run is due when none was tried in the last every_days() days (a refused try counts: it waits too)."""
+    """A run is due once a day at the MORNING time of each trading day (owner 12 Dec 2026: the news is current before the session opens):
+    after the latest morning mark, when none was tried since it and every_days() IST days have passed (a refused try
+    counts: it waits for the next morning)."""
     last = last_run(conn)
-    return last is None or now - last >= timedelta(days=every_days())
+    if last is None:
+        return True
+    ist = now.astimezone(_IST)
+    if not _market_day(ist.date()):
+        return False   # owner 12 Dec 2026: weekends and exchange holidays are skipped (nothing trades on them)
+    mark = datetime.combine(ist.date(), MORNING, _IST)
+    if ist < mark:
+        mark -= timedelta(days=1)
+    return last < mark and (ist.date() - last.astimezone(_IST).date()).days >= every_days()
+
+
+def window_start(conn: sqlite3.Connection, today):
+    """The first IST day to ask for: every_days() back, or the day of the last try when that is older (a weekend or a
+    missed morning is covered), never more than 4 days back (one page per group is all a run pays for)."""
+    last = last_run(conn)
+    days = every_days()
+    if last is not None:
+        days = max(days, (today - last.astimezone(_IST).date()).days)
+    return today - timedelta(days=min(days, 4))
 
 
 def groups(symbols: list[str]) -> list[list[str]]:
@@ -216,7 +248,7 @@ def run_if_due(conn: sqlite3.Connection, now: datetime, *, make_client: Callable
 
     wanted = symbols if symbols is not None else universe.stock_symbols()
     today = now.astimezone(_IST).date()
-    start = today - timedelta(days=every_days())
+    start = window_start(conn, today)
     stamp = now.astimezone(UTC).isoformat(timespec="microseconds")
     checks = [{"run_at": stamp, "group": i, "symbols": g, "from": start.isoformat(), "to": today.isoformat(),
                "status": "NOT_CHECKED", "items": 0} for i, g in enumerate(groups(wanted))]

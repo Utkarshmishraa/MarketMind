@@ -182,6 +182,16 @@ def _lane_facts(d: Decision, row_label: str) -> dict:
             "context": d.context}
 
 
+def _stock_plan(store, conn, d: Decision, idea_id: str | None):
+    """Owner 12 Dec 2026: a stock whose option could not be offered still gets its cash plan (paper.stock_plan_only)."""
+    if d.state != REFUSED or not lane_paper.stock_plan_only(d):
+        return None
+    try:
+        return lane_paper.watch_notice(store, conn, d, idea_id or stable_id("option_lane", "idea", d.trigger.trigger_id), DECISION_SUPPORT)
+    except ValueError:   # the same stock and side already has today's notice (another trigger of it): that one stands
+        return None
+
+
 def record(store, d: Decision) -> dict:
     """Write one decision; returns {state, idea_id, event_id, inbox} (``inbox``: the new Desk row or None)."""
     t = d.trigger
@@ -209,7 +219,8 @@ def record(store, d: Decision) -> dict:
             # Desk keeps the short list (no "Not alerted" row for each of them), the log keeps every reason
             idea_id = refused_paper.write(store, conn, d, row_label, _lane_facts(d, row_label))
             _log(conn, store.mode, d, idea_id=idea_id)
-            return {"state": d.state, "idea_id": idea_id, "event_id": None, "inbox": None}
+            item = _stock_plan(store, conn, d, idea_id)
+            return {"state": d.state, "idea_id": idea_id, "event_id": None, "inbox": item}
         contract = contract_payload(d.contract) if d.contract is not None else None
         facts = _lane_facts(d, row_label)
         paper = d.state == PAPER
@@ -224,7 +235,7 @@ def record(store, d: Decision) -> dict:
                 symbol=t.root, event_at=t.bar_close_at.isoformat(), status=ALERT_ONLY)
             idea_id = refused_paper.write(store, conn, d, row_label, facts)   # T-4012: a priced refusal is measured as paper
             _log(conn, store.mode, d, idea_id=idea_id, event_id=event_id)
-            return {"state": d.state, "idea_id": idea_id, "event_id": event_id, "inbox": item}
+            return {"state": d.state, "idea_id": idea_id, "event_id": event_id, "inbox": _stock_plan(store, conn, d, idea_id) or item}
         idea = open_idea(
             idea_id=stable_id("option_lane", "idea", t.trigger_id), kind="OPTION", symbol=t.root, side="BUY",
             family=t.family, horizon="OPTION", entry=d.entry, entry_at=t.bar_close_at, stop=d.stop,
@@ -233,8 +244,8 @@ def record(store, d: Decision) -> dict:
         first = idea.events[0]
         first.detail.update({PAYLOAD_KEY: facts, "words": row_label})
         lines = [f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"]
-        watched = paper and t.source == watch.SHOCK   # owner 11 Dec 2026: a stock shock is also a watch notice
-        words = lane_paper.silence(idea, facts, lines, watched) if paper else d.words   # no alert fact, no later inbox event
+        watched = paper and (t.source == watch.SHOCK or lane_paper.is_stock(t.root))   # owner 11/12 Dec 2026: a stock held to paper is also a watch notice
+        words = lane_paper.silence(idea, facts, lines) if paper else d.words   # no alert fact, no later inbox event
         if d.strategy is not None:
             if d.strategy.holds_to_next_open:
                 idea.exit_state[HOLD_TO_NEXT_OPEN] = True

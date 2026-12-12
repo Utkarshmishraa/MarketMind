@@ -34,24 +34,19 @@ export const PAGE_TABS = Object.freeze({
   // T-1402 (spec 6.3 / 6.4): Trades Open · History · Strategies · Holdings (T-3633: Today is named Open).
   // owner 10 Nov 2026 (the old page's places): History holds Performance and the journal again
   // T-3527 (owner 14 Nov 2026): Strategies, your legs grouped with their payoff, Greeks, stress and margin
-  trades: [{href: '/trades', label: 'Open'}, {href: '/trades?tab=history', label: 'History', title: 'Performance, journal and import'},
-    // owner 19 Nov 2026: every idea the system raised in a day, with what happened afterwards, checked after the close
-    {href: '/trades?tab=day', label: 'Day review', title: 'Every idea of the day: alerted or not, what happened afterwards, which worked and which failed'},
-    {href: '/trades?tab=strategies', label: 'Strategies', title: 'Your legs grouped as strategies: payoff at expiry, Greeks, stress and margin'},
-    {href: '/trades?tab=holdings', label: 'Holdings', title: 'Your Kite holdings'}],
+  trades: [{href: '/trades', label: 'Open'}, {href: '/trades?tab=history', label: 'History', alias: 'tab=day', title: 'Performance, journal, import and the day’s ideas'},
+    // owner 12 Dec 2026 ("some of the trades tabs can be merged into one"): Strategies and Holdings are one tab, Book
+    {href: '/trades?tab=strategies', label: 'Book', alias: 'tab=holdings', title: 'Your legs as strategies (payoff, Greeks, stress, margin), then your Kite holdings'}],
   // Owner 11 Dec 2026: two Research tabs (was seven)
   research: [{href: '/research', label: 'Strategies', title: 'Your setups with their switch, and the research rules that have an edge'},
     {href: '/research?tab=paper', label: 'Paper', title: 'What the ideas did on paper, after costs'}],
-  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
-    {href: '/news?tab=insights', label: 'Insights', title: 'Market mood of each index and your names, news by class, extracted facts'},
-    {href: '/news?tab=drishti', label: 'Drishti', title: 'Drishti news labels against later returns, per company, newest items. Stored data, 0 credits'}],   // T-4119
+  // Owner 12 Dec 2026: News is one page (India, Drishti, Insights and World in sections): no tabs
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [
-    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages, tonight’s jobs, the stores and backups'},
-    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login for each account, the key and secret, API use, broker accounts'},
-    {href: '/system?view=setup', label: 'Settings', title: 'The options lane’s strategies and scenarios, every setting and switch'},
-    {href: '/logs', label: 'Logs', title: 'Every service’s log lines in one place: incidents and errors first'},   // T-3414
+    // Owner 12 Dec 2026: two System pages (was four): Health with the logs below it, Settings with Kite and accounts above it
+    {href: '/system', label: 'Health', title: 'Can you trade, services, data, jobs, stores and the log lines'},
+    {href: '/system?view=setup', label: 'Settings', title: 'Kite and accounts, the options lane’s strategies, every setting and switch'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],
 });
@@ -94,6 +89,7 @@ export function pageTabs(pathname, search = '', local = true) {
   const route = routeOf(pathname);
   const params = new URLSearchParams(String(search || queryOf(pathname)).replace(/^\?/, ''));   // T-3633: or the href's own query (/trades?tab=holdings)
   const active = tabs.find((t) => routeOf(t.href) === route && queryOf(t.href) && queryOf(t.href).split('&').every((kv) => { const [k, v] = kv.split('='); return params.get(k) === v; }))
+    || tabs.find((t) => routeOf(t.href) === route && t.alias && t.alias.split('=')[0] && params.get(t.alias.split('=')[0]) === t.alias.split('=')[1])
     || tabs.find((t) => routeOf(t.href) === route && !queryOf(t.href))
     || tabs.find((t) => route.startsWith(`${routeOf(t.href)}/`));
   return tabs.map((t) => ({...t, active: t === active}));

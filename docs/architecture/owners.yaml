@@ -619,6 +619,7 @@ store_mounts:
     client-cache: web
     secrets: ops                   # the service token, written by Run-Docker.ps1
     telemetry: ops                 # T-3415: the telemetry token (ai's own log rows), written by Run-Docker.ps1
+    drishti: ops                   # owner 11 Dec 2026: the Drishti key file (read-only into ai), placed by the owner
     aiad-client: ops               # the ai client token, written by the host runner
     insight-session: broker        # the Kite session file (kite_auth_service STAYS with the server, owner 23 Oct)
     board-docs: broker             # T-2358: the checkout's docs folder, read-only: the live board for the Development page

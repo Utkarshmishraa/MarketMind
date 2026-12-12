@@ -41,8 +41,8 @@ import EveningNotes from './EveningNotes';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
-import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
-import DayReviewView from './strategies/DayReview';   // owner 19 Nov 2026: Trades > Day review
+import BookView from './BookView';   // T-3527: Trades > Strategies
+import {DayReviewHistory} from './strategies/DayReview';
 import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {RECOVERY_TITLE} from './strategies/recovery-words';
 
@@ -96,7 +96,8 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
     // T-3760: your own closed trades grouped by kind (every day the Tracker has), after charges; your record, not advice
     const record = {id: 'record-by-kind', title: RECORD_TITLE, w: 2, body: <RecordByKind />};
-    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, record, gtt, ...perf, ...journal];
+    return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, record,
+      {id: 'ideas-day-review', title: 'Ideas raised this day', w: 2, body: <DayReviewHistory />}, gtt, ...perf, ...journal];
   }
   // UI spec TO6 (16 Nov: one card held the position, the ladder, the tiles and the events, 795 px in 538): an open
   // position is two cards, "Position now" and "Targets and stop" (the ladder)
@@ -113,7 +114,8 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     body: <CarryCheck read={selected.row.file.carry_check} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
-  const alerts = {id: 'alerts', title: bookTitle('Alerts on your trades'), body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
+  const alerts = {id: 'alerts', title: selected ? 'Alerts for this position' : bookTitle('Alerts on your trades'), body: <div data-testid="list-alerts">
+    <TradeAlerts now={now} quiet={parts.quiet} positionId={selected?.row.id ?? null} /></div>};   // T-3922: + the quiet targets
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
   const risk = {id: 'portfolio-risk', title: bookTitle('Portfolio risk'), body: <PortfolioRisk />};
   // T-3771: your open book under a move, volatility change and days you choose (SIMULATED), right under the portfolio risk
@@ -132,7 +134,15 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const changes = canTrack ? [{id: 'what-changed', title: bookTitle('What changed'), chip: <Chip tone="info">Experimental</Chip>,
     body: <WhatChanged tier="position" now={now} focus={selected ? {positionId: selected.row.id, name: shortContract(selected.row.name)} : null} />}] : [];
   // the day's advisories are about your whole day, so with a trade selected they follow its cards; with none they lead (TO12)
-  return selected ? [file, ...ladder, ...carry, ...recover, ...advisories, alerts, ...changes, risk, scenario, day]
+  // owner 12 Dec 2026: Targets and stop first; with a selected position the visible cards are only about it, and the rest of the book is
+  // one closed fold. Alerts on your other positions stay in that fold: selecting one position never removes another's alert from the page.
+  const bookAlerts = {id: 'book-alerts', title: bookTitle('Alerts on your trades'), body: <TradeAlerts now={now} quiet={parts.quiet} />};
+  const restOfBook = {id: 'book-rest', title: 'Rest of your book', body: <details data-testid="book-rest-fold">
+    <summary>Other positions and your day</summary>
+    {[...advisories, bookAlerts, ...changes, risk, scenario, day].map(c => <section key={c.id} data-testid={`book-rest-${c.id}`}>
+      <h4 className={styles.subHead}>{c.title.replace(`${BOOK_PREFIX} · `, '')}</h4>{c.body}</section>)}
+  </details>};
+  return selected ? [...ladder, file, ...carry, ...recover, alerts, restOfBook]
     : [...advisories, file, alerts, ...changes, risk, scenario, day];
 }
 
@@ -164,7 +174,8 @@ export function TradesView({view, loading, error, now, updating = false, selecte
 function OwnerTrades() {
   const params = useSearchParams();
   const router = useRouter();
-  const tab = params?.get('tab') === 'history' ? 'history' : 'today';
+  const requestedTab = params?.get('tab');
+  const tab = requestedTab === 'history' || requestedTab === 'day' ? 'history' : 'today';
   const now = useNow() ?? Date.now();
   const [account] = useAccountChoice();   // T-3419: the viewer's Kite account choice (default B, the main book)
   const {view, loading, error, sync, syncing, updating} = useTradesView(account);
@@ -223,7 +234,7 @@ export default function TradesPage() {
   const access = useOwnerTradesAccess();
   const params = useSearchParams();
   // T-3527 (owner 14 Nov 2026): ?tab=strategies is the Strategies view (its own read; the Trades view is not read there)
-  if (access === 'owner') return params?.get('tab') === 'strategies' ? <StrategiesView /> : params?.get('tab') === 'day' ? <DayReviewView /> : <OwnerTrades />;
+  if (access === 'owner') return params?.get('tab') === 'strategies' ? <BookView /> : <OwnerTrades />;
   return <main className={styles.scope} data-testid="personal-trades-private">
     {access === 'pending' ? <Loading label="Loading Trades" /> : <p className="ui-state" data-testid="owner-trades-private">{PRIVATE_LINE}</p>}
   </main>;
