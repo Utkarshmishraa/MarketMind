@@ -95,7 +95,7 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     // T-3420: the system's shadow GTT plan vs your own exits, per day of closed trades
     const gtt = {id: 'gtt-vs', title: 'System GTT plan vs you', body: <GttDays part={parts.gtt} />};
     // T-3760: your own closed trades grouped by kind (every day the Tracker has), after charges; your record, not advice
-    const record = {id: 'record-by-kind', title: RECORD_TITLE, w: 2, body: <RecordByKind />};
+    const record = {id: 'record-by-kind', title: RECORD_TITLE, w: 3, body: <RecordByKind />};
     return [{id: 'results', title: 'Last 30 days', body: <Results part={parts.results} />}, record,
       {id: 'ideas-day-review', title: 'Ideas raised this day', w: 2, body: <DayReviewHistory />}, gtt, ...perf, ...journal];
   }

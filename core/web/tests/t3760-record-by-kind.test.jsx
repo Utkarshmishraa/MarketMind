@@ -65,7 +65,9 @@ describe('Trades > History: Your record by kind', () => {
       .toMatch(/Your record could not be read: trades did not answer/);
   });
   it('sits on History right after the last 30 days', () => {
-    const ids = tradesCards({view: {parts: {}}, selected: null, now: 0, tab: 'history'}).map(c => c.id);
+    const cards = tradesCards({view: {parts: {}}, selected: null, now: 0, tab: 'history'});
+    const ids = cards.map(c => c.id);
     expect(ids.slice(0, 2)).toEqual(['results', 'record-by-kind']);
+    expect(cards[1].w).toBe(3);
   });
 });

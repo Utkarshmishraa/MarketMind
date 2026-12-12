@@ -56,12 +56,11 @@ export function useScanStatus() {
   return {...read, error: read.error ? scanStatusError(new Error(read.error)) : '', at: read.updatedAt, reload: read.refetch};
 }
 
-/** Owner 7 Nov 2026: the live move of the watchlist's picks, once the list's session has opened (before that the plan's
- *  answer is final: no read). Every tab shares one poll (a `url` read) at the page's quote period, slower off-market. */
+/** Owner 7 Nov 2026: the live move of the watchlist's picks, once the list's session has opened (before that Home also reads the stored stories). Every tab shares one poll (a `url` read) at the page's quote period, slower off-market. */
 export const WATCHLIST_LIVE_PATH = '/api/ideas/premarket-plan/watchlist-live';
-export function useWatchlistLive(block, ms) {
+export function useWatchlistLive(block, ms, {includeUpcoming = false} = {}) {
   return useLiveQuery({key: ['orchestrator', WATCHLIST_LIVE_PATH], url: `${ORCHESTRATOR_URL}${WATCHLIST_LIVE_PATH}`, intervalMs: ms,
-    market: true, enabled: block?.state === 'PAST'}).data;
+    market: true, enabled: block?.state === 'PAST' || (includeUpcoming && block?.state === 'UPCOMING')}).data;
 }
 
 /** T-3761 / T-3762: the day-type call by the first hour and its record (GET /api/ideas/day-type; the night's stored table and the
