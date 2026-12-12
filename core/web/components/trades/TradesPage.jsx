@@ -113,7 +113,8 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
     body: <CarryCheck read={selected.row.file.carry_check} />}] : [];
   // owner 7 Nov 2026: the Pullback read of the selected open position, labelled AI (the service's stored read only)
   // owner 13 Nov 2026: Alerts on your trades sits right below the Pullback read (was at the foot of the list)
-  const alerts = {id: 'alerts', title: bookTitle('Alerts on your trades'), body: <div data-testid="list-alerts"><TradeAlerts now={now} quiet={parts.quiet} /></div>};   // T-3922: + the quiet targets
+  const alerts = {id: 'alerts', title: bookTitle(selected ? 'Alerts for this position' : 'Alerts on your trades'), body: <div data-testid="list-alerts">
+    <TradeAlerts now={now} quiet={parts.quiet} positionId={selected?.row.id ?? null} /></div>};   // T-3922: + the quiet targets
   // T-3528: the whole book's risk (net Greeks, stress, margin, hedge effect), information only, under the alerts
   const risk = {id: 'portfolio-risk', title: bookTitle('Portfolio risk'), body: <PortfolioRisk />};
   // T-3771: your open book under a move, volatility change and days you choose (SIMULATED), right under the portfolio risk
@@ -132,8 +133,13 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const changes = canTrack ? [{id: 'what-changed', title: bookTitle('What changed'), chip: <Chip tone="info">Experimental</Chip>,
     body: <WhatChanged tier="position" now={now} focus={selected ? {positionId: selected.row.id, name: shortContract(selected.row.name)} : null} />}] : [];
   // the day's advisories are about your whole day, so with a trade selected they follow its cards; with none they lead (TO12)
-  // owner 12 Dec 2026: Targets and stop first, then the position's details, the rest below
-  return selected ? [...ladder, file, ...carry, ...recover, ...advisories, alerts, ...changes, risk, scenario, day]
+  // owner 12 Dec 2026: with a selected position, the visible cards are only about it; the rest of the book is one closed fold.
+  const restOfBook = {id: 'book-rest', title: 'Rest of your book', body: <details data-testid="book-rest-fold">
+    <summary>Other positions and your day</summary>
+    {[...advisories, ...changes, risk, scenario, day].map(c => <section key={c.id} data-testid={`book-rest-${c.id}`}>
+      <h4 className={styles.subHead}>{c.title.replace(`${BOOK_PREFIX} · `, '')}</h4>{c.body}</section>)}
+  </details>};
+  return selected ? [...ladder, file, ...carry, ...recover, alerts, restOfBook]
     : [...advisories, file, alerts, ...changes, risk, scenario, day];
 }
 
