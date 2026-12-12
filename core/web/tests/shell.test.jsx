@@ -131,7 +131,7 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     const links = local => PAGES.flatMap(p => [p, ...pageTabs(p.href, '', local)]).map(i => i.href);
     const hrefs = links(true).map(h => h.split('?')[0]);
     for (const route of todayRoutes) expect(hrefs).toContain(route);
-    expect(links(true)).toEqual(expect.arrayContaining(['/trades?tab=holdings', '/research?tab=paper']));   // T-3633: tabs, not pages
+    expect(links(true)).toEqual(expect.arrayContaining(['/trades?tab=strategies', '/research?tab=paper']));   // T-3633: tabs, not pages
     expect(links(false)).not.toContain('/development');   // this PC only
     expect(hrefs.some(h => /^https?:/.test(h))).toBe(false);
   });
@@ -157,14 +157,14 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
     expect(pageTabs('/news', 'tab=knowledge', true)).toEqual([]);   // owner 12 Dec 2026: News is one page, no tabs
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
-    expect(pageTabs('/trades?tab=holdings').find(t => t.active).label).toBe('Holdings');
+    expect(pageTabs('/trades?tab=holdings').find(t => t.active).label).toBe('Book');
     expect(pageTabs('/home')).toEqual([]);
   });
 
   it('names pages once; document titles use the same names', () => {
     expect(pageNameFor('/ideas')).toBe('Ideas');
     expect(pageNameFor('/option-chain')).toBe('Option chain');
-    expect(pageNameFor('/trades?tab=holdings')).toBe('Trades · Holdings');
+    expect(pageNameFor('/trades?tab=holdings')).toBe('Trades · Book');
     expect(pageNameFor('/research?tab=paper')).toBe('Research · Paper');
     expect(pageNameFor('/system', 'view=setup')).toBe('System · Settings');
     expect(pageNameFor('/')).toBe('Home');

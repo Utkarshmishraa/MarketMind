@@ -220,7 +220,7 @@ def _log(store) -> list[dict]:
 
 def _inbox(store) -> list[dict]:
     with store.connect() as conn:
-        return [dict(r) for r in conn.execute("SELECT symbol, status FROM notification_inbox")]
+        return [dict(r) for r in conn.execute("SELECT symbol, status FROM notification_inbox WHERE category != 'STOCK_IDEA'")]   # the stock's watch notice (owner 12 Dec 2026) is not an option alert
 
 
 def test_a_trigger_that_does_not_qualify_is_logged_and_kept_on_paper_never_on_the_desk(store, scored):

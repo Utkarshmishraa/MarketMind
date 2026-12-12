@@ -41,7 +41,7 @@ import EveningNotes from './EveningNotes';
 import {TradeAlerts} from './history/DayAndAlerts';
 import {EVENING_NOTES_ANCHOR, atEveningNotes} from './evening-notes';
 import styles from './Trades.module.css';
-import StrategiesView from './strategies/StrategiesView';   // T-3527: Trades > Strategies
+import BookView from './BookView';   // T-3527: Trades > Strategies
 import DayReviewView from './strategies/DayReview';   // owner 19 Nov 2026: Trades > Day review
 import PositionRecovery from './strategies/RecoveryCard';   // owner 15 Nov 2026: chance to recover by expiry
 import {RECOVERY_TITLE} from './strategies/recovery-words';
@@ -132,7 +132,8 @@ export function tradesCards({view, selected, now, canTrack = false, history = nu
   const changes = canTrack ? [{id: 'what-changed', title: bookTitle('What changed'), chip: <Chip tone="info">Experimental</Chip>,
     body: <WhatChanged tier="position" now={now} focus={selected ? {positionId: selected.row.id, name: shortContract(selected.row.name)} : null} />}] : [];
   // the day's advisories are about your whole day, so with a trade selected they follow its cards; with none they lead (TO12)
-  return selected ? [file, ...ladder, ...carry, ...recover, ...advisories, alerts, ...changes, risk, scenario, day]
+  // owner 12 Dec 2026: Targets and stop first, then the position's details, the rest below
+  return selected ? [...ladder, file, ...carry, ...recover, ...advisories, alerts, ...changes, risk, scenario, day]
     : [...advisories, file, alerts, ...changes, risk, scenario, day];
 }
 
@@ -223,7 +224,7 @@ export default function TradesPage() {
   const access = useOwnerTradesAccess();
   const params = useSearchParams();
   // T-3527 (owner 14 Nov 2026): ?tab=strategies is the Strategies view (its own read; the Trades view is not read there)
-  if (access === 'owner') return params?.get('tab') === 'strategies' ? <StrategiesView /> : params?.get('tab') === 'day' ? <DayReviewView /> : <OwnerTrades />;
+  if (access === 'owner') return params?.get('tab') === 'strategies' ? <BookView /> : params?.get('tab') === 'day' ? <DayReviewView /> : <OwnerTrades />;
   return <main className={styles.scope} data-testid="personal-trades-private">
     {access === 'pending' ? <Loading label="Loading Trades" /> : <p className="ui-state" data-testid="owner-trades-private">{PRIVATE_LINE}</p>}
   </main>;

@@ -96,7 +96,16 @@ def plan_words(plan: dict) -> str:
 # instrument, not about the stock's move. 11 Dec: SWIGGY (premium 7.40), APARINDS (spread 16 %), CUB (spread 2.8 %) and the
 # cap's 3 open alerts left five "Worked" picks with no idea at all. Over 7 weeks the stocks whose option was refused for one of
 # these moved +0.5 to +0.7 % with the call by the close; the stock plan is given for them.
-INSTRUMENT_CHECKS = ("spread", "quality", "oi", "open_cap")
+# Owner 12 Dec 2026 (second round: "check and fix", HCLTECH and TATAELXSI, "make sure nothing blocks reversals"): the
+# qualification and the regime router read yesterday's trend and NIFTY, so a stock turning against them (a reversal, or its
+# own news) was refused at 09:20-09:25; those refusals, the list-full refusal and a stock held to paper (no edge yet, or against
+# NIFTY's trend) are told as the stock's watch notice too. The option alert itself still waits for its edge.
+INSTRUMENT_CHECKS = ("spread", "quality", "oi", "open_cap", "volume", "depth", "qualification", "regime", "daily_list_full")
+
+
+def is_stock(root: str) -> bool:
+    from shared.contracts.kite_names import is_index
+    return not is_index(root)
 
 
 def stock_plan_only(d) -> bool:
@@ -119,6 +128,8 @@ def watch_notice(store, conn, d, idea_id: str, footer: str):
            else f"Went through its {f'{t.level:,.2f} ' if t.level else ''}level.")
     if stock_plan_only(d):
         why += f" The option was not offered ({d.words}); the stock's move is still the idea."
+    elif (getattr(d, "context", None) or {}).get("against_market"):
+        why += " It moves against NIFTY's trend: a reversal to watch."
     return store.inbox.accept_in(
         conn, event_id=stable_id("option_lane", "watch", t.bar_close_at.astimezone(IST).date().isoformat(), t.root, t.side),
         source="IDEAS", category="STOCK_IDEA", title=title,

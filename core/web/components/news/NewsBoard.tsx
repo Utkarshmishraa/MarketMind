@@ -269,7 +269,7 @@ function plainNewsCard(plan: CardPlan, now: number): GridCard {
   // T-4050: a list card scrolls inside its body (layout.json grid.bodyMaxVh, elastic down to bodyMinVh) so no list card
   // stretches its column past the others; a card with nothing for this choice keeps its place, calm (no urgency word)
   const head = {id: plan.id, title: plan.title, urgency: plan.urgency, count: plan.count, calm: !plan.count,
-    scroll: Boolean(plan.rows?.length || plan.stories?.length)};
+    scroll: false};   // owner 12 Dec 2026: no scroll bar inside a news card; the card grows and the page scrolls
   if (plan.state === 'na') return {...head, state: 'na', reason: plan.line};
   const extra = plan.footer ? <span data-testid="news-unread">{plan.footer}</span> : undefined;
   if (plan.rows?.length) {

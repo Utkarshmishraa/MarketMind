@@ -7,7 +7,8 @@ import InsightsView from '@/components/mood/InsightsView';
 import DrishtiView from '@/components/news/DrishtiView';
 import own from '@/components/news/News.module.css';
 
-const SECTIONS = [['india', 'India'], ['drishti', 'Drishti'], ['insights', 'Insights'], ['world', 'World']];
+// owner 12 Dec 2026: Drishti first (the paid, labelled news), then India, the market mood and the world
+const SECTIONS = [['drishti', 'Drishti'], ['india', 'India'], ['insights', 'Insights'], ['world', 'World']];
 
 export default function NewsOnePage({symbol = ''}) {
   return (
@@ -16,8 +17,8 @@ export default function NewsOnePage({symbol = ''}) {
       <nav className={own.jump} aria-label="News sections">
         {SECTIONS.map(([id, label]) => <a key={id} href={`#news-${id}`}>{label}</a>)}
       </nav>
-      <section id="news-india" aria-label="News · India"><NewsBoard tab="india" symbol={symbol} embedded /></section>
       <section id="news-drishti" aria-label="News · Drishti"><DrishtiView /></section>
+      <section id="news-india" aria-label="News · India"><NewsBoard tab="india" symbol={symbol} embedded /></section>
       <section id="news-insights" aria-label="News · Insights"><InsightsView /></section>
       <section id="news-world" aria-label="News · World"><NewsBoard tab="world" embedded /></section>
     </main>

@@ -244,7 +244,7 @@ def record(store, d: Decision) -> dict:
         first = idea.events[0]
         first.detail.update({PAYLOAD_KEY: facts, "words": row_label})
         lines = [f"{SOURCE_WORDS.get(t.source, t.source)} · {t.grade}"]
-        watched = paper and t.source == watch.SHOCK   # owner 11 Dec 2026: a stock shock is also a watch notice
+        watched = paper and (t.source == watch.SHOCK or lane_paper.is_stock(t.root))   # owner 11/12 Dec 2026: a stock held to paper is also a watch notice
         words = lane_paper.silence(idea, facts, lines) if paper else d.words   # no alert fact, no later inbox event
         if d.strategy is not None:
             if d.strategy.holds_to_next_open:

@@ -94,7 +94,9 @@ def test_a_paper_only_family_is_recorded_silent_and_its_refused_setup_stays_a_re
     (idea,) = store.ideas(limit=10, events="full")
     assert paper_only.lane_paper(idea) and not paper_only.refused_paper(idea)
     assert session_outcomes.provenance(idea, "LIVE", None) == session_outcomes.LIVE   # a paper-mode row, as before
-    assert base._rows(store, "SELECT * FROM alert_lifecycle") == [] and base._rows(store, "SELECT * FROM alerts") == []
+    # no option alert; the stock's own watch notice (owner 12 Dec 2026) is the one row, and it is no buy call
+    assert base._rows(store, "SELECT * FROM alert_lifecycle") == []
+    assert {a["kind"] for a in base._rows(store, "SELECT kind FROM alerts")} <= {"STOCK_WATCH"}
 
 
 def test_a_paper_only_familys_refused_setup_is_a_refused_paper_row_with_no_alert(store):

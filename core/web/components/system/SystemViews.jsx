@@ -3,6 +3,7 @@
 // before). The AI is its own page (app/ai).
 import dynamic from 'next/dynamic';
 import Loading from '@/components/ui/Loading';
+import styles from './SystemScreens.module.css';
 
 const tabLoading = () => <Loading label="Loading this page" />;
 const VIEWS = {
@@ -15,6 +16,7 @@ const VIEWS = {
 // Owner 12 Dec 2026: two System pages. Health shows the logs under it; Settings shows Kite and accounts above the settings.
 export default function SystemView({view, config}) {
   const Health = VIEWS.health, Logs = VIEWS.logs, Kite = VIEWS.kite, Setup = VIEWS.setup;
-  if (view === 'setup') return <><section id="kite"><Kite config={config} /></section><section id="settings-all"><Setup config={config} /></section></>;
-  return <><Health config={config} /><section id="system-logs"><Logs /></section></>;
+  // stacked pages are as tall as their content (the page frame is the window's height, so sections would overlap)
+  if (view === 'setup') return <div className={styles.stack}><section id="kite"><Kite config={config} /></section><section id="settings-all"><Setup config={config} /></section></div>;
+  return <div className={styles.stack}><Health config={config} /><section id="system-logs"><Logs /></section></div>;
 }
