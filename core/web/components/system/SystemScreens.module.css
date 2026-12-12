@@ -67,7 +67,7 @@
   color: var(--text); padding: var(--sp5); }
 .dialog form { display: grid; gap: var(--sp3); }
 .tick { display: flex; gap: var(--sp3); align-items: flex-start; font-size: var(--f12); color: var(--act); }
-.actions { display: flex; justify-content: flex-end; gap: var(--sp4); margin: var(--sp2) 0 0; }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp4); margin: var(--sp2) 0 0; }
 .todo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp2) var(--sp4); font-size: var(--f12); color: var(--text); }   /* the Retry NSE fetch line (Health ban fix) */
 .detail { display: grid; gap: 10px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: var(--sp3); }
