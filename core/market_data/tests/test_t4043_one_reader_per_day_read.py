@@ -45,11 +45,11 @@ def test_threads_asking_for_the_same_day_at_once_share_one_read(tmp_path, monkey
     real = SnapshotStore._select_rows
     began, release, reads = threading.Event(), threading.Event(), []
 
-    def slow(conn, symbol, ids, days, expiry, strikes, after=None):
+    def slow(conn, symbol, ids, days, expiry, strikes, after=None, **kwargs):
         reads.append(1)
         began.set()
         release.wait(30)                                    # the one reader stays inside its read until the others have asked
-        return real(conn, symbol, ids, days, expiry, strikes, after)
+        return real(conn, symbol, ids, days, expiry, strikes, after, **kwargs)
     monkeypatch.setattr(SnapshotStore, "_select_rows", staticmethod(slow))
     fresh = SnapshotStore(path, clock=lambda: NOW)
     answers: list = []
@@ -81,11 +81,11 @@ def test_a_failed_read_frees_the_key_for_the_next_reader(tmp_path, monkeypatch):
     real = SnapshotStore._select_rows
     calls = []
 
-    def flaky(conn, symbol, ids, days, expiry, strikes, after=None):
+    def flaky(conn, symbol, ids, days, expiry, strikes, after=None, **kwargs):
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("disk read failed")
-        return real(conn, symbol, ids, days, expiry, strikes, after)
+        return real(conn, symbol, ids, days, expiry, strikes, after, **kwargs)
     monkeypatch.setattr(SnapshotStore, "_select_rows", staticmethod(flaky))
     store = SnapshotStore(path, clock=lambda: NOW)
     try:

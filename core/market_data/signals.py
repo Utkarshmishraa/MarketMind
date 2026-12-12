@@ -691,7 +691,7 @@ def compute(store, symbol: str, cfg: dict, *, live: Snap | None = None, now: dat
     opt_bars: dict = {}
     if series_strikes:
         lo, hi = min(series_strikes), max(series_strikes)
-        by_id = store.chain_rows(symbol, days=days, expiry=last.expiry, strikes=(lo, hi))
+        by_id = store.chain_rows(symbol, days=days, expiry=last.expiry, strikes=(lo, hi), prices_only=True)
         id_at = {h["id"]: datetime.fromisoformat(h["at"]) for h in same_exp}
         order = sorted(by_id, key=lambda i: id_at.get(i, last.at))
         for k in series_strikes:

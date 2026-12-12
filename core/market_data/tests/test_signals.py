@@ -299,3 +299,21 @@ def test_routes_answer_200_with_computed_json(tmp_path, monkeypatch):
     assert client.get("/api/confluence/NOPE").status_code == 400
     assert client.get("/api/confluence/NIFTY?range=99").status_code == 422
     assert client.get("/api/signals/atm-signals").status_code == 200
+
+def test_option_bar_history_reads_only_prices_without_changing_model(tmp_path, monkeypatch):
+    optimized_store = build_store(tmp_path, 20, name="prices.db")
+    full_store = build_store(tmp_path, 20, name="full.db")
+    read = SnapshotStore.chain_rows
+    modes = []
+
+    def observed(self, *args, **kwargs):
+        if kwargs.get("days"):
+            modes.append(kwargs.get("prices_only", False))
+        if self is full_store:
+            kwargs.pop("prices_only", None)
+        return read(self, *args, **kwargs)
+
+    monkeypatch.setattr(SnapshotStore, "chain_rows", observed)
+    cfg = sg.load_config()
+    assert sg.compute(optimized_store, "NIFTY", cfg, now=LATE) == sg.compute(full_store, "NIFTY", cfg, now=LATE)
+    assert modes == [True, True]

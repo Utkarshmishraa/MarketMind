@@ -50,8 +50,8 @@ def read_from_sqlite(monkeypatch):
     seen: list[tuple[int | None, int]] = []
     real = SnapshotStore._select_rows
 
-    def counted(conn, symbol, ids, days, expiry, strikes, after=None):
-        out = real(conn, symbol, ids, days, expiry, strikes, after)
+    def counted(conn, symbol, ids, days, expiry, strikes, after=None, **kwargs):
+        out = real(conn, symbol, ids, days, expiry, strikes, after, **kwargs)
         seen.append((after, len(out)))
         return out
     monkeypatch.setattr(SnapshotStore, "_select_rows", staticmethod(counted))
