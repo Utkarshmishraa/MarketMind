@@ -11,22 +11,22 @@
 | ai | `7fb540f8` | 12 Dec 06:38 IST | deploy/gate of 7fb540f8, check passed |
 | broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `ad436bc7` | 12 Dec 07:14 IST | deploy/gate of ad436bc7, check passed |
+| ideas | `d020478a` | 12 Dec 07:55 IST | deploy/gate of d020478a, check passed |
 | jobs | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
 | market-data | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
 | trades | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
-| web | `ad436bc7` | 12 Dec 07:14 IST | deploy/gate of ad436bc7, check passed |
+| web | `d020478a` | 12 Dec 07:55 IST | deploy/gate of d020478a, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Dec 07:55 IST · `d020478a` · deployed (ideas,web), check passed · ideas,web at d020478a; no ticket names this commit
 - 12 Dec 07:14 IST · `ad436bc7` · deployed (ideas,web), check passed · T-4481
 - 12 Dec 06:38 IST · `7fb540f8` · deployed (ideas,ai), check passed · ideas,ai at 7fb540f8; no ticket names this commit
 - 12 Dec 05:12 IST · `11dd5c5b` · deployed (ai), check passed · ai at 11dd5c5b; no ticket names this commit
 - 12 Dec 05:08 IST · `2b273bc2` · deployed (ai), check passed · ai at 2b273bc2; no ticket names this commit
-- 11 Dec 23:32 IST · `955b7be2` · deployed (ideas,ai), check passed · ideas,ai at 955b7be2; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (35):
+**Open P0/P1 tickets** (36):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (in review): Checklist on every idea card
@@ -53,7 +53,7 @@
 - T-4464 P1 (in review): Cash stock ideas lose: the target is half the risk
 - T-4465 P1 (in review): Why every index put idea lost on 11 Dec (replay)
 - T-4469 P1 (in review): Drishti key, 07:30 trading-day fetch, one fetch done 12 Dec
-- … and 10 more (Development page)
+- … and 11 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 

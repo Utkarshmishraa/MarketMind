@@ -1,0 +1,95 @@
+CODEX BRIEF - MarketMind weekend round (owner, Sat 12 Dec 2026)
+================================================================
+Paste this at the start of the session. It ADDS to the standard Codex brief in owner.md (section "Codex brief").
+Owner's words, 12 Dec: "assign these tickets to Codex, let Codex finish all the tickets and pending work, Claude
+checks the whole app end to end on Monday." For this round the owner has widened the "minor fixes only" limit to the
+tickets listed here (more than 3 files per ticket is allowed). Everything else in "Never touch" and "Hard rules"
+still applies: no orders, no secrets, no Kite login, no weakening guards, no deploy, no push, no PR.
+
+START
+-----
+1. Read owner.md, docs/COMMANDS.md (Known problems first), then
+   python -X utf8 scripts/tasks.py list --owner Codex   and   show T-xxxx for each ticket below.
+2. Own worktree from the latest develop (develop head is the commit after d020478a). Work one ticket per branch
+   (codex/r12-<word>); commit by explicit path; do not push. Claude merges, gates and deploys on Monday.
+3. Weekend, market closed: no live-session limits apply, but never touch the running stack (no docker restarts,
+   no deploy). Use archive copies (git -c core.eol=lf archive HEAD) for WSL tests as the brief says.
+
+OWNER STANDING RULES (do not break)
+-----------------------------------
+- Everything is recorded on paper in parallel. Only a setup with a studied edge raises a LIVE option alert.
+- Removed limits stay removed (premium floor, 1:30 pm cut-off, count caps, open-alert cap). Never re-add them.
+- Drishti news is trusted for the first few weeks: stocks in the news with a sentiment are watched live and
+  paper-tested daily. Notices stay "Watch only, not a buy call". Never promise profit.
+- Plain words on screen, no ticket ids or internal codes. More information, less text. KPI over prose.
+- Refactor, do not create; retire means delete (code + tests + config); no duplicate logic (one shared util).
+- Measured/sourced values only. Label anything unmeasured. Logs visible and in plain words.
+- UI: fluid layout from content and container (no per-width hard coding), cards in vertical columns, 3 per screen
+  (4 max), rows grow, no holes, nothing cut off, no scrolling inside cards. Layout numbers only in core/config/ui
+  (generated: use the generator, never edit generated files). Tests check behaviour, not pixels.
+- Playwright is off until 6 Jan 2027: Vitest on mocked data with a fixed clock + pytest only.
+- Do not touch docs/board.* except through scripts/tasks.py. Never add .md files.
+
+TICKETS (in this order)
+-----------------------
+A. T-4475  Home: evening-list picks show their news and live status.
+   Where: core/ideas tomorrow_watchlist_read (view / plain_pick), core/web/components/dashboard/PickRow.jsx.
+   Each pick row: news chips (headline, sentiment colour word, age) from the stored Drishti reads, and a live status
+   word (watching / triggered / refused with the plain reason / on paper). Backend gives it, UI only renders.
+   Test: pytest on the read shape; Vitest on PickRow with mocked data (fixed clock).
+
+B. T-4471  Mid-session Drishti news must reach the live watch.
+   Today news_watch (core/ideas/ideas/option_lane/news_watch.py) refreshes picks every 10 min from STORED reads,
+   but the ai fetch runs only at 07:30. Build a cheap second fetch for WATCHED stocks only, on a schedule through
+   shared market_schedule (session hours only, e.g. every 30-45 min, trading days), inside the credit reserve
+   (balance was 818, reserve 700: read the real balance from the existing credits read; stop fetching below the
+   reserve and say so in plain words in the log). Never print or log the key. Any new news for a watched stock must
+   raise the same watch notice (category/labels unchanged) within one news_watch cycle; dedupe by article id so one
+   story notifies once. Time-aware: only when the market is open or special session.
+   Tests: pytest with a fake fetcher + fixed clock (fetch below reserve is refused, dedupe, off-market no-op).
+   Ask nothing; if the Drishti API contract is unclear read ai/ code and docs, do not guess endpoints.
+
+C. T-4487  Trades page (new): fix gaps and the empty middle column, drop meaningless Open details, merge Day review.
+   Where: core/web/components/trades/TradesPage.jsx, history/history-cards.jsx, Trades.module.css, nav.js.
+   Targets and stop first (done), then Position now. Review EVERY card on Open for an open trade (see the owner's
+   NIFTY Feb future example): remove or move cards whose facts have another home (core/web/tests/fact-homes.test.ts),
+   remove numbers a trader cannot act on, plain words. Fix layout so columns flow with no holes and no empty middle
+   (check at 1024, 1440, 1920 widths in a Vitest layout-agnostic way: cards in one flow container, no fixed
+   3-column grid with missing cells). Merge the Day review tab into History (or Open) so the owner does not hop
+   pages; keep old ?tab=day links working through the alias mechanism in nav.js, then update every test that
+   lists tabs (grep for tab labels).
+
+D. T-4476  News page: Drishti first (done), readable text, no inner scroll (done), better use of space.
+   Verify at 1024/1440/1920: no text overflow or clipping, headline + summary readable, wrap not truncate,
+   uses full width (multi-column flow of news cards). Files: components/news/NewsOnePage.jsx, NewsBoard.tsx,
+   News.module.css.
+
+E. T-4477  System pages: overlapping buttons and details hidden behind cards.
+   The stacked-section overlap is fixed (.stack wrappers). Still check card by card: buttons overlapping content,
+   one remaining inner scroll on System Health. Remove it (let the card grow). Files: components/system/*.
+
+F. T-4480  Expert review of EVERY page as a market and UX expert (Home, Ideas, Trades, Option chain, Charts, News,
+   Research, System). For each page write a short finding list in the ticket note (what a trader needs first, what is
+   irrelevant, what is missing) and DO the safe rearrangement: order cards by what the trader acts on first
+   (act-now / watch / info), remove irrelevant facts, move backend fields so the UI needs no client computation.
+   Do not invent new data; if a needed number does not exist, ticket it. Keep each page change in its own commit.
+
+G. T-4488  Research (report only): early-morning trend check replacement.
+   Replay-test replacing the 15-min ADX/DI + NIFTY-since-open readings in the first 30 minutes with daily trend,
+   previous-day levels and gap. Measure on the stored 7-week trigger set (242 stock triggers). Write the result
+   (numbers, plain words) in the ticket note. Do NOT change live qualification/regime gates; Claude reviews first.
+
+H. T-4482  Research: why alerted triggers average -0.13% to close while refused groups averaged +0.5 to +0.7%
+   (alerted 61 / spread 49 / quality 28 / OI 16 / open cap 14 / qualification 22). Find which filter, if any, adds
+   value, with confidence intervals and small-sample warnings. Report only, plain words, no gate changes.
+
+I. T-4483  Re-test the news edge near the end of January (data then). Leave a dated note; do not do early.
+
+Never in this round: T-4395 (2027 holiday list, blocked until the NSE circular), anything in "Never touch".
+The perf tickets T-4394..T-4424 are separate; do them only after A-H.
+
+HAND-BACK (per ticket, as the standard brief says)
+--------------------------------------------------
+Root cause line, exact test files + counts, GUARDS PASSED <sha>, PRECHECK PASSED <sha>, CLEANUP PASSED, ticket set to
+IN REVIEW with --sha. Never move a ticket to DONE: Claude does that after the Monday live check.
+At the end write ONE summary in the board note of T-4480: what is done, what is not, what Claude must live-check.
