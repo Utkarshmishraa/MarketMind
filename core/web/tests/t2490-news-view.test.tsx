@@ -104,6 +104,23 @@ describe('T-2490 grouping by symbol and ranking', () => {
 });
 
 describe('T-2490 refinements: what a symbol is, and card widths', () => {
+  it('headlines and source summaries stay complete, wrap, and use readable card text', () => {
+    const title = 'A long market headline that should wrap inside a news card without losing its ending';
+    const summary = 'The source summary explains the event in full and remains visible below the headline without clipping or truncation.';
+    const item = story('long', title, [], '2026-10-30T05:30:00Z', {description: summary});
+    const html = renderToStaticMarkup(<DrawerProvider><StoryRows stories={[item]} now={NOW} /></DrawerProvider>);
+    expect(html).toContain(title);
+    expect(html).toContain(summary);
+    expect(html).toContain('data-testid="news-lede"');
+    const css = readFileSync(join(__dirname, '..', 'components', 'news', 'News.module.css'), 'utf8');
+    const headline = css.match(/\.line2,\s*\.line2Strong\s*\{([^}]+)\}/)?.[1] || '';
+    const lede = css.match(/\.lede\s*\{([^}]+)\}/)?.[1] || '';
+    expect(headline).toMatch(/overflow-wrap:\s*break-word/);
+    expect(lede).toMatch(/overflow-wrap:\s*break-word/);
+    expect(lede).toMatch(/font-size:\s*var\(--f14\)/);
+    expect(`${headline} ${lede}`).not.toMatch(/text-overflow|line-clamp|max-height|overflow:\s*(?:hidden|auto|scroll)/);
+  });
+
   it('one rule: indices, commodities and currency pairs are not stocks', () => {
     for (const s of ['NIFTY', 'NIFTY50', 'NIFTYBANK', 'BANKNIFTY', 'FINNIFTY', 'SENSEX']) expect(symbolKind(s)).toBe('index');
     for (const s of ['XAUUSD', 'XAGUSD', 'CRUDEOIL']) expect(symbolKind(s)).toBe('commodity');
