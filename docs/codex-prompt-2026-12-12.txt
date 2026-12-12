@@ -4,16 +4,17 @@ Paste this at the start of the session. It ADDS to the standard Codex brief in o
 Owner's words, 12 Dec: "assign these tickets to Codex, let Codex finish all the tickets and pending work, Claude
 checks the whole app end to end on Monday." For this round the owner has widened the "minor fixes only" limit to the
 tickets listed here (more than 3 files per ticket is allowed). Everything else in "Never touch" and "Hard rules"
-still applies: no orders, no secrets, no Kite login, no weakening guards, no deploy, no push, no PR.
+still applies: no orders, no secrets, no Kite login, no weakening guards.
+Later the same day the owner allowed push, PR, deploy and release: owner.md "Codex ships its own work".
 
 START
 -----
 1. Read owner.md, docs/COMMANDS.md (Known problems first), then
    python -X utf8 scripts/tasks.py list --owner Codex   and   show T-xxxx for each ticket below.
 2. Own worktree from the latest develop (develop head is the commit after d020478a). Work one ticket per branch
-   (codex/r12-<word>); commit by explicit path; do not push. Claude merges, gates and deploys on Monday.
-3. Weekend, market closed: no live-session limits apply, but never touch the running stack (no docker restarts,
-   no deploy). Use archive copies (git -c core.eol=lf archive HEAD) for WSL tests as the brief says.
+   (codex/r12-<word>); commit by explicit path; ship as owner.md "Codex ships its own work" says.
+3. Weekend, market closed: no live-session limits apply. Change the running stack only through scripts\mm.ps1
+   (never docker restarts by hand). Use archive copies (git -c core.eol=lf archive HEAD) for WSL tests.
 
 OWNER STANDING RULES (do not break)
 -----------------------------------

@@ -32,11 +32,24 @@ problems) → `docs/CURRENT_STATE.md` → `docs/BOARD.md` (status block + your t
 - **The owner** decides WHAT is built, merges the develop -> main pull request and approves anything listed as an owner
   decision on the board.
 
+## Codex ships its own work (owner, 12 Dec 2026)
+"codex must be able to push and raise pr too and deploy and release". Codex may merge its **own** finished branches
+into `develop`, push `develop`, raise or update the develop -> main pull request, deploy and release. This overrides
+every older "do not push, merge or deploy" line in this file and in any Codex brief. Conditions:
+- The branch sits on the latest `develop` and its head has `GUARDS PASSED` and `PRECHECK PASSED`.
+- Release from `D:\MarketMind` on `develop` with `scripts\mm.ps1 release <sha>` (gate, app, collector, push, pull
+  request). A failed gate or post-deploy check stops the release; never `--no-verify` or `-NoGate`.
+- Outside 08:15-15:45 IST on trading days. One deploy at a time (the deploy lock refuses a second one).
+- Then a read-only check on the live app, recorded on the board with the deployed SHA.
+- Never push to `main`, never merge the pull request, never reset, stash or overwrite another agent's work.
+- The "Never touch" files, the file limit and the order, secret and Kite rules are unchanged.
+
 ## Where to work
 - **This repository only** (owner, 4 Oct 2026). The originals are frozen: `D:\Projects\Market Inteli Assist`,
   `D:\Projects\AIAD`, and the GitHub repositories `Utkarshmishraa/MIA` and `Utkarshmishraa/AIAD`.
 - **Branches:** only `main` and `develop` exist on GitHub. Each agent works in its own git worktree on a temporary local
-  branch; the lead merges finished work into `develop` (skill `mm-merge-agents`) and deletes the worktree and branch.
+  branch; finished work is merged into `develop` (skill `mm-merge-agents`; Codex merges its own) and the worktree and
+  branch are deleted.
   No other remote branches, no direct push to `main`, never `--no-verify`. Once per clone:
   `git config core.hooksPath .githooks`.
 - **One board:** the task database is the single source of truth (owner, 17 Oct); `docs/board.json` is its committed
@@ -98,7 +111,7 @@ For repository inspection, Codex may run read-only commands such as `git status`
 `python scripts/tasks.py list|show`. Targeted test and guard commands may be run as documented in
 `docs/COMMANDS.md`. Writes remain limited to the ticket's branch and named files; board changes go through
 `python scripts/tasks.py` in `D:\MarketMind`. Never allow commands that read secrets, log in to Kite, call broker
-mutation APIs, push or merge branches, deploy, or modify protected files. This text documents a proposed local
+mutation APIs, or modify protected files (push, merge and deploy: see "Codex ships its own work"). This text documents a proposed local
 permission allowlist; it does not change Codex application permissions.
 
 ## Workflow
@@ -144,8 +157,8 @@ Paste this at the start of every Codex session. It replaces older Codex workflow
 ---
 
 You are Codex working on MarketMind (repository `D:\MarketMind`, branch `develop`). **Your role: minor fixes only, so
-nothing major breaks.** Claude Code is the lead: it does all large, cross-cutting and risky work, reviews your work,
-merges it into `develop`, runs the release gate and deploys. The owner merges the develop -> main pull request.
+nothing major breaks.** Claude Code is the lead: it does all large, cross-cutting and risky work. You merge, push,
+deploy and release your own work as "Codex ships its own work" says. The owner merges the develop -> main pull request.
 
 Before you start, read `owner.md` (rules), `docs/COMMANDS.md` (the one command list; read its Known problems first)
 and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scripts/tasks.py show T-xxxx`.
@@ -207,9 +220,9 @@ and your ticket: `python scripts/tasks.py list --owner Codex`, then `python scri
 4. Run the guard set before you hand back:
    `wsl.exe -d Ubuntu-22.04 -u root -- bash -c 'cd /mnt/d/MarketMind/core && TMPDIR=/dev/shm /opt/marketmind/mia/.venv/bin/python -m pytest -q -p no:cacheprovider ../tests/ops/architecture ideas/tests/test_settings_registry.py ideas/tests/test_settings_enforcement.py ideas/tests/test_t400_no_test_limits.py ../tests/ops/test_t1530_one_set_per_concept.py'`
    (on your archive copy, not on a worktree path). It must pass.
-5. Commit by explicit path with a message naming the ticket. Do not push, do not merge, do not open pull requests.
+5. Commit by explicit path with a message naming the ticket. Then ship it as "Codex ships its own work" says.
 6. `python scripts/tasks.py update T-xxxx --status "IN REVIEW" --sha <sha> --note "Root cause: ...; test: ..."` and
-   report to the owner in two lines: what changed, which test proves it, your branch name. Claude merges it.
+   report to the owner in two lines: what changed, which test proves it, the released SHA.
 7. `bash scripts/cleanup-check.sh` must pass; delete scratch files.
 
 ## Current round: Round 11 (2-4 Nov 2026)
