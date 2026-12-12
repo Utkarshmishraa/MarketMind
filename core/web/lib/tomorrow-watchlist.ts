@@ -170,6 +170,10 @@ export function pickRow(p: Body, liveAnswer: Body = null, sectorOf: SectorOf = n
     near: levels.map(l => l.near).filter(Boolean).join(' · '),
     // T-4086: a strong runner kept on the list is a chip on the compact tile too (the service's words are its tooltip)
     runner: str(p && p.plain && p.plain.runner),
+    ...(live && live.status && typeof live.status === 'object' ? {status: live.status} : {}),
+    ...(list(live && live.news).length ? {news: list(live && live.news).map(a => ({
+      title: str(a && a.title), sentiment: str(a && a.sentiment), age: str(a && a.age),
+    })).filter(a => a.title)} : {}),
   };
 }
 

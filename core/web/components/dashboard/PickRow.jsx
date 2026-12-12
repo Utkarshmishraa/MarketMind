@@ -36,6 +36,19 @@ export default function PickRow({row = null, result = null, extra = '', testId =
       {row.near ? <span className="ui-chip" data-testid="pick-distance" title={row.distance}>{row.near}</span> : null}
       {row.runner ? <span className="ui-chip" data-testid="pick-runner" data-tone="ok" title={row.runner}>Strong runner</span> : null}
     </div>
+    {row.status ? <div className={styles.pickFacts} data-testid="pick-live-status">
+      <span className="ui-chip" data-testid="pick-status-word"
+        data-tone={row.status.word === 'Triggered' ? 'ok' : row.status.word === 'Refused' ? 'crit' : row.status.word === 'On paper' ? 'info' : undefined}>
+        {row.status.word}
+      </span>
+      {row.status.reason ? <span className={styles.wlMuted} data-testid="pick-status-reason">{row.status.reason}</span> : null}
+    </div> : null}
+    {row.news?.length ? <div className={styles.pickNews} data-testid="pick-news">
+      {row.news.map((story, i) => <span className="ui-chip" key={i} data-testid="pick-news-chip"
+        data-tone={story.sentiment === 'positive' ? 'ok' : story.sentiment === 'negative' ? 'crit' : undefined}>
+        {story.title} · {story.sentiment || 'Sentiment not recorded'} · {story.age || 'Age not known'}
+      </span>)}
+    </div> : null}
     {/* UI WP-2 (spec H6): one short tile; the sector is the name's tooltip, only the provisional list's line stays */}
     {extra ? <div className={styles.pickLine} data-testid="pick-extra" title={row.sector || undefined}>{extra}</div> : null}
   </li>;

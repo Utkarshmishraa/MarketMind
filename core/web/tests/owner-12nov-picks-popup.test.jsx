@@ -60,6 +60,18 @@ describe('a pick row: name, sector, level, price, change, distance', () => {
   });
 });
 
+describe("Home pick news and live status", () => {
+  it("renders backend articles and the actual lane outcome without client inference", () => {
+    const row = pickRow(WAITING, {...LIVE,
+      status: {word: "Refused", reason: "The option spread was too wide"},
+      news: [{title: "INFY raises its guidance", sentiment: "positive", age: "2 h ago"}]}, sectorOf);
+    const html = renderToStaticMarkup(<PickRow row={row} />);
+    expect(html).toContain('data-testid="pick-status-word" data-tone="crit">');
+    expect(html).toContain("The option spread was too wide");
+    expect(html).toContain('data-testid="pick-news-chip" data-tone="ok"');
+    expect(html).toContain("INFY raises its guidance · positive · 2 h ago");
+  });
+});
 describe('the Dashboard pick cards', () => {
   const block = {desk_visible: true, state: 'UPCOMING', heading: 'For Fri 13 Nov: 2 picks', label: 'RESEARCH', target_session: '2026-11-13',
     picks: [WAITING, {symbol: 'PNB', close: 120, previous_close: 121, plain: {direction: 'PE, bearish'}, live: {state: 'WAITING', at: 'Wed 11 Nov close', triggers: [{level: 118, side: 'PE'}]}}]};

@@ -28,3 +28,6 @@
 .pickFacts [data-move="gain"] { color: var(--up); }
 .pickFacts [data-move="loss"] { color: var(--down); }
 .pickLine { overflow-wrap: break-word; margin-top: var(--space); font-size: var(--f12); color: var(--muted); }
+
+.pickNews { display: flex; flex-wrap: wrap; gap: var(--space); margin-top: var(--space); }
+.pickNews :global(.ui-chip) { white-space: normal; overflow-wrap: break-word; }
