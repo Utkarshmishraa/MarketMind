@@ -599,17 +599,19 @@ class SnapshotStore:
             return [h for day in sorted(set(days)) for h in self._day_read(conn, ("headers", symbol, day), symbol, day, read)]
 
     def chain_rows(self, symbol: str, ids: list[int] | None = None, days: list[str] | None = None,
-                   expiry: str | None = None, strikes: tuple[float, float] | None = None) -> dict[int, dict]:
+                   expiry: str | None = None, strikes: tuple[float, float] | None = None,
+                   *, prices_only: bool = False) -> dict[int, dict]:
         """{snapshot_id: {strike: {"CE": {...}, "PE": {...}}}} for explicit snapshot ids or whole days, optionally one
         expiry and a strike range (inclusive). A read of whole days (no ids) is held per day while that day is unchanged
-        (_day_read); the returned rows are shared: callers read them, never change them."""
+        (_day_read); the returned rows are shared: callers read them, never change them.
+        With prices_only each leg holds only ltp, for readers that build price bars."""
         symbol = symbol.upper()
         if ids is None and days:
             def legs_of(part: dict) -> int:
                 return sum(len(sides) for legs in part.values() for sides in legs.values())
 
             def read(conn, day):
-                part = self._select_rows(conn, symbol, None, [day], expiry, strikes)
+                part = self._select_rows(conn, symbol, None, [day], expiry, strikes, prices_only=prices_only)
                 return part, legs_of(part)
 
             def extend(conn, day, held_version, held, version, held_rows):
@@ -628,15 +630,15 @@ class SnapshotStore:
                     "AND id > ?", (symbol, *day_range(day), held_version[1])).fetchone()[0]
                 if not added or held_version[0] + added != version[0]:
                     return None
-                more = self._select_rows(conn, symbol, None, [day], expiry, strikes, after=held_version[1])
+                more = self._select_rows(conn, symbol, None, [day], expiry, strikes, after=held_version[1], prices_only=prices_only)
                 return {**held, **more}, held_rows + legs_of(more)
             out: dict[int, dict] = {}
             with self.connect() as conn:
                 for day in sorted(set(days)):
-                    out.update(self._day_read(conn, ("rows", symbol, day, expiry, strikes), symbol, day, read, extend))
+                    out.update(self._day_read(conn, ("prices" if prices_only else "rows", symbol, day, expiry, strikes), symbol, day, read, extend))
             return out
         with self.connect() as conn:
-            return self._select_rows(conn, symbol, ids, days, expiry, strikes)
+            return self._select_rows(conn, symbol, ids, days, expiry, strikes, prices_only=prices_only)
 
     def chain_totals(self, symbol: str, day: str, expiry: str, strikes: tuple[float, float] | None = None) -> dict[int, dict]:
         """{snapshot_id: {"ce_oi", "pe_oi", "ce_vol", "pe_vol"}} of one day and expiry, the legs' totals summed by SQLite
@@ -683,7 +685,8 @@ class SnapshotStore:
             return self._day_read(conn, ("totals", symbol, day, expiry, strikes), symbol, day, read, extend)
 
     @staticmethod
-    def _select_rows(conn, symbol: str, ids, days, expiry, strikes, after: int | None = None) -> dict[int, dict]:
+    def _select_rows(conn, symbol: str, ids, days, expiry, strikes, after: int | None = None,
+                     *, prices_only: bool = False) -> dict[int, dict]:
         where, args = ["s.symbol = ?"], [symbol]
         if after is not None:                 # T-4145: only the snapshots recorded after this id
             where.append("s.id > ?")
@@ -704,6 +707,13 @@ class SnapshotStore:
             where.append("r.strike BETWEEN ? AND ?")
             args += list(strikes)
         out: dict[int, dict] = {}
+        if prices_only:
+            rows = packed_rows(
+                conn, "SELECT s.id, r.strike, r.side, r.ltp FROM chain_rows r "
+                "JOIN chain_snapshots s ON s.id = r.snapshot_id WHERE " + " AND ".join(where), args, 4)
+            for sid, strike, side, ltp in rows:
+                out.setdefault(sid, {}).setdefault(strike, {})[side] = {"ltp": ltp}
+            return out
         # T-4303: ~30,000 option rows per index and day: ONE SQLite step (a row at a time waited for an interpreter turn each)
         cur = packed_rows(
             conn, "SELECT s.id, r.strike, r.side, r.ltp, r.bid, r.ask, r.oi, r.oi_change, r.volume, r.iv FROM chain_rows r "

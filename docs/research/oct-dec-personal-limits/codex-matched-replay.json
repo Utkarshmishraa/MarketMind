@@ -1,0 +1,72 @@
+{
+  "eligible": 4135,
+  "personal_limits": {
+    "capital": 100000,
+    "trade_risk": 0.005,
+    "open_risk": 0.02,
+    "daily_loss": 0.02,
+    "daily_count": null
+  },
+  "restricted": {
+    "n": 0,
+    "days": 0,
+    "trade_mean": null,
+    "daily_mean": null,
+    "daily_se": null,
+    "net_rupees": 0
+  },
+  "unrestricted": {
+    "n": 2034,
+    "days": 35,
+    "trade_mean": -2.647962283282059,
+    "daily_mean": -3.2767264954895294,
+    "daily_se": 1.040391995367652,
+    "net_rupees": -1353255.3000000007
+  },
+  "restricted_first_refusal": {
+    "per_trade_risk": 2034
+  },
+  "legacy": {
+    "n": 2426,
+    "days": 35,
+    "trade_mean": -2.8404809318912405,
+    "daily_mean": -2.7284375184309093,
+    "daily_se": 0.9290466717524818
+  },
+  "causal": {
+    "n": 2034,
+    "days": 35,
+    "trade_mean": -2.647962283282059,
+    "daily_mean": -3.2767264954895294,
+    "daily_se": 1.040391995367652
+  },
+  "legacy_missing": {
+    "no_entry": 244,
+    "no_exit": 1465
+  },
+  "causal_missing": {
+    "no_entry": 254,
+    "no_exit": 1847
+  },
+  "matched_legacy": {
+    "n": 2034,
+    "days": 35,
+    "trade_mean": -2.647962283282059,
+    "daily_mean": -3.2767264954895294,
+    "daily_se": 1.040391995367652
+  },
+  "matched_causal": {
+    "n": 2034,
+    "days": 35,
+    "trade_mean": -2.647962283282059,
+    "daily_mean": -3.2767264954895294,
+    "daily_se": 1.040391995367652
+  },
+  "matched_change": {
+    "n": 2034,
+    "days": 35,
+    "trade_mean": 0.0,
+    "daily_mean": 0.0,
+    "daily_se": 0.0
+  }
+}

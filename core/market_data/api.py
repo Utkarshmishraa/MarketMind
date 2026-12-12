@@ -272,12 +272,16 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             if fallback is None:
                 raise
             return {**fallback, "gift_nifty": await gift_payload()}
-        if result.get("provider") == KITE:   # the move is Kite's; never attach it to another provider's rows
-            moves = await data.last_sessions()
+        if result.get("provider") == KITE:
+            # The previous-session read and GIFT quote are independent. Share the
+            # session result with the estimate, without putting the waits in series.
+            session_task = asyncio.create_task(data.last_sessions())
+            moves, gift = await asyncio.gather(session_task, gift_payload(session_task))
             none = {"last_session": None, "last_session_reason": "not an index this service tracks"}
             result["indices"] = [{**row, **moves.get(row.get("symbol"), none)} for row in result.get("indices", [])]
-        # T-2764: the strip's GIFT NIFTY row (live value) and implied open ride on the ONE index poll (no second poll)
-        return {**result, "gift_nifty": await gift_payload()}
+        else:
+            gift = await gift_payload()
+        return {**result, "gift_nifty": gift}
 
     from market_data import gift_nifty
     gift_store = gift_nifty.GiftStore(gift_nifty.store_path(cache_dir))
@@ -296,7 +300,7 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
             return {"status": "UNAVAILABLE", "reason": f"{type(exc).__name__}: {exc}"[:200], "label": gift_nifty.RESEARCH,
                     **(live or {})}
 
-    async def gift_payload() -> dict:
+    async def gift_payload(session_task=None) -> dict:
         """T-2764 (owner 5 Nov 2026): GIFT NIFTY live like the other indices: the live value (at most one Kite quote per
         live.refresh_seconds, in the background) and the estimate. A live-read fault never fails the index list."""
         try:
@@ -304,7 +308,8 @@ def create_app(data: InsightData | None = None, store: SnapshotStore | None = No
         except Exception as exc:  # noqa: BLE001 - the index list never fails for the GIFT row
             live = {"live": None, "live_error": f"{type(exc).__name__}: {exc}"[:200]}
         try:   # owner 5 Nov 2026: NIFTY's official last-session close (the same once-a-day read the index rows carry)
-            nifty_last = ((await data.last_sessions()).get("NIFTY") or {}).get("last_session")
+            moves = await (session_task if session_task is not None else data.last_sessions())
+            nifty_last = (moves.get("NIFTY") or {}).get("last_session")
         except Exception:  # noqa: BLE001 - no close held = no approximate basis (the estimate says NO_BASIS)
             nifty_last = None
         return await asyncio.to_thread(gift_view, live, nifty_last)

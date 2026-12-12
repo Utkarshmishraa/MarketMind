@@ -1,10 +1,18 @@
 // T-3197 (owner 7 Nov 2026): a research card shows how far the share has moved since the list, with or against its call,
 // and where its level stands. Old code: nothing on the card said what happened after the list. SIMULATED service answers;
 // every word and the phase come from the service.
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {renderToStaticMarkup as render} from 'react-dom/server';
 import {WatchlistItems, WatchlistResults} from '../components/dashboard/TomorrowWatchlist';
 import {liveView, watchlistView} from '../lib/tomorrow-watchlist';
+
+import {useWatchlistLive} from '../components/dashboard/useDashboardData';
+import {useLiveQuery} from '../lib/use-live-query';
+
+vi.mock('../lib/use-live-query', async importOriginal => ({
+  ...await importOriginal(),
+  useLiveQuery: vi.fn(),
+}));
 
 const LIVE = {state: 'LIVE', call: 'PE, bearish', pct: -1.2, since: 'since Fri close', word: 'with the call', price: 1747.5, at: 'at 10:20',
   note: '', triggers: [{level: 1749.5, state: 'crossed at 10:12'}]};
@@ -51,4 +59,15 @@ describe('the live move on a research card', () => {
         move: {call: 'PE, bearish', pct: -1.98, since: 'since Thu close', word: 'with the call', at: 'Fri 6 Nov close'}}]}}).results;
     expect(render(<WatchlistResults results={results} />)).toContain('PE, bearish · −2.0 % since Thu close · with the call · Fri 6 Nov close');
   });
+});
+
+it('Home can read stored stories for the upcoming list without enabling the Charts poll', () => {
+  const upcoming = {...BLOCK, state: 'UPCOMING'};
+  const served = answer({state: 'WAITING', news: [{title: 'New order announced', sentiment: 'Positive'}]});
+  useLiveQuery.mockImplementation(({enabled}) => ({data: enabled ? served : undefined}));
+  expect(useWatchlistLive(upcoming, 60_000)).toBeUndefined();
+  const live = useWatchlistLive(upcoming, 60_000, {includeUpcoming: true});
+  expect(watchlistView(upcoming, live).items[0].row.news[0].title).toBe('New order announced');
+  expect(useWatchlistLive(undefined, 60_000, {includeUpcoming: true})).toBeUndefined();
+  expect(useWatchlistLive(BLOCK, 60_000)).toBe(served);
 });
