@@ -5,18 +5,18 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 10:42 IST (after `707b31c62`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 1 | 13 | 1 | 11 | 5 |
-| Codex |  | 5 |  | 62 | 4 |
+| Codex |  | 6 |  | 61 | 4 |
 | User |  |  |  | 2 |  |
-| **All (104)** | **1** | **18** | **1** | **75** | **9** |
+| **All (104)** | **1** | **19** | **1** | **74** | **9** |
 
 **In Progress:** T-4386 (Claude)
 
-**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
+**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4477 (Codex), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
 
 **Blocked:** T-4395 (Claude)
 <!-- status:end -->
@@ -116,7 +116,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4474 | P2 - Remove the 3 open-alert cap and other limits | Claude | IN REVIEW | Owner 12 Dec: remove such rules and limits. max_open_alerts null, quality filters off, daily cap off since 11 Dec. Remaining: spread/OI/volume/depth limits (tradeability) kept for option alerts only. Test: `Config shows no cap; lane log shows no open_cap refusals after 11 Dec.`. |
 | T-4475 | P1 - Home: evening list picks show their news and live status | Codex | TODO | Owner 12 Dec: the picks list on Home must show Drishti mood, stories and what the pick did live (broke the level, notice sent). Needs an async read in the tomorrow watchlist view; PickRow.jsx. Test: `Home shows a news chip and a live status per pick.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
 | T-4476 | P1 - News page: Drishti first, readable text, no inner scrolls, better layout | Codex | TODO | Owner 12 Dec: Drishti news first, then the rest; text overflows and cards scroll inside themselves; change the layout to use space better. Test: `Live scroll of /news at 1024 and 1440: no inner scroll bars, no cut text.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
-| T-4477 | P1 - System pages: overlapping buttons and details hidden behind cards | Codex | TODO | Owner 12 Dec: buttons overlap on cards, some details hide behind cards on System. Test: `Live scroll of both System pages: nothing overlaps or hides.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
+| T-4477 | P1 - System pages: overlapping buttons and details hidden behind cards | Codex | IN REVIEW; 707b31c62939b54bc0b70f6c4918ebbe8a7e0326 | Owner 12 Dec: buttons overlap on cards, some details hide behind cards on System. Test: `Live scroll of both System pages: nothing overlaps or hides.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt Root cause: ServiceRestart confirm modal action row in SystemScreens.module.css did not wrap, so Cancel and long Restart buttons could collide in a narrow card. Added flex-wrap: wrap. System stacks already set screen/page height auto and visible overflow; HealthView has no card with scroll:true, so no further inner-scroll rule was present to remove. Added structural regression check for wrapping, content-sized stacked views, and no Health inner-scroll card. Tests: tests/t4477-system-layout.test.js, tests/ui-wp1-system.test.jsx, tests/ui-one-design.test.js — 3 files, 18 passed. Live card-by-card visual check not run: this work round prohibits touching the live stack. GUARDS PASSED 707b31c6 (806 passed, 40 warnings). PRECHECK PASSED 707b31c6 (web 705 passed; pytest 160 passed; CSS 39 sheets; JSDoc 145 files; Playwright off by project freeze). |
 | T-4478 | P1 - Trades page: Targets and stop first, then position; remove meaningless details; fill the empty middle | Claude | IN REVIEW | Owner 12 Dec: Targets and stop card first, then Position now, rest below. Gaps and empty middle column. Analyse every page as market and UX expert and arrange backend and UI accordingly. Test: `Open page shows ladder first; no empty column at 1024-1920.`. |
 | T-4479 | P1 - Trades: merge tabs and show the daily profit and loss calendar | Claude | IN REVIEW | Owner 12 Dec: merge Trades tabs; the calendar of earned or lost each day was not visible (hidden in a fold). Strategies and Holdings are one Book tab; the calendar is its own open card on History. Day review merge still open. Test: `History shows the calendar open; /trades?tab=holdings opens Book.`. |
 | T-4480 | P1 - Expert review of every page (market and UX): order cards by what the trader needs first | Codex | TODO | Owner 12 Dec: analyse all pages as market and UX expert, arrange backend and UI accordingly. Pages: Home, Ideas, Trades, Option chain, Charts, News, Research, System. Test: `One written review per page and fixes ticketed.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
@@ -227,7 +227,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4474 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4475 | 2026-12-12 |  |  |  |
 | T-4476 | 2026-12-12 |  |  |  |
-| T-4477 | 2026-12-12 |  |  |  |
+| T-4477 | 2026-12-12 | 2026-12-12 | 2026-12-12 |  |
 | T-4478 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4479 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4480 | 2026-12-12 |  |  |  |
