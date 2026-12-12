@@ -26,7 +26,7 @@
 - 12 Dec 05:08 IST · `2b273bc2` · deployed (ai), check passed · ai at 2b273bc2; no ticket names this commit
 <!-- status:live:end -->
 
-**Open P0/P1 tickets** (36):
+**Open P0/P1 tickets** (37):
 
 - T-4386 P0 (in progress): One scorecard for every call on real option prices
 - T-4388 P1 (in review): Checklist on every idea card
@@ -53,7 +53,7 @@
 - T-4464 P1 (in review): Cash stock ideas lose: the target is half the risk
 - T-4465 P1 (in review): Why every index put idea lost on 11 Dec (replay)
 - T-4469 P1 (in review): Drishti key, 07:30 trading-day fetch, one fetch done 12 Dec
-- … and 11 more (Development page)
+- … and 12 more (Development page)
 
 **Waits on the owner** (2; the Development page's Needs you rule):
 
