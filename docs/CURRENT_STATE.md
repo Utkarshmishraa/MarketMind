@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
-| broker | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
-| collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
-| jobs | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
-| market-data | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
-| trades | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
-| web | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
+| ai | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| broker | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| collector | `b480bf51` | 12 Dec 12:29 IST | deploy collector b480bf51, check passed |
+| ideas | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| jobs | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| market-data | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| trades | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
+| web | `b480bf51` | 12 Dec 12:28 IST | deploy/gate of b480bf51, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Dec 12:29 IST · `b480bf51` · collector deployed, check passed · collector at b480bf51; no ticket names this commit
+- 12 Dec 12:28 IST · `b480bf51` · deployed, check passed · T-4476, T-4477, T-4480
 - 12 Dec 12:09 IST · `62a45877` · deployed, check passed · T-4492
 - 12 Dec 09:36 IST · `f126d514` · deployed (web), check passed · web at f126d514; no ticket names this commit
 - 12 Dec 07:55 IST · `d020478a` · deployed (ideas,web), check passed · ideas,web at d020478a; no ticket names this commit
-- 12 Dec 07:14 IST · `ad436bc7` · deployed (ideas,web), check passed · T-4481
-- 12 Dec 06:38 IST · `7fb540f8` · deployed (ideas,ai), check passed · ideas,ai at 7fb540f8; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (40):
@@ -60,9 +60,10 @@
 - T-4397 (todo): Compact the Docker disk after the close
 - T-4400 (todo): Send an export of Arjun's chat
 
-**In-session checks pending** (1; open tickets whose notes say Monday or in session):
+**In-session checks pending** (2; open tickets whose notes say Monday or in session):
 
 - T-4440 (todo): Review: News
+- T-4475 (in progress): Home: evening list picks show their news and live status
 <!-- status:end -->
 
 Last checked 29 Oct 2026 against develop `667dc2f3`. Commands and runtime procedures are in
