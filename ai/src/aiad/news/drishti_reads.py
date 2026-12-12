@@ -40,6 +40,7 @@ FRESH_HOURS = 48              # UNCALIBRATED: the newest story is "recent" insid
 RECORD_TTL_HOURS = 12.0       # the stored label record is refreshed in the background when older
 RECORD_DAYS = 90              # the window of the label record
 MAX_SYMBOLS = 400
+STORY_PREVIEW_LIMIT = 3   # the watchlist needs a few readable headlines, not the full research history
 TABLE = """
 CREATE TABLE IF NOT EXISTS drishti_record (id INTEGER PRIMARY KEY CHECK (id = 1), computed_at TEXT NOT NULL,
     body_json TEXT NOT NULL);
@@ -213,9 +214,16 @@ def reads(conn: sqlite3.Connection, now: datetime, symbols: list[str], *, days: 
     rec = record_view(conn, now)
     if refresh and rec["state"] != "READY":
         _kick_refresh(starter)
+    names = {}
+    for symbol, stories in by_name.items():
+        reading = _read_of(stories, now, days)
+        reading["articles"] = [{"title": story["title"], "sentiment": story["sentiment"],
+                                "published_at": story["published_at"],
+                                "age": _age_words(max((now - datetime.fromisoformat(story["published_at"])).total_seconds(), 0) / 3600)}
+                               for story in stories[:STORY_PREVIEW_LIMIT] if story.get("title")]
+        names[symbol] = reading
     body: dict = {"schema": SCHEMA, "as_of": now.astimezone(UTC).isoformat(), "label": LABEL, "credits": 0,
-                  "window_days": days, "record": rec,
-                  "names": {s: _read_of(v, now, days) for s, v in by_name.items()}}
+                  "window_days": days, "record": rec, "names": names}
     if aggregate:
         distinct = {st["key"]: st for v in by_name.values() for st in v}
         body["aggregate"] = {**_read_of(sorted(distinct.values(), key=lambda i: i["published_at"], reverse=True), now, days),

@@ -4,6 +4,8 @@ and where its level stands. Old code: the list only said what could happen, neve
 SIMULATED candles and quotes, fixed clocks, the real session schedule: the list for Thu 5 Nov 2026 made from Wed 4 Nov."""
 from __future__ import annotations
 
+import sqlite3
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -257,3 +259,30 @@ def test_a_failed_quote_batch_is_said_on_the_card_never_an_error(monkeypatch):
     monkeypatch.setattr(twr, "live_inputs", lambda *_a: _inputs(_pick()))
     reply = TestClient(app).get("/api/ideas/premarket-plan/watchlist-live")
     assert reply.status_code == 200 and "No quote" in reply.json()["picks"]["PIIND"]["note"]
+
+def test_home_pick_status_uses_the_latest_lane_decision_in_plain_words():
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE option_lane_log (id INTEGER PRIMARY KEY, mode TEXT, session TEXT, source TEXT, symbol TEXT, side TEXT, state TEXT, failed_check TEXT, words TEXT, event_id TEXT)")
+    conn.executemany("INSERT INTO option_lane_log(mode,session,source,symbol,side,state,failed_check,words,event_id) VALUES(?,?,?,?,?,?,?,?,?)", [
+        ("LIVE", THU, "watchlist", "INFY", "CE", "ALERTED", None, "Breakout confirmed", "event-1"),
+        ("LIVE", THU, "watchlist", "TCS", "PE", "REFUSED", "paper", "Paper: this rule is being measured before it alerts", None),
+        ("LIVE", THU, "watchlist", "SBIN", "CE", "REFUSED", "spread", "The option spread was too wide", None),
+        ("LIVE", "2026-11-04", "watchlist", "OLD", "CE", "ALERTED", None, "Old session", "event-old"),
+    ])
+    store = SimpleNamespace(mode="LIVE", connect=lambda: nullcontext(conn))
+    try:
+        got = prr._watchlist_statuses(store, THU, [{"symbol": s} for s in ("INFY", "TCS", "SBIN", "OLD")])
+    finally:
+        conn.close()
+    assert got[("INFY", "CE")] == {"word": "Triggered", "reason": "Notice recorded"}
+    assert got[("TCS", "PE")]["word"] == "On paper"
+    assert got[("SBIN", "CE")] == {"word": "Refused", "reason": "The option spread was too wide"}
+    assert ("OLD", "CE") not in got
+
+
+def test_unrecorded_crossing_is_not_claimed_as_a_sent_notice():
+    got = prr._fallback_watchlist_status({"state": twr.LIVE, "triggers": [{"state": "crossed, the time was not recorded"}]})
+    assert got == {"word": "Triggered", "reason": "Level reached; notice status not recorded"}
+    closed = prr._fallback_watchlist_status({"state": twr.CLOSED, "triggers": [{"state": "not reached yet"}]})
+    assert closed == {"word": "Not triggered", "reason": "The level was not reached in that session"}
