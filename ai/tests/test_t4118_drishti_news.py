@@ -42,6 +42,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("AIAD_NEWS_DB", str(tmp_path / "news.sqlite3"))
     for name in ("AIAD_NEWS_DRISHTI", "AIAD_NEWS_DRISHTI_EVERY_DAYS", "AIAD_NEWS_DRISHTI_PAGES"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(drishti, "_market_day", lambda day: day.weekday() < 5)   # the session calendar is core's; this folder tests alone
     monkeypatch.setattr(sources, "build_sources", lambda: list(FEEDS))
     monkeypatch.setattr(official, "enabled", lambda: [])
     monkeypatch.setattr(job, "_rotation", job.collector.Rotation(active=1))

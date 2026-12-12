@@ -14299,8 +14299,8 @@ code_constants:
      meaning: "Owner 12 Dec 2026: the % move since the open in the label's direction a single-story news name waits for before its watch notice; a house value, no source"}
   - {file: core/ideas/ideas/option_lane/news_watch.py, name: NEW_NOTICE_UNTIL_MIN, class: TRADING_VALUE, value: 30, status: UNCALIBRATED,
      meaning: "Owner 12 Dec 2026: no new news watch notice in the last minutes before the F&O close (a plan that cannot develop); a house value, no source"}
-  - {file: core/ideas/ideas/option_lane/news_watch.py, class: OPERATIONS, names: ["REFRESH_S", "ONE_MINUTE", "ORIGIN"],
-     reason: "how often the stored news is read again, one bar's length and the notice's origin tag: plumbing with no trading value"}
+  - {file: core/ideas/ideas/option_lane/news_watch.py, class: OPERATIONS, names: ["REFRESH_S"],
+     reason: "how often the stored news is read again: plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/runner.py, class: OPERATIONS, names: ["PAPER_QUOTES_S"],
      reason: "Owner 11 Dec 2026: how long the quotes of signals that did not qualify (read only to score them on paper) may hold a close; plumbing with no trading value"}
   - {file: core/ideas/ideas/option_lane/rereads.py, class: OPERATIONS, names: ["QUOTE_REREAD_S", "MAX_REREADS"],

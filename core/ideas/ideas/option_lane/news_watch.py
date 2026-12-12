@@ -14,7 +14,6 @@ credits, no Drishti call). Never stops the lane."""
 from __future__ import annotations
 
 import logging
-import time as _time
 from datetime import date, datetime, timedelta
 
 import shared.session
@@ -97,7 +96,7 @@ async def run(deps, day: date, at: datetime, win, fetch=None, state: dict | None
         return 0
     if state["day"] != day:
         state.update(day=day, at=None, picks={}, noticed=set())
-    now = _time.monotonic()
+    now = deps.monotonic()
     if state["at"] is None or now - state["at"] >= REFRESH_S:
         schedule = deps.schedule if deps.schedule is not None else shared.session.load()
         previous = shared.session.previous_session(day, schedule=schedule)
