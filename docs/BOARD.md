@@ -5,16 +5,16 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 11:39 IST (after `82c184f88`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 1 | 13 | 1 | 11 | 5 |
-| Codex |  | 5 |  | 62 | 4 |
+| Codex | 1 | 5 |  | 61 | 4 |
 | User |  |  |  | 2 |  |
-| **All (104)** | **1** | **18** | **1** | **75** | **9** |
+| **All (104)** | **2** | **18** | **1** | **74** | **9** |
 
-**In Progress:** T-4386 (Claude)
+**In Progress:** T-4386 (Claude), T-4482 (Codex)
 
 **In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
 
@@ -121,7 +121,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4479 | P1 - Trades: merge tabs and show the daily profit and loss calendar | Claude | IN REVIEW | Owner 12 Dec: merge Trades tabs; the calendar of earned or lost each day was not visible (hidden in a fold). Strategies and Holdings are one Book tab; the calendar is its own open card on History. Day review merge still open. Test: `History shows the calendar open; /trades?tab=holdings opens Book.`. |
 | T-4480 | P1 - Expert review of every page (market and UX): order cards by what the trader needs first | Codex | TODO | Owner 12 Dec: analyse all pages as market and UX expert, arrange backend and UI accordingly. Pages: Home, Ideas, Trades, Option chain, Charts, News, Research, System. Test: `One written review per page and fixes ticketed.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
 | T-4481 | P2 - News one page and System two pages | Claude | IN REVIEW | Owner 12 Dec: News tabs merged into one page with sections; System is Health (with logs) and Settings (with Kite). Deployed ad436bc7. Test: `Live: /news four sections; /system two tabs.`. |
-| T-4482 | P2 - Research: alerted triggers average -0.13% to close, worse than refused ones | Codex | TODO | Research, from the 7-week study (242 triggers): the filters pass the worst group. Study which filter keeps losers and which refused groups carry the edge; explain to owner in plain words. Test: `Written finding with numbers per refusal reason, re-run end of January.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
+| T-4482 | P2 - Research: alerted triggers average -0.13% to close, worse than refused ones | Codex | IN PROGRESS | Research, from the 7-week study (242 triggers): the filters pass the worst group. Study which filter keeps losers and which refused groups carry the edge; explain to owner in plain words. Test: `Written finding with numbers per refusal reason, re-run end of January.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt The brief reports alerted n=61, mean -0.13% to close, and refusal group counts spread 49, quality 28, OI 16, open cap 14, qualification 22, with reported refusal means +0.5% to +0.7%. The listed counts total 190, so coverage of the 242 triggers and any overlap need verification. These summaries lack per-trigger returns and cannot establish confidence intervals or what removing a filter would do. Looking for the original export and cohort definition. |
 | T-4483 | P2 - Re-test the news edge about end of January | Codex | TODO | First study: label direction +0.50% excess (t 2.3), strong +1.07% (n 18); sample small. Re-test with live paper tally. Test: `Report in plain words with n and t.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
 | T-4484 | P2 · [perf] read insights over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read insights 574.0 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 12 Dec 07:50 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4485 | P2 · [perf] read intelligence over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read intelligence 1484 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
@@ -232,7 +232,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4479 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4480 | 2026-12-12 |  |  |  |
 | T-4481 | 2026-12-12 |  | 2026-12-12 |  |
-| T-4482 | 2026-12-12 |  |  |  |
+| T-4482 | 2026-12-12 | 2026-12-12 |  |  |
 | T-4483 | 2026-12-12 |  |  |  |
 | T-4484 | 2026-12-12 |  |  |  |
 | T-4485 | 2026-12-12 |  |  |  |
