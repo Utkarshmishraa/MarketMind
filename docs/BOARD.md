@@ -5,18 +5,18 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 10:34 IST (after `c3ababf13`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 1 | 13 | 1 | 11 | 5 |
-| Codex |  | 5 |  | 62 | 4 |
+| Codex |  | 6 |  | 61 | 4 |
 | User |  |  |  | 2 |  |
-| **All (104)** | **1** | **18** | **1** | **75** | **9** |
+| **All (104)** | **1** | **19** | **1** | **74** | **9** |
 
 **In Progress:** T-4386 (Claude)
 
-**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
+**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4476 (Codex), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
 
 **Blocked:** T-4395 (Claude)
 <!-- status:end -->
@@ -115,7 +115,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4473 | P1 - Qualification, regime and counter-trend must never silence a reversal | Claude | IN REVIEW | Owner 12 Dec: HCLTECH and TATAELXSI refused at 09:20 (stale ADX/DI and NIFTY direction). Stocks refused by qualification, regime, list-full or held to paper (no edge, against NIFTY trend) now also give a labelled watch notice 'a reversal to watch'. Option alerts still need their edge (owner 11 Dec). Research next: replace the 15-minute ADX/DI and NIFTY-since-open readings in the first 30 minutes. Test: `Reversal replay: stock breaks level against NIFTY gives a notice; paper tally per reason.`. |
 | T-4474 | P2 - Remove the 3 open-alert cap and other limits | Claude | IN REVIEW | Owner 12 Dec: remove such rules and limits. max_open_alerts null, quality filters off, daily cap off since 11 Dec. Remaining: spread/OI/volume/depth limits (tradeability) kept for option alerts only. Test: `Config shows no cap; lane log shows no open_cap refusals after 11 Dec.`. |
 | T-4475 | P1 - Home: evening list picks show their news and live status | Codex | TODO | Owner 12 Dec: the picks list on Home must show Drishti mood, stories and what the pick did live (broke the level, notice sent). Needs an async read in the tomorrow watchlist view; PickRow.jsx. Test: `Home shows a news chip and a live status per pick.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
-| T-4476 | P1 - News page: Drishti first, readable text, no inner scrolls, better layout | Codex | TODO | Owner 12 Dec: Drishti news first, then the rest; text overflows and cards scroll inside themselves; change the layout to use space better. Test: `Live scroll of /news at 1024 and 1440: no inner scroll bars, no cut text.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
+| T-4476 | P1 - News page: Drishti first, readable text, no inner scrolls, better layout | Codex | IN REVIEW; c3ababf130675bf6bcaee417d3d7b59ee4d8e48a | Owner 12 Dec: Drishti news first, then the rest; text overflows and cards scroll inside themselves; change the layout to use space better. Test: `Live scroll of /news at 1024 and 1440: no inner scroll bars, no cut text.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt Root cause: News row summaries were 12px while headlines were 14px, making summary text hard to read. The page already uses the shared fluid multi-column CardGrid and news cards have scroll=false, so the fix raises summaries to standard body size and preserves wrapping. Tests: 8 Vitest files, 84 passed; impact Vitest 179 files, 1538 passed; pytest 160 passed; CSS 39 sheets and JSDoc 145 files passed. GUARDS PASSED c3ababf1. PRECHECK PASSED c3ababf1. CLEANUP PASSED. |
 | T-4477 | P1 - System pages: overlapping buttons and details hidden behind cards | Codex | TODO | Owner 12 Dec: buttons overlap on cards, some details hide behind cards on System. Test: `Live scroll of both System pages: nothing overlaps or hides.`. Assigned to Codex by owner 12 Dec weekend; brief: docs/codex-prompt-2026-12-12.txt |
 | T-4478 | P1 - Trades page: Targets and stop first, then position; remove meaningless details; fill the empty middle | Claude | IN REVIEW | Owner 12 Dec: Targets and stop card first, then Position now, rest below. Gaps and empty middle column. Analyse every page as market and UX expert and arrange backend and UI accordingly. Test: `Open page shows ladder first; no empty column at 1024-1920.`. |
 | T-4479 | P1 - Trades: merge tabs and show the daily profit and loss calendar | Claude | IN REVIEW | Owner 12 Dec: merge Trades tabs; the calendar of earned or lost each day was not visible (hidden in a fold). Strategies and Holdings are one Book tab; the calendar is its own open card on History. Day review merge still open. Test: `History shows the calendar open; /trades?tab=holdings opens Book.`. |
@@ -226,7 +226,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4473 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4474 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4475 | 2026-12-12 |  |  |  |
-| T-4476 | 2026-12-12 |  |  |  |
+| T-4476 | 2026-12-12 | 2026-12-12 | 2026-12-12 |  |
 | T-4477 | 2026-12-12 |  |  |  |
 | T-4478 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4479 | 2026-12-12 |  | 2026-12-12 |  |
