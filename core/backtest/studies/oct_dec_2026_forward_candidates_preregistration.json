@@ -1,0 +1,39 @@
+{
+  "id": "T-4490 forward test of the leads from the 1 Oct - 11 Dec 2026 study (owner research programme, 12 Dec 2026)",
+  "written": "2026-12-12 (Saturday), before any session this test counts. First session counted: 2026-12-14.",
+  "label": "RESEARCH ONLY. Nothing here is proven. No new alert, no new paper idea, no change to any live rule: the nightly research library already records these rules forward. Passing this test does not by itself make anything alert; the owner decides.",
+  "evidence_so_far": {
+    "window": "2026-10-01..2026-12-11, read on 12 Dec (core/backtest/holdout_spent.jsonl): these sessions choose the candidates and can never judge them",
+    "scale": "4,503 rule lines replayed; 1,808 had 30+ trades on 10+ days; 0 are PROVEN in the research library",
+    "report": "local-data/research/2026-12-12-oct-dec/report.html"
+  },
+  "candidates": [
+    {"rule": "PUB_DOUBLE_SEVENS_INDEX", "version": "d51cbd9ffd5c", "line": "30m long", "instrument": "index futures, after charges",
+     "seen": "41 trades, mean +0.19 % (day t 2.2), +0.17 % over the no-signal baseline (t 2.1); no edge on the years before"},
+    {"rule": "PUB_SUPERTREND_FLIP_INDEX", "version": "8438102b16a1", "line": "5m long", "instrument": "index futures, after charges",
+     "seen": "95 trades, mean +0.28 % (t 1.8), +0.22 % over baseline (t 2.2); December negative"},
+    {"rule": "MY_LATE_DAY_INDEX_CALLS", "version": "5242f6fd6421", "line": "signal", "instrument": "index futures, after charges",
+     "seen": "41 trades, mean +0.20 % (t 1.4), +0.18 % over baseline (t 1.7); December negative"}
+  ],
+  "judged_by": {
+    "sessions": "forward record from 2026-12-14 only, same rule version, same costs; judged on the first research night on or after 2027-01-30 and then monthly until the sample is met",
+    "minimum_sample": "60 closed trades on 30 distinct sessions; not met by 2027-04-30 = not enough trades",
+    "pass_all": [
+      "mean net % per trade after costs is above 0",
+      "day-clustered t of that mean is at least 2.4 (three candidates tested at once, Bonferroni at 5 %)",
+      "mean net over the no-signal baseline (same underlying, timeframe and side, sessions within 3 days) is above 0 with t at least 1.65",
+      "positive in at least two calendar months that each have 10 or more trades"
+    ],
+    "early_fail": "after 40 trades: mean net below 0 with t at or below -1",
+    "also_reported": "worst fall in rupees for one lot, win rate, and the overlap of daily results between the three candidates (they are likely one bet: long index on rising days)",
+    "before_any_option_use": "the same forward trades priced as options at the recorded ask on entry and bid on exit must also have a mean net above 0"
+  },
+  "option_spread_observation": {
+    "question": "does skipping an option whose spread at entry is 1 % of premium or more improve the result?",
+    "sample": "every LIVE option idea from 2026-12-14 with bid and ask recorded at entry and at exit; bought at ask, sold at bid, charges included",
+    "buckets_spread_pct": ["below 0.5", "0.5 to 1", "1 to 2", "2 and over"],
+    "pass": "mean net below 1 % spread beats mean net at 1 % or more with day-clustered t at least 2; it is only worth trading if the below-1 % mean is also above 0",
+    "seen": "1 Oct - 11 Dec: below 0.5 % spread -0.23 % (n 315), 0.5-1 % -2.39 %, 1-2 % -2.33 %, 2-5 % -4.40 %, over 5 % -25 % (n 58)"
+  },
+  "never": "no rule, cost or pass mark above changes while the test runs; a change is a new pre-registration and a new test"
+}
