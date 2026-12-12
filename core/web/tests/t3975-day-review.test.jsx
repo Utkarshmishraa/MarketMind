@@ -23,9 +23,9 @@ const TABLE = {schema: 'day_table/1', status: 'OK', session: '2026-11-19', label
     by_rule: {'Staged breakout': {ideas: 1, alerted: 1, decided: 1, worked_pct: 100, failed_pct: 0, priced: 1, average_result_rupees_1_lot: 1180.5}}}};
 
 describe('Trades > Day review', () => {
-  it('is a tab next to Open and History', () => {
-    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Day review', 'Book']);
-    expect(pageTabs('/trades', '?tab=day').find(t => t.active).label).toBe('Day review');
+  it('is inside History and the old link aliases to History', () => {
+    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Book']);
+    expect(pageTabs('/trades', '?tab=day').find(t => t.active).label).toBe('History');
   });
   it('lists every idea with its verdict, what happened and the reason it was not offered', () => {
     const words = text(render(<DayTable table={TABLE} />));
