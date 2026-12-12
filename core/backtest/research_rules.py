@@ -1425,8 +1425,13 @@ def bars_digest(row: dict, data: Data) -> str:
 
 
 def dev_inputs(row: dict, data: Data, costs: dict) -> dict[str, str]:
-    """T-3367: the three input digests of a row's development figure (costs, bars, code)."""
-    return {"costs": costs_digest(row, data, costs), "bars": bars_digest(row, data), "code": code_digest(row)}
+    """T-3367: the input digests of a row's development figure (costs, bars, code). A row graded against the option alerted adds the
+    option round-trip model (12 Dec 2026: the corrected cost left the saved figures standing)."""
+    out = {"costs": costs_digest(row, data, costs), "bars": bars_digest(row, data), "code": code_digest(row)}
+    if row["costs"] != OPTION and any(traded_instrument(row, s) == OPTION for s in rule_symbols(row, data)):
+        from backtest.research.grading import option_model_digest
+        out["option_model"] = option_model_digest()
+    return out
 
 
 def _holdout_summary() -> list[dict]:

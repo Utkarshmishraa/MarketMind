@@ -23,6 +23,7 @@ label, never a gate on an alert (D-013). Method audit: local-data/reviews/2026-1
 from __future__ import annotations
 
 import hashlib
+import inspect
 import math
 from datetime import date
 
@@ -186,6 +187,13 @@ def option_class(symbol: str) -> str:
     from option_charges import option_class as cls
     got = cls(symbol)
     return got if got in OPTION_MODEL else "STOCK"
+
+
+def option_model_digest() -> str:
+    """sha256 (16 hex) of the option round-trip model's source and constants: a saved development figure checked against it reruns when
+    either changes (this module is outside a rule's own code digest)."""
+    text = inspect.getsource(option_cost_pct) + repr((OPTION_MODEL, DELTA, SESSION_YEARS, OPTION_BASIS))
+    return hashlib.sha256(text.replace("\r\n", "\n").encode()).hexdigest()[:16]
 
 
 def option_cost_pct(symbol: str, spot: float, day: date, sessions_held: float, costs: dict, memo: dict | None = None,
