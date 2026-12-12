@@ -88,3 +88,52 @@ def test_one_failing_symbol_is_logged_and_the_others_still_warm(held_app, monkey
     assert done == [s for s in atm_api.SYMBOLS if s != "BANKNIFTY"]
     failed = [r for r in caplog.records if getattr(r, "log_event", None) == "insight_signal_warm_failed"]
     assert failed and failed[0].log_fields == {"symbol": "BANKNIFTY", "error": "ValueError"}
+
+def test_cold_models_for_different_symbols_do_not_compute_concurrently(monkeypatch):
+    from fastapi import FastAPI
+
+    class Data:
+        def config(self, symbol):
+            return {}
+
+    class Store:
+        def chain_versions(self, symbols):
+            return dict.fromkeys(symbols, (0, None))
+
+    async def exercise():
+        app = FastAPI()
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        second_configured = asyncio.Event()
+        builds = []
+
+        class TrackedData(Data):
+            def config(self, symbol):
+                if symbol == "BANKNIFTY":
+                    second_configured.set()
+                return super().config(symbol)
+
+        async def to_thread(func, *args, **kwargs):
+            if func is not sg.compute:
+                return func(*args, **kwargs)
+            builds.append(args[1])
+            if args[1] == "NIFTY":
+                entered.set()
+                await release.wait()
+            return {}
+
+        monkeypatch.setattr(api.asyncio, "to_thread", to_thread)
+        monkeypatch.setattr(api, "market_session", lambda now=None: {"is_market_open": False})
+        api.install(app, TrackedData(), Store())
+        first = asyncio.create_task(app.state.signal_model("NIFTY", 2))
+        await entered.wait()
+        second = asyncio.create_task(app.state.signal_model("BANKNIFTY", 2))
+        await second_configured.wait()
+        try:
+            assert builds == ["NIFTY"]
+        finally:
+            release.set()
+            await asyncio.gather(first, second)
+        assert builds == ["NIFTY", "BANKNIFTY"]
+
+    asyncio.run(exercise())

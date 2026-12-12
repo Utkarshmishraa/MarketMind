@@ -320,6 +320,9 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
 
     cache: dict = {}
     inflight: dict = {}
+    # Cold models contend on SQLite and Python when several indices arrive together.
+    # Serialize only model builds. Cache hits and live quote reads stay independent.
+    compute_slot = asyncio.Semaphore(1)
 
     async def model_versions(symbols) -> tuple:
         """What the symbol's model is a pure function of, read cheaply (no compute): the stamp the model cache is keyed on.
@@ -386,9 +389,10 @@ def install(app: FastAPI, data, store, cfg: dict | None = None) -> None:
                     lot, lot_src = chain["lot_size"], "Kite instrument list"
             except (KiteError, KeyError, ValueError, TypeError) as exc:
                 log.info("insight signals: live chain unavailable for %s (%s); using recorded snapshots", symbol, type(exc).__name__)
-        return await asyncio.to_thread(sg.compute, store, symbol, cfg_now, live=live, lot_size=lot, lot_source=lot_src,
-                                       show_steps=show, fallback_step=symbol_cfg.get("strike_step"),
-                                       chain_label=chain_label)
+        async with compute_slot:
+            return await asyncio.to_thread(sg.compute, store, symbol, cfg_now, live=live, lot_size=lot, lot_source=lot_src,
+                                           show_steps=show, fallback_step=symbol_cfg.get("strike_step"),
+                                           chain_label=chain_label)
 
     app.state.signal_model, app.state.signal_cfg = model_for, cfg   # T-1955: the option-context read shares it
 
