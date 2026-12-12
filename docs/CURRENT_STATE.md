@@ -15,15 +15,15 @@
 | jobs | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
 | market-data | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
 | trades | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
-| web | `d020478a` | 12 Dec 07:55 IST | deploy/gate of d020478a, check passed |
+| web | `f126d514` | 12 Dec 09:36 IST | deploy/gate of f126d514, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Dec 09:36 IST · `f126d514` · deployed (web), check passed · web at f126d514; no ticket names this commit
 - 12 Dec 07:55 IST · `d020478a` · deployed (ideas,web), check passed · ideas,web at d020478a; no ticket names this commit
 - 12 Dec 07:14 IST · `ad436bc7` · deployed (ideas,web), check passed · T-4481
 - 12 Dec 06:38 IST · `7fb540f8` · deployed (ideas,ai), check passed · ideas,ai at 7fb540f8; no ticket names this commit
 - 12 Dec 05:12 IST · `11dd5c5b` · deployed (ai), check passed · ai at 11dd5c5b; no ticket names this commit
-- 12 Dec 05:08 IST · `2b273bc2` · deployed (ai), check passed · ai at 2b273bc2; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (36):
