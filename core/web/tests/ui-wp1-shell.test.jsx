@@ -12,12 +12,11 @@ import {phoneIndexRows} from '../components/shell/market-panel';
 import {LAYOUT} from '../lib/ui-layout.js';
 
 describe('section 19: the new research and news tabs', () => {
-  it('Research: Strategies · Paper; News: India · World · Insights · Drishti', () => {
+  it('Research: Strategies · Paper; News has no tabs (one page, owner 12 Dec 2026)', () => {
     expect(PAGE_TABS.research.map(t => t.label)).toEqual(['Strategies', 'Paper']);   // owner 11 Dec 2026
-    expect(PAGE_TABS.news.map(t => t.label)).toEqual(['India', 'World', 'Insights', 'Drishti']);   // T-4119
-    expect(foldTabs(pageTabs('/news?tab=drishti')).more).toEqual([]);
+    expect(PAGE_TABS.news).toBeUndefined();
+    expect(pageTabs('/news', '?tab=drishti')).toEqual([]);   // the old tab addresses open the one page
     expect(pageTabs('/research', '?tab=paper').find(t => t.active).label).toBe('Paper');
-    expect(pageTabs('/news', '?tab=insights').find(t => t.active).label).toBe('Insights');
     expect(PAGE_TABS.research.reduce((n, t) => n + t.label.length, 0)).toBeLessThanOrEqual(LAYOUT.header.tabChars);
   });
 });

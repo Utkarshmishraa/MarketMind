@@ -42,16 +42,13 @@ export const PAGE_TABS = Object.freeze({
   // Owner 11 Dec 2026: two Research tabs (was seven)
   research: [{href: '/research', label: 'Strategies', title: 'Your setups with their switch, and the research rules that have an edge'},
     {href: '/research?tab=paper', label: 'Paper', title: 'What the ideas did on paper, after costs'}],
-  news: [{href: '/news', label: 'India', title: 'Stories about Indian markets'}, {href: '/news?tab=world', label: 'World', title: 'Global stories'},
-    {href: '/news?tab=insights', label: 'Insights', title: 'Market mood of each index and your names, news by class, extracted facts'},
-    {href: '/news?tab=drishti', label: 'Drishti', title: 'Drishti news labels against later returns, per company, newest items. Stored data, 0 credits'}],   // T-4119
+  // Owner 12 Dec 2026: News is one page (India, Drishti, Insights and World in sections): no tabs
   // T-3409 (owner 12 Nov 2026: "consolidate the System pages"): three System pages, not seven tabs
   // (components/system/system-tabs.jsx); the old tab addresses land on their new page and card, AI is its own page
   system: [
-    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages, tonight’s jobs, the stores and backups'},
-    {href: '/system?view=kite', label: 'Kite and accounts', title: 'Kite login for each account, the key and secret, API use, broker accounts'},
-    {href: '/system?view=setup', label: 'Settings', title: 'The options lane’s strategies and scenarios, every setting and switch'},
-    {href: '/logs', label: 'Logs', title: 'Every service’s log lines in one place: incidents and errors first'},   // T-3414
+    // Owner 12 Dec 2026: two System pages (was four): Health with the logs below it, Settings with Kite and accounts above it
+    {href: '/system', label: 'Health', title: 'Can you trade, every service, data age, slow pages, tonight’s jobs, the stores and backups, and every service’s log lines'},
+    {href: '/system?view=setup', label: 'Settings', title: 'Kite login for each account, the key and secret, API use, broker accounts, the options lane’s strategies and every setting and switch'},
     {href: '/development', label: 'Dev board', localOnly: true, title: 'Development board (this PC only)'},
   ],
 });

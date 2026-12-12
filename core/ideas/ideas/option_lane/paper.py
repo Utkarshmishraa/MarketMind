@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ideas import family_standing
+from ideas.clock import IST
 from ideas.ideas.lifecycle import stable_id
 from ideas.inbox import ALERT_ONLY
 from ideas.ideas import paper_only
@@ -91,18 +92,38 @@ def plan_words(plan: dict) -> str:
             + " / ".join(f"{x:,.2f}" for x in t) + f" (risk {plan['risk_pct']}% of the price)")
 
 
+# owner 12 Dec 2026: an option that cannot be offered (spread, premium, open interest, the open-alerts cap) is a fact about the
+# instrument, not about the stock's move. 11 Dec: SWIGGY (premium 7.40), APARINDS (spread 16 %), CUB (spread 2.8 %) and the
+# cap's 3 open alerts left five "Worked" picks with no idea at all. Over 7 weeks the stocks whose option was refused for one of
+# these moved +0.5 to +0.7 % with the call by the close; the stock plan is given for them.
+INSTRUMENT_CHECKS = ("spread", "quality", "oi", "open_cap")
+
+
+def stock_plan_only(d) -> bool:
+    """True for a stock trigger refused only on an instrument check: its cash plan is still told (watch_notice)."""
+    from shared.contracts.kite_names import is_index
+    return d.verdict is not None and d.verdict.failed in INSTRUMENT_CHECKS and not is_index(d.trigger.root)
+
+
 def watch_notice(store, conn, d, idea_id: str, footer: str):
-    """The watch notice of a stock shock held to paper: the stock itself (cash price), its entry, stop and targets, never an
-    option and never a buy call; ``watch_follow`` tells what happens to the plan afterwards."""
+    """The watch notice of a stock shock held to paper, or of a listed stock whose option could not be offered: the stock
+    itself (cash price), its entry, stop and targets, never an option and never a buy call; ``watch_follow`` tells what
+    happens to the plan afterwards. One notice per stock and side a session."""
     from shared.contracts.ideas_params import load_params
+    from ideas.ideas.option_lane import news_watch   # owner 12 Dec 2026: what the Drishti news says about this stock's move
     t = d.trigger
     plan = watch_plan(t.spot, t.invalidation, t.side, load_params()["options"]["targets_r"])
     move = "breaking out" if t.side == "CE" else "breaking down"
     title = f"{paper_only.WATCH_LABEL} · {t.root} {move} · {plan_words(plan)}"
+    why = ("Big candle on heavy volume, moving against NIFTY." if t.source == watch.SHOCK
+           else f"Went through its {f'{t.level:,.2f} ' if t.level else ''}level.")
+    if stock_plan_only(d):
+        why += f" The option was not offered ({d.words}); the stock's move is still the idea."
     return store.inbox.accept_in(
-        conn, event_id=stable_id("option_lane", "watch", t.trigger_id), source="IDEAS", category="STOCK_IDEA", title=title,
-        message="\n".join([title, "Big candle on heavy volume, moving against NIFTY. No studied edge yet: measured on paper, "
-                           "not a buy call.", footer]),
+        conn, event_id=stable_id("option_lane", "watch", t.bar_close_at.astimezone(IST).date().isoformat(), t.root, t.side),
+        source="IDEAS", category="STOCK_IDEA", title=title,
+        message="\n".join([title, f"{why} No studied edge yet: measured on paper, not a buy call.",
+                           *([news] if (news := news_watch.news_line(t.root, t.side)) else []), footer]),
         payload={"idea_id": idea_id, "event_type": paper_only.WATCH_EVENT, "mode": "ALERT", "kind": "EQUITY",
                  "symbol": t.root, "side": plan["side"], "price": plan["entry"],
                  "detail": {"plan": plan, "bar_time": t.bar_close_at.isoformat(), "label": paper_only.WATCH_LABEL}},

@@ -1,5 +1,9 @@
 /* T-2490: the News page's own bits on the layout tokens (the zones come from lib/ui-core/ui.css). */
 .screen { height: 100%; min-height: 0; }
+/* Owner 12 Dec 2026: the News page is one page of sections; a jump bar on top, each section as tall as its cards */
+.sections { min-height: 0; }
+.sections > section { min-height: 0; margin-bottom: var(--gap); }
+.jump { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
 
 /* the slim toolbar over the cards: one row at 1366, wraps on a phone (no sideways scroll) */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--gap); margin-bottom: var(--gap); font-size: var(--f12); color: var(--muted); min-width: 0; }

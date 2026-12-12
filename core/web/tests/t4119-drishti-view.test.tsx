@@ -168,11 +168,11 @@ describe('T-4119 the Drishti view in plain words', () => {
       'no company is named in a stored story yet', 'no Drishti story is stored yet', 'no read of the provider is recorded']) expect(html).toContain(reason);
   });
 
-  it('reads on open and on tab focus, never on a timer, and is a News tab', () => {
+  it('reads on open and on tab focus, never on a timer, and is a section of the one News page', () => {
     const q = drishtiQueryOptions(30);
     expect(q.refetchInterval).toBe(false);
     expect(q.refetchOnWindowFocus).toBe(true);
     expect(q.queryKey).toEqual(['broker', '/api/broker/news/drishti/intelligence', 30]);
-    expect(pageTabs('/news', '?tab=drishti').find((t: {active: boolean}) => t.active).label).toBe('Drishti');
+    expect(pageTabs('/news', '?tab=drishti')).toEqual([]);   // owner 12 Dec 2026: News has no tabs
   });
 });

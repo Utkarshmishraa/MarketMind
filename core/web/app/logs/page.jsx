@@ -1,9 +1,6 @@
-import LogsPage from '@/components/logs/LogsPage';
-import {routeMetadata} from '@/components/shell/nav';
+import {redirect} from 'next/navigation';
 
-export const metadata = routeMetadata('/logs');   // T-3414: System · Logs
-
-// T-3414 (owner 12 Nov 2026): every service's logs in one place, owner only (the read is owner-private at the front door)
+// Owner 12 Dec 2026 (two System pages): the logs sit under System's Health; the old address opens them there.
 export default function LogsRoute() {
-  return <LogsPage />;
+  redirect('/system#system-logs');
 }

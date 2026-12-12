@@ -6,14 +6,13 @@
 // The old tab addresses land on their new page and card (OLD_VIEWS: the card id after #). Plain
 // module: the server page reads viewOf / redirectFor; the shell header's tabs are components/shell/nav.js PAGE_TABS.
 export const SYSTEM_VIEWS = Object.freeze([
-  ['health', 'Health', 'Can you trade, every service, data age, slow pages and tonight’s jobs'],
-  ['kite', 'Kite and accounts', 'Kite login for each account, the key and secret, API use, broker accounts'],
-  ['setup', 'Settings', 'The options lane’s strategies and scenarios, every setting and switch'],
+  ['health', 'Health', 'Can you trade, every service, data age, slow pages, tonight’s jobs and every service’s logs'],
+  ['setup', 'Settings', 'Kite login for each account, API use, broker accounts, the options lane’s strategies and every setting and switch'],
 ]);
 
 /** Old view ids: their new page (null = Health) and the card they land on. */
 export const OLD_VIEWS = Object.freeze({
-  overview: {view: null}, services: {view: null}, checks: {view: null}, accounts: {view: 'kite'},
+  overview: {view: null}, services: {view: null}, checks: {view: null}, accounts: {view: 'setup'}, kite: {view: 'setup', at: 'kite'},   // owner 12 Dec 2026: Kite is part of Settings
   jobs: {view: null, at: 'jobs-chain'},
   storage: {view: null, at: 'storage-act'},   // UI refinement ST5: the stores are Health's
   settings: {view: 'setup', at: 'settings'},

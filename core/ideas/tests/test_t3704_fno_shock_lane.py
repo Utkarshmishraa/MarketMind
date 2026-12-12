@@ -320,6 +320,27 @@ def test_a_shock_held_to_paper_for_no_edge_tells_the_owner_the_stock_plan_never_
     assert fact is not None and fact.severity == alert_budget.ACTION and not fact.entry
 
 
+def test_a_stock_whose_option_cannot_be_offered_still_gets_its_cash_plan(store):
+    """Owner 12 Dec 2026: 11 Dec SWIGGY (premium 7.40), APARINDS (spread 16 %) and CUB (spread 2.8 %) all Worked and got no idea:
+    a refusal for the option's spread, premium or open interest is about the instrument, so the stock's plan is told."""
+    from ideas.ideas import paper_only
+    seen = {("PAGEIND", "PE"): _detect(_candles(_minutes(CRASH + 5)))}
+    deps = _deps(store, _at(14, 35), seen, {})
+
+    async def wide(contracts):
+        return {c["tradingsymbol"]: ({"tradingsymbol": c["tradingsymbol"], "source": "KITE_WS_LIVE",
+                                      "timestamp": (_at(14, 35) + timedelta(seconds=2)).isoformat(),
+                                      "leg": {"bidprice": 700.0, "askPrice": 900.0, "openInterest": 15000, "bidQty": 3000,
+                                              "askQty": 3000, "totalTradedVolume": 60000}}, None) for c in contracts}
+    deps.quote_reader = wide
+    (result,) = asyncio.run(runner.run_bar_close(_at(14, 35), deps))
+    assert result.state == "REFUSED" and result.check["failed_check"] == "spread"
+    (row,) = store.inbox.items(category="STOCK_IDEA")
+    plan = row["payload"]["detail"]["plan"]
+    assert row["payload"]["event_type"] == paper_only.WATCH_EVENT and plan["side"] == "SELL"
+    assert "The option was not offered" in row["message"] and row["title"].startswith(paper_only.WATCH_LABEL)
+
+
 def test_the_watch_plan_follows_the_cash_price_target_one_then_the_stop_at_cost_never_twice():
     from ideas.ideas.option_lane import paper, watch_follow
     from datetime import datetime, timedelta
@@ -381,6 +402,28 @@ def test_one_story_waits_for_the_price_to_agree_and_a_split_or_stale_read_gives_
     assert _news_run(store, _news(2, 2))[0] == 0                       # net nothing
     stale = _news(0, 3); stale["names"]["PAGEIND"]["newest_at"] = "2026-11-11T09:00:00+00:00"   # before the previous close
     assert _news_run(store, stale)[0] == 0
+
+
+def test_a_stock_on_the_evening_list_whose_news_agrees_is_noticed_on_one_story_and_a_shock_says_what_the_news_says(store):
+    from ideas.ideas.option_lane import news_watch
+    at = _at(14, 35)
+    deps = _deps(store, at, {}, {})
+    listing = {"target_session": DAY.isoformat(), "picks": [{"symbol": "PAGEIND", "types": [
+        {"kind": "OPTION", "family": "FNO_BREAKDOWN", "level": 36000.0, "direction": "down", "evidence": {"label": "Small edge"}}]}]}
+    deps.watchlist = lambda day: listing
+    win = fire.window(DAY, deps.params["option_lane"] | {"pick_candle_minutes": 5, "min_minutes_left": 15}, deps.schedule)
+    state = {"day": None, "at": None, "picks": {}, "noticed": set()}
+
+    async def fetch(symbols, days):
+        return _news(0, 1)
+    assert asyncio.run(news_watch.run(deps, DAY, at, win, fetch=fetch, state=state)) == 1
+    pick = state["picks"]["PAGEIND"]
+    assert pick["listed"] and pick["listed"]["level"] == 36000.0
+    row = store.inbox.items(category="STOCK_IDEA")[0]
+    assert "Also on tonight's list" in row["message"] and row["payload"]["detail"]["plan"]["trusted"] in ("LIST+NEWS", "CONFIRMED")
+    assert news_watch.news_line("PAGEIND", "PE", state) == "News agrees: 1 story in the news, 0 positive, 1 negative."
+    assert news_watch.news_line("PAGEIND", "CE", state).startswith("News is against it")
+    assert news_watch.news_line("NOSUCH", "CE", state) is None
 
 
 def test_the_news_watch_notice_is_followed_like_a_shock_notice(store):

@@ -151,11 +151,10 @@ describe('T-1399 navigation: 8 pages, page tabs, no page lost (review must-fix 4
 
   it('page tabs mark the active view, including query views; Dev board only on this PC', () => {
     expect(pageTabs('/system', 'view=setup', true).find(t => t.active).label).toBe('Settings');
-    expect(pageTabs('/system', 'view=kite', true).find(t => t.active).label).toBe('Kite and accounts');
-    // the System pages (T-3409: three, Logs (T-3414), and the Dev board on this PC)
-    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Kite and accounts', 'Settings', 'Logs', 'Dev board']);
+    // the System pages (owner 12 Dec 2026: two, Health with the logs and Settings with Kite and accounts, and the Dev board on this PC)
+    expect(pageTabs('/system', '', true).map(t => t.label)).toEqual(['Health', 'Settings', 'Dev board']);
     expect(pageTabs('/system', '', true).find(t => t.active).label).toBe('Health');
-    expect(pageTabs('/news', 'tab=knowledge', true).map(t => t.label)).toEqual(['India', 'World', 'Insights', 'Drishti']);   // T-2448: no Knowledge tab; UI refinement section 19: Insights; T-4119: Drishti
+    expect(pageTabs('/news', 'tab=knowledge', true)).toEqual([]);   // owner 12 Dec 2026: News is one page, no tabs
     expect(pageTabs('/system', '', false).map(t => t.label)).not.toContain('Dev board');
     expect(pageTabs('/system', '', true).map(t => t.label)).toContain('Dev board');
     expect(pageTabs('/trades?tab=holdings').find(t => t.active).label).toBe('Holdings');

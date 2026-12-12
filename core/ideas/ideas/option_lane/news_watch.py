@@ -4,6 +4,9 @@ through the session beside the price scan. Two ways to a stock watch notice (cas
 
 * STRONG: at least STRONG_NET stories net the same way (positives minus negatives): the notice comes at the first candle
   close of the lane's window, whatever the price has done (the news is trusted);
+* LIST+NEWS: the stock is also on the evening list (the picks and their levels) on the side the news leans: one net story is
+  enough and the notice comes at once (the list and the news agree). A story against the list's side gives no notice; the
+  stock's breakout, if any, is the lane's own and its watch notice says "news against";
 * CONFIRMED: one story net: the notice comes when the price since the open agrees with the label by CONFIRM_PCT.
 
 The notice is the same watch notice as a stock shock's (``paper.watch_plan`` and ``watch_follow`` follow it: target 1, the stop
@@ -13,6 +16,7 @@ edge yet (the News > Drishti record says so until they do). One notice per stock
 credits, no Drishti call). Never stops the lane."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, timedelta
 
@@ -20,7 +24,7 @@ import shared.session
 from ideas import news_sentiment
 from ideas.ideas import paper_only
 from ideas.ideas.lifecycle import stable_id
-from ideas.ideas.option_lane import paper as lane_paper
+from ideas.ideas.option_lane import paper as lane_paper, watch
 from ideas.ideas.option_lane.fire import listed_roots
 from ideas.inbox import ALERT_ONLY
 
@@ -33,6 +37,15 @@ CONFIRM_PCT = 0.5       # UNCALIBRATED: a single story's notice waits for this %
 NEW_NOTICE_UNTIL_MIN = 30   # UNCALIBRATED house value: no new notice in the last minutes before the F&O close
 REFRESH_S = 600         # how often the stored news is read again (it changes once a day, plus the feeds' stories)
 _state: dict = {"day": None, "at": None, "picks": {}, "noticed": set()}
+
+
+def news_line(symbol: str, side: str, state: dict | None = None) -> str | None:
+    """One sentence on the session's news for a stock whose shock or breakout is on ``side`` (CE up, PE down); None: no net label."""
+    pick = (_state if state is None else state)["picks"].get(symbol)
+    if not pick:
+        return None
+    agree = (pick["dir"] > 0) == (side == "CE")
+    return f"News {'agrees' if agree else 'is against it'}: {pick['words']}."
 
 
 def picks_of(body: dict | None, cutoff: datetime | None) -> dict[str, dict]:
@@ -54,10 +67,13 @@ def picks_of(body: dict | None, cutoff: datetime | None) -> dict[str, dict]:
     return out
 
 
-def decide(pick: dict, spot: float, opened: float) -> str | None:
-    """STRONG, CONFIRMED or None (keep watching) for one news name at this close. Pure."""
+def decide(pick: dict, spot: float, opened: float, listed: dict | None = None) -> str | None:
+    """STRONG, LIST+NEWS, CONFIRMED or None (keep watching) for one news name at this close. ``listed``: the evening list's
+    level for the side the news leans, if it names one. Pure."""
     if pick["net"] >= STRONG_NET:
         return "STRONG"
+    if listed:
+        return "LIST+NEWS"
     move = (spot / opened - 1) * 100 * pick["dir"]
     return "CONFIRMED" if move >= CONFIRM_PCT else None
 
@@ -71,11 +87,13 @@ def notice(store, day: date, symbol: str, pick: dict, how: str, bars: list, at: 
     plan = lane_paper.watch_plan(spot, extreme, "CE" if sign > 0 else "PE", load_params()["options"]["targets_r"])
     move = (spot / float(bars[0].open) - 1) * 100
     plan.update(origin=ORIGIN, news=pick["words"], trusted=how)
+    listed = pick.get("listed")
     headline = (f"{paper_only.WATCH_LABEL} · {symbol} in the news ({'positive' if sign > 0 else 'negative'}) · "
                 f"{lane_paper.plan_words(plan)}")
     idea_id = stable_id("news_watch", day.isoformat(), symbol)
     body = "\n".join([headline, f"Drishti news since the last session: {pick['words']}. Price since the open: {move:+.2f}%. "
-                      "The labels are the news vendor's; no measured edge yet: measured on paper, not a buy call.",
+                      + (f"Also on tonight's list: the {listed['grade'] or 'list'} level {listed['level']:,.2f}. " if listed else "")
+                      + "The labels are the news vendor's; no measured edge yet: measured on paper, not a buy call.",
                       "Decision support only: MarketMind places no order."])
     with store.connect() as conn:
         return store.inbox.accept_in(
@@ -108,6 +126,15 @@ async def run(deps, day: date, at: datetime, win, fetch=None, state: dict | None
         body = await (fetch or news_sentiment.fetch_reads)(stocks, max((day - previous).days, 1))
         state["at"] = now
         state["picks"] = picks_of(body, cutoff)
+        try:   # the evening list's rows for this session: {(symbol, side): row}; unreadable: the news alone
+            rows = watch.pick_rows(await asyncio.to_thread(deps.watchlist, day), day.isoformat(), deps.tokens, deps.index_tokens)
+        except Exception as exc:
+            _log.warning("news_watch_list_unreadable error=%s", type(exc).__name__)
+            rows = []
+        listed = {(r.root, r.side): {"level": r.level, "grade": r.grade} for r in rows}
+        for symbol, pick in state["picks"].items():
+            pick["listed"] = listed.get((symbol, "CE" if pick["dir"] > 0 else "PE"))
+            pick["against_list"] = listed.get((symbol, "PE" if pick["dir"] > 0 else "CE")) is not None
         _log.info("news_watch_picks day=%s names=%s", day.isoformat(), len(state["picks"]))
     written = 0
     for symbol, pick in state["picks"].items():
@@ -121,7 +148,7 @@ async def run(deps, day: date, at: datetime, win, fetch=None, state: dict | None
             continue
         if not bars:
             continue
-        how = decide(pick, float(bars[-1].close), float(bars[0].open))
+        how = decide(pick, float(bars[-1].close), float(bars[0].open), pick.get("listed"))
         if how is None:
             continue
         try:
