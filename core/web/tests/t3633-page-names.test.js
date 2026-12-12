@@ -45,7 +45,7 @@ describe('T-3633 page names', () => {
     expect(pageNameFor('/trades')).toBe('Trades');
     expect(pageNameFor('/system', '?view=setup')).toBe('System · Settings');
     expect(pageNameFor('/research', '?tab=paper')).toBe('Research · Paper');
-    expect(pageNameFor('/trades', '?tab=holdings')).toBe('Trades · Holdings');
+    expect(pageNameFor('/trades', '?tab=holdings')).toBe('Trades · Book');
     expect(pageNameFor('/ideas')).toBe('Ideas');
     expect(pageNameFor('/option-chain')).toBe('Option chain');
   });

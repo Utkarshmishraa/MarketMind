@@ -24,7 +24,7 @@ const TABLE = {schema: 'day_table/1', status: 'OK', session: '2026-11-19', label
 
 describe('Trades > Day review', () => {
   it('is a tab next to Open and History', () => {
-    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Day review', 'Strategies', 'Holdings']);
+    expect(PAGE_TABS.trades.map(t => t.label)).toEqual(['Open', 'History', 'Day review', 'Book']);
     expect(pageTabs('/trades', '?tab=day').find(t => t.active).label).toBe('Day review');
   });
   it('lists every idea with its verdict, what happened and the reason it was not offered', () => {

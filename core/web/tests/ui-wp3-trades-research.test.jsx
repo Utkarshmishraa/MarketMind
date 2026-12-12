@@ -131,8 +131,8 @@ const RISK = {label: 'Portfolio risk: modelled. Information only', measures: {},
 describe('TO6 / TO9 / TO10: Trades › Open cards', () => {
   it('an open position is two cards: Position now, then Targets and stop', () => {
     const cards = tradesCards({view: {parts: {}}, selected: {kind: 'open', row: {id: 'p1', name: 'NIFTY 17th w NOV 25200 CE'}}, now: 0, tab: 'today'});
-    expect(cards.slice(0, 2).map(c => [c.id, c.title])).toEqual([['trade', 'Position now'], ['targets', 'Targets and stop']]);
-    expect(renderToStaticMarkup(cards[0].body)).not.toContain('data-testid="price-ladder"');
+    expect(cards.slice(0, 2).map(c => [c.id, c.title])).toEqual([['targets', 'Targets and stop'], ['trade', 'Position now']]);   // owner 12 Dec 2026: Targets and stop first
+    expect(renderToStaticMarkup(cards[1].body)).not.toContain('data-testid="price-ladder"');
   });
   it('Portfolio risk: the events are grouped per underlying with rounded rupees; the engineering reason is in plain words', () => {
     const {groups, replaced} = eventGroups(RISK.events);
