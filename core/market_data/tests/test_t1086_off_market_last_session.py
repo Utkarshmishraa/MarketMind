@@ -224,3 +224,34 @@ def test_the_service_starts_the_background_read(tmp_path, monkeypatch):
                                sources=ExpiredSources())):
         pass
     assert started == [True]
+
+def test_indices_starts_gift_read_while_previous_session_is_loading(tmp_path, monkeypatch):
+    from market_data import gift_nifty
+
+    class Sources:
+        async def indices(self):
+            return {"provider": "KITE", "indices": [{"symbol": "NIFTY"}]}
+
+    data = InsightData(ExpiredKite())
+    reads = []
+    close = {"close": 22600.0}
+    gift_started = False
+
+    async def last_sessions():
+        reads.append("session")
+        await asyncio.sleep(0)
+        assert gift_started
+        return {"NIFTY": {"last_session": close, "last_session_reason": None}}
+
+    async def gift_read(self, cfg):
+        nonlocal gift_started
+        gift_started = True
+        return {"live": None, "live_error": None}
+
+    data.last_sessions = last_sessions
+    monkeypatch.setattr(gift_nifty.GiftLive, "read", gift_read)
+    app = create_app(data=data, store=SnapshotStore(tmp_path / "snapshots.db"), record=False, sources=Sources())
+    result = TestClient(app).get("/api/market/indices")
+    assert result.status_code == 200
+    assert result.json()["indices"] == [{"symbol": "NIFTY", "last_session": close, "last_session_reason": None}]
+    assert reads == ["session"]
