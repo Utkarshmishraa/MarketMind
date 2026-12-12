@@ -5,18 +5,18 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 10:27 IST (after `fc057b2b9`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 1 | 13 | 1 | 11 | 5 |
-| Codex |  | 5 |  | 62 | 4 |
+| Codex |  | 6 |  | 61 | 4 |
 | User |  |  |  | 2 |  |
-| **All (104)** | **1** | **18** | **1** | **75** | **9** |
+| **All (104)** | **1** | **19** | **1** | **74** | **9** |
 
 **In Progress:** T-4386 (Claude)
 
-**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
+**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude), T-4487 (Codex)
 
 **Blocked:** T-4395 (Claude)
 <!-- status:end -->
@@ -126,7 +126,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4484 | P2 · [perf] read insights over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read insights 574.0 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 12 Dec 07:50 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4485 | P2 · [perf] read intelligence over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read intelligence 1484 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4486 | P2 · [perf] read event-classes over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read event-classes 2296 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
-| T-4487 | P1 - Trades: fix gaps and empty middle column, merge Day review into the page, drop meaningless Open details | Codex | TODO | Owner 12 Dec: Trades Open shows details that make no sense, big gaps, left/right content with empty middle. Done already: targets+stop first, calendar card, Book tab. Open: remove or move irrelevant cards (see CODEX prompt docs/codex-prompt-2026-12-12.txt part C), fill/flow columns with no holes, merge Day review tab into History or Open. Test: `vitest trades tests + cleanup-check`. Owner 12 Dec screenshot: NIFTY27FEBFUT selected shows option-leg and whole-book cards. Rule: one selected position => only cards about it; whole-book cards to Book/folded. See brief 'OWNER FINDING'. Same on Ideas pages (T-4480). |
+| T-4487 | P1 - Trades: fix gaps and empty middle column, merge Day review into the page, drop meaningless Open details | Codex | IN REVIEW; fc057b2b9089983d0b69dd4307a713689802ca6d | Owner 12 Dec: Trades Open shows details that make no sense, big gaps, left/right content with empty middle. Done already: targets+stop first, calendar card, Book tab. Open: remove or move irrelevant cards (see CODEX prompt docs/codex-prompt-2026-12-12.txt part C), fill/flow columns with no holes, merge Day review tab into History or Open. Test: `vitest trades tests + cleanup-check`. Owner 12 Dec screenshot: NIFTY27FEBFUT selected shows option-leg and whole-book cards. Rule: one selected position => only cards about it; whole-book cards to Book/folded. See brief 'OWNER FINDING'. Same on Ideas pages (T-4480). Root cause: the open trade view mixed one selected trade with portfolio/day cards, and Day review remained a separate Trades tab. The shared CardGrid already provides a fluid packed flow; the screen fix removes trade-specific forced columns by keeping its cards in that one flow, showing only selected-trade facts, folding the whole-book cards, and placing the day review inside History. Tests: 11 Vitest files, 120 passed (includes 1024/1440/1920 structural layout checks); impact gate Vitest 92 files, 1011 passed; pytest 2+3+4 files, 160 passed; CSS 39 sheets and JSDoc 145 files passed. GUARDS PASSED fc057b2b. PRECHECK PASSED fc057b2b. CLEANUP PASSED. |
 | T-4488 | P2 - Research: early-morning (first 30 min) trend check replaced by readings that do not refuse reversals | Codex | TODO | Owner 12 Dec: HCLTECH/TATAELXSI refused 09:20-09:25 by 15-min ADX/DI + NIFTY-since-open. Replay-test replacement (daily trend, prior-day levels, gap). Research and replay report only; do NOT change live alert gates without Claude review. Test: `report in ticket note`. |
 <!-- dates:start -->
 ## When each ticket changed status
@@ -237,6 +237,6 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4484 | 2026-12-12 |  |  |  |
 | T-4485 | 2026-12-12 |  |  |  |
 | T-4486 | 2026-12-12 |  |  |  |
-| T-4487 | 2026-12-12 |  |  |  |
+| T-4487 | 2026-12-12 | 2026-12-12 | 2026-12-12 |  |
 | T-4488 | 2026-12-12 |  |  |  |
 <!-- dates:end -->
