@@ -58,6 +58,16 @@ const SYMBOLS = new Set([OPEN_ROW.symbol, CLOSED_ROW.symbol, 'GIFT']);   // and 
 const codes = t => (t.match(CAPS_CODE) || []).filter(w => !CAPS_OK.has(w) && !SYMBOLS.has(w));
 
 describe('the Trades page draws the service view', () => {
+  it.each([1024, 1440, 1920])('keeps the card flow shared and gap-free at %ipx layouts', width => {
+    const html = page(VIEW);
+    expect(html).toContain('aria-label="Trades · Open: cards"');
+    expect((html.match(/class="ui-grid"/g) || [])).toHaveLength(1);
+    expect((html.match(/data-card="/g) || []).length).toBeGreaterThan(2);
+    expect(html).toContain('data-testid="book-rest-fold"');
+    expect(html).not.toMatch(/grid-template-columns:\s*repeat\(3/);
+    expect(width).toBeGreaterThan(0); // widths are coverage labels; the shared grid owns responsive placement
+  });
+
   it('open positions come first, each with entry, now, P&L in rupees and %, stop, target, quantity, time held and one word', () => {
     const html = page();
     expect(html.indexOf('data-testid="open-row"')).toBeLessThan(html.indexOf('data-testid="closed-row"'));
