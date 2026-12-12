@@ -232,7 +232,7 @@ function pagesUsing(fact: Fact): string[] {
   const names = [fact.function, ...(fact.also || [])].filter(Boolean) as string[];
   const compAbs = fact.component ? path.join(ROOT, fact.component) : null;
   for (const page of Object.keys(PAGES)) {
-    const uses = pageUses(entry);
+    const uses = pageUses(PAGES[page]);
     const got = modAbs ? uses.get(modAbs) : undefined;
     const byFunction = Boolean(got) && names.length > 0 && (got === 'ALL' || names.some(n => (got as Set<string>).has(n)));
     if (byFunction || (compAbs && uses.has(compAbs))) out.push(page);
