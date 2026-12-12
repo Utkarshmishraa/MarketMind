@@ -121,7 +121,7 @@
       "module": "lib/story-match.ts", "function": "storiesAbout", "also": ["storiesOn"],
       "allowed_links": ["/home", "/option-chain"]},
     {"id": "holding-news", "kind": "fact", "name": "News on what you hold",
-      "home": {"page": "/trades?tab=holdings", "card": "News on what you hold"},
+      "home": {"page": "/trades", "card": "News on what you hold"},
       "module": "components/portfolio/holdings-view.js", "function": "buildHoldingsView",
       "derived_from": ["news-stories"], "allowed_links": []},
     {"id": "trade-news-count", "kind": "fact", "name": "News on your trades (a count of the stories naming your symbols)",
