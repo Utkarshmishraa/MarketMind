@@ -165,6 +165,6 @@ describe('T-2445 System tabs', () => {
     expect(redirectFor({view: 'setup'})).toBeNull();
     expect(redirectFor({})).toBeNull();
     // each old address names a card its new page draws (the anchors the pages scroll to)
-    expect(Object.values(OLD_VIEWS).filter(o => o.at).map(o => o.at)).toEqual(['jobs-chain', 'storage-act', 'settings', 'strategy-now']);
+    expect(Object.values(OLD_VIEWS).filter(o => o.at).map(o => o.at)).toEqual(['kite', 'jobs-chain', 'storage-act', 'settings', 'strategy-now']);
   });
 });
