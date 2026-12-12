@@ -5,18 +5,18 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 11:30 IST (after `f126d5145`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
 | Claude | 1 | 13 | 1 | 11 | 5 |
-| Codex |  | 5 |  | 62 | 4 |
+| Codex |  | 6 |  | 61 | 4 |
 | User |  |  |  | 2 |  |
-| **All (104)** | **1** | **18** | **1** | **75** | **9** |
+| **All (104)** | **1** | **19** | **1** | **74** | **9** |
 
 **In Progress:** T-4386 (Claude)
 
-**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
+**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude), T-4488 (Codex)
 
 **Blocked:** T-4395 (Claude)
 <!-- status:end -->
@@ -127,7 +127,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4485 | P2 · [perf] read intelligence over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read intelligence 1484 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4486 | P2 · [perf] read event-classes over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read event-classes 2296 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4487 | P1 - Trades: fix gaps and empty middle column, merge Day review into the page, drop meaningless Open details | Codex | TODO | Owner 12 Dec: Trades Open shows details that make no sense, big gaps, left/right content with empty middle. Done already: targets+stop first, calendar card, Book tab. Open: remove or move irrelevant cards (see CODEX prompt docs/codex-prompt-2026-12-12.txt part C), fill/flow columns with no holes, merge Day review tab into History or Open. Test: `vitest trades tests + cleanup-check`. Owner 12 Dec screenshot: NIFTY27FEBFUT selected shows option-leg and whole-book cards. Rule: one selected position => only cards about it; whole-book cards to Book/folded. See brief 'OWNER FINDING'. Same on Ideas pages (T-4480). |
-| T-4488 | P2 - Research: early-morning (first 30 min) trend check replaced by readings that do not refuse reversals | Codex | TODO | Owner 12 Dec: HCLTECH/TATAELXSI refused 09:20-09:25 by 15-min ADX/DI + NIFTY-since-open. Replay-test replacement (daily trend, prior-day levels, gap). Research and replay report only; do NOT change live alert gates without Claude review. Test: `report in ticket note`. |
+| T-4488 | P2 - Research: early-morning (first 30 min) trend check replaced by readings that do not refuse reversals | Codex | IN REVIEW; f126d5145091481a5cbbdd9f3cc126b0cb9dd426 | Owner 12 Dec: HCLTECH/TATAELXSI refused 09:20-09:25 by 15-min ADX/DI + NIFTY-since-open. Replay-test replacement (daily trend, prior-day levels, gap). Research and replay report only; do NOT change live alert gates without Claude review. Test: `report in ticket note`. Study blocker: I could not identify or validate the specified 242-row stock-trigger set. Read-only inspection of the offline 12 Dec snapshot found orchestrator.sqlite3.gz with idea/outcome/event history from 15 Oct–11 Dec; broad early-window selections do not equal 242 (e.g. 275 equity NEW_IDEA events at 09:30 from 15 Oct–9 Dec). engine_signals is a different, shadow/observe dataset, not a verified refusal sample. I did not substitute either set or invent the daily-trend/prior-level/gap decision rule. Requested replay and outcome comparison therefore NOT RUN; no live stack access. Root cause of incomplete study: no matching 242-row selection/protocol found in the checked snapshot or committed study artifacts. Tests: none; report-only study not run. GUARDS/PRECHECK pending. |
 <!-- dates:start -->
 ## When each ticket changed status
 
@@ -238,5 +238,5 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4485 | 2026-12-12 |  |  |  |
 | T-4486 | 2026-12-12 |  |  |  |
 | T-4487 | 2026-12-12 |  |  |  |
-| T-4488 | 2026-12-12 |  |  |  |
+| T-4488 | 2026-12-12 | 2026-12-12 | 2026-12-12 |  |
 <!-- dates:end -->
