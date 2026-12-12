@@ -5,18 +5,18 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 11:50 IST (after `82c184f88`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 12:10 IST (after `62a45877f`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
-| Claude | 1 | 13 | 1 | 17 | 5 |
+| Claude | 1 | 14 | 1 | 16 | 5 |
 | Codex | 1 | 5 |  | 62 | 4 |
 | User |  |  |  | 2 |  |
-| **All (111)** | **2** | **18** | **1** | **81** | **9** |
+| **All (111)** | **2** | **19** | **1** | **80** | **9** |
 
 **In Progress:** T-4386 (Claude), T-4475 (Codex)
 
-**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude)
+**In Review:** T-4388 (Claude), T-4393 (Claude), T-4399 (Codex), T-4407 (Codex), T-4408 (Codex), T-4427 (Codex), T-4463 (Claude), T-4464 (Claude), T-4465 (Claude), T-4468 (Codex), T-4469 (Claude), T-4470 (Claude), T-4472 (Claude), T-4473 (Claude), T-4474 (Claude), T-4478 (Claude), T-4479 (Claude), T-4481 (Claude), T-4492 (Claude)
 
 **Blocked:** T-4395 (Claude)
 <!-- status:end -->
@@ -131,7 +131,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4489 | P2 · [perf] /news settled over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: page /news settled 5136 ms against its budget 3000 ms (perf probe, over budget in 2 probes in a row, 12 Dec 10:33 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4490 | P1 - S1 · Forward test: frozen Oct-Dec candidates, judged 30 Jan 2027 | Claude | TODO | Owner research programme 12 Dec: nothing is proven; these few leads are frozen before 14 Dec and judged only on later sessions. Rules, costs and pass/fail marks: core/backtest/studies/oct_dec_2026_forward_candidates_preregistration.json. No parameter change while the test runs; no new alerting. Data and method: local-data/research/2026-12-12-oct-dec/. Test: `On or after 30 Jan 2027, each candidate is marked pass / fail / not enough trades using only sessions from 14 Dec and the marks in the preregistration file.`. |
 | T-4491 | P1 - S1 · Independent review of the 12 Dec Oct-Dec study | Codex | TODO | Owner research directive: every material result needs a second reviewer. Data, scripts and the report are in local-data/research/2026-12-12-oct-dec/ (per-idea, per-trigger and per-rule-line files). Re-derive the headline numbers from the source databases: option ideas net of costs, recorded bid/ask result, equity ideas over NIFTY, the no-signal baseline screen, the option cost correction (commit 82c184f8). triggers.json also answers the missing per-trigger inputs of T-4482. Read only; no production change. Test: `A written verdict per headline number: reproduced / not reproduced, with the query used.`. |
-| T-4492 | P1 - S1 · Release the corrected option cost and recompute the research figures (owner approval) | Claude | TODO | Commit 82c184f8 on develop: the research option cost scored large adverse moves as gains (87 losing moves in Oct-Dec). Not deployed. After the owner approves, deploy jobs and ideas; the nightly research job recomputes the forward records. Test: `After the next research night, no option-cost row shows a profit on a large adverse move; the strong-running-trend option figure on screen matches the new record.`. |
+| T-4492 | P1 - S1 · Release the corrected option cost and recompute the research figures (owner approval) | Claude | IN REVIEW; deployed 62a45877 12 Dec 12:10, post-deploy check passed; 62a45877 | Commit 82c184f8 on develop: the research option cost scored large adverse moves as gains (87 losing moves in Oct-Dec). Not deployed. After the owner approves, deploy jobs and ideas; the nightly research job recomputes the forward records. Test: `After the next research night, no option-cost row shows a profit on a large adverse move; the strong-running-trend option figure on screen matches the new record.`. Owner approved 12 Dec. Also added: rules graded against an option carry the cost model in their cache key (62a45877), else saved figures kept the old cost. Figures refresh over the coming research nights; verify after the Sunday-night run. |
 | T-4493 | P2 - S1 · Record the ranking score and neighbouring strikes at decision time | Claude | TODO | Oct-Dec study: ideas store no ranking score and neighbouring strikes are rarely recorded, so ranking versus chronological order and strike choice cannot be tested. Extend the existing idea record and option quote capture; no new service. Test: `A new idea after the change carries its score and rank, and quotes exist for the strikes one above and below from entry to exit.`. |
 | T-4494 | P2 - S3 · Research option cost charges one day of time decay for multi-day holds | Claude | TODO | core/backtest/research/grading.py option_cost_pct charges theta for one held session by default; trades held several days are charged too little. Pass the real number of sessions held. Test: `A 3-session option trade in the research record is charged about three sessions of theta.`. |
 | T-4495 | P2 - S1 · Results count one stock, side and day once | Claude | TODO | Oct-Dec study: 52% of closed option ideas shared day, stock and side with another idea (worst 17), so one move is counted many times in performance figures. Show both counts where results are summarised; do not add a limit on ideas. Test: `A day with three ideas on one stock and side shows as 3 ideas, 1 distinct position, in the performance read.`. |
@@ -249,7 +249,7 @@ Generated from the task database by `python scripts/tasks.py`; do not edit by ha
 | T-4489 | 2026-12-12 |  |  |  |
 | T-4490 | 2026-12-12 |  |  |  |
 | T-4491 | 2026-12-12 |  |  |  |
-| T-4492 | 2026-12-12 |  |  |  |
+| T-4492 | 2026-12-12 |  | 2026-12-12 |  |
 | T-4493 | 2026-12-12 |  |  |  |
 | T-4494 | 2026-12-12 |  |  |  |
 | T-4495 | 2026-12-12 |  |  |  |

@@ -8,22 +8,22 @@
 
 | Service | Commit | Set | Why |
 |---|---|---|---|
-| ai | `7fb540f8` | 12 Dec 06:38 IST | deploy/gate of 7fb540f8, check passed |
-| broker | `77e878e8` | 11 Dec 09:16 IST | deploy/gate of 77e878e8, check passed |
+| ai | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
+| broker | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
 | collector | `3a956072` | 11 Dec 07:46 IST | deploy collector 3a956072, check passed |
-| ideas | `d020478a` | 12 Dec 07:55 IST | deploy/gate of d020478a, check passed |
-| jobs | `d7381511` | 11 Dec 22:29 IST | deploy/gate of d7381511, check passed |
-| market-data | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
-| trades | `4c6c4292` | 11 Dec 20:06 IST | deploy/gate of 4c6c4292, check passed |
-| web | `f126d514` | 12 Dec 09:36 IST | deploy/gate of f126d514, check passed |
+| ideas | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
+| jobs | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
+| market-data | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
+| trades | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
+| web | `62a45877` | 12 Dec 12:09 IST | deploy/gate of 62a45877, check passed |
 
 **Last 5 releases** (`deploy-log.tsv`, newest first):
 
+- 12 Dec 12:09 IST · `62a45877` · deployed, check passed · T-4492
 - 12 Dec 09:36 IST · `f126d514` · deployed (web), check passed · web at f126d514; no ticket names this commit
 - 12 Dec 07:55 IST · `d020478a` · deployed (ideas,web), check passed · ideas,web at d020478a; no ticket names this commit
 - 12 Dec 07:14 IST · `ad436bc7` · deployed (ideas,web), check passed · T-4481
 - 12 Dec 06:38 IST · `7fb540f8` · deployed (ideas,ai), check passed · ideas,ai at 7fb540f8; no ticket names this commit
-- 12 Dec 05:12 IST · `11dd5c5b` · deployed (ai), check passed · ai at 11dd5c5b; no ticket names this commit
 <!-- status:live:end -->
 
 **Open P0/P1 tickets** (39):
