@@ -231,7 +231,7 @@ function pagesUsing(fact: Fact): string[] {
   const modAbs = fact.module ? path.join(ROOT, fact.module) : null;
   const names = [fact.function, ...(fact.also || [])].filter(Boolean) as string[];
   const compAbs = fact.component ? path.join(ROOT, fact.component) : null;
-  for (const [page, entry] of Object.entries(PAGES)) {
+  for (const page of Object.keys(PAGES)) {
     const uses = pageUses(entry);
     const got = modAbs ? uses.get(modAbs) : undefined;
     const byFunction = Boolean(got) && names.length > 0 && (got === 'ALL' || names.some(n => (got as Set<string>).has(n)));
@@ -244,6 +244,15 @@ function pagesUsing(fact: Fact): string[] {
 function legalPages(fact: Fact): Set<string> {
   const ok = new Set([fact.home.page]);
   for (const g of FACTS) if ((g.derived_from || []).includes(fact.id)) ok.add(g.home.page);
+  // a view the page itself embeds (Trades > Book holds the holdings page) is the same page: its base route is legal too
+  for (const home of [...ok]) {
+    const base = home.split('?')[0];
+    for (const page of Object.keys(PAGES)) {
+      if (page.split('?')[0] !== base || page === home) continue;
+      const [outer, inner] = home.includes('?') ? [page, home] : [home, page];
+      if (pageUses(PAGES[outer]).has(path.join(ROOT, PAGES[inner]))) { ok.add(page); ok.add(home); }
+    }
+  }
   return ok;
 }
 
