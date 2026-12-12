@@ -340,3 +340,53 @@ def test_the_watch_plan_follows_the_cash_price_target_one_then_the_stop_at_cost_
     assert [g[0] for g in watch_follow.walk(plan, [bar(0, 200.5, 197.9)], start, start + timedelta(minutes=5), close)] == ["STOP_HIT"]
     assert [g[0] for g in watch_follow.walk(plan, [bar(0, 200.5, 199.5)], start, start + timedelta(minutes=5), start + timedelta(minutes=1))] == ["TIME_EXIT"]
     assert watch_follow.walk(plan, bars, start, start, close) == []                                      # an unfinished minute counts for nothing
+
+
+# -- the stocks in the Drishti news (owner 12 Dec 2026) --------------------------------------------------------------
+
+def _news(pos, neg, neu=0):
+    return {"names": {"PAGEIND": {"counts": {"positive": pos, "negative": neg, "neutral": neu},
+                                  "newest_at": "2026-11-12T03:30:00+00:00"}}}
+
+
+def _news_run(store, body, at=None):
+    from ideas.ideas.option_lane import news_watch
+    at = at or _at(14, 35)
+    deps = _deps(store, at, {}, {})
+    win = fire.window(DAY, deps.params["option_lane"] | {"pick_candle_minutes": 5, "min_minutes_left": 15}, deps.schedule)
+    state = {"day": None, "at": None, "picks": {}, "noticed": set()}
+
+    async def fetch(symbols, days):
+        assert symbols == ["PAGEIND"] and days == 1
+        return body
+    first = asyncio.run(news_watch.run(deps, DAY, at, win, fetch=fetch, state=state))
+    again = asyncio.run(news_watch.run(deps, DAY, at, win, fetch=fetch, state=state))
+    return first, again, store.inbox.items(category="STOCK_IDEA")
+
+
+def test_a_stock_with_two_net_negative_stories_gets_a_news_watch_notice_at_once_once(store):
+    from ideas.ideas import paper_only
+    first, again, rows = _news_run(store, _news(0, 2))
+    assert (first, again) == (1, 0) and len(rows) == 1
+    pay = rows[0]["payload"]; plan = pay["detail"]["plan"]
+    assert pay["event_type"] == paper_only.WATCH_EVENT and plan["origin"] == "NEWS" and plan["trusted"] == "STRONG"
+    assert plan["side"] == "SELL" and plan["stop"] > plan["entry"] > plan["targets"][0]
+    assert "in the news (negative)" in rows[0]["title"] and "2 stories in the news, 0 positive, 2 negative" in rows[0]["message"]
+    assert rows[0]["title"].startswith(paper_only.WATCH_LABEL)
+
+
+def test_one_story_waits_for_the_price_to_agree_and_a_split_or_stale_read_gives_nothing(store):
+    assert _news_run(store, _news(1, 0))[0] == 0                       # one positive story, the price fell: no notice
+    assert _news_run(store, _news(0, 1))[0] == 1                       # one negative story and the price fell: confirmed
+    assert _news_run(store, _news(2, 2))[0] == 0                       # net nothing
+    stale = _news(0, 3); stale["names"]["PAGEIND"]["newest_at"] = "2026-11-11T09:00:00+00:00"   # before the previous close
+    assert _news_run(store, stale)[0] == 0
+
+
+def test_the_news_watch_notice_is_followed_like_a_shock_notice(store):
+    from ideas.ideas.option_lane import watch_follow
+    _news_run(store, _news(0, 2))
+    deps = _deps(store, _at(14, 40), {}, {})
+    asyncio.run(watch_follow.run(deps, DAY, _at(14, 40)))
+    kinds = {r["payload"]["event_type"] for r in store.inbox.items(category="STOCK_IDEA")}
+    assert "STOCK_WATCH" in kinds

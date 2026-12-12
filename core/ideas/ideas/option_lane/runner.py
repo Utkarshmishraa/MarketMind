@@ -44,7 +44,7 @@ import shared.session
 from ideas.clock import IST
 from ideas.ideas import my_strategies
 from ideas.ideas.option_lane import audit, check, contract as pick_contract, execution, fire, fire_context, open_cap, \
-    expansion_read, paper as lane_paper, qualify, qualify_read, record, refused_paper, rereads, shock_read, stages as st, watch, watch_follow
+    expansion_read, paper as lane_paper, qualify, news_watch, qualify_read, record, refused_paper, rereads, shock_read, stages as st, watch, watch_follow
 from ideas.ideas.option_lane.bar_levels import BAR_LEVELS as _BAR_LEVELS, bar_levels as read_bar_levels   # noqa: F401
 from ideas.ideas.option_lane.scenarios import lane as scenario_lane, registry
 from ideas.ideas.option_lane.types import LaneDeps, LaneResult
@@ -121,6 +121,10 @@ async def run_bar_close(at: datetime, deps: LaneDeps) -> list[LaneResult]:
         await watch_follow.run(deps, day, at)
     except Exception as exc:
         _log.error("stock_watch_follow_failed error=%s detail=%s", type(exc).__name__, exc)
+    try:   # owner 12 Dec 2026: the stocks the Drishti news names are watched beside the price scan (never stopping the lane)
+        await news_watch.run(deps, day, at, win)
+    except Exception as exc:
+        _log.error("news_watch_failed error=%s detail=%s", type(exc).__name__, exc)
     book = _book(deps.params)
     results = await _baseline_pass(at, deps, day, win, cfg, xcfg, book, began)
     if deps.alerted is not None and results:   # T-4012: the confirmation step starts now, beside the scenarios
