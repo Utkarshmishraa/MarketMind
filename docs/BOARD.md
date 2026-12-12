@@ -5,7 +5,7 @@
 Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full review; they stay in git history. Ticket numbers continue after T-4384, D-43 and R-118.
 
 <!-- status:start -->
-**Status at a glance** — generated 12 Dec 2026 09:25 IST (after `d020478a6`) by `python scripts/tasks.py`; do not edit by hand.
+**Status at a glance** — generated 12 Dec 2026 09:34 IST (after `8aa4098fd`) by `python scripts/tasks.py`; do not edit by hand.
 
 | Owner | IN PROGRESS | IN REVIEW | BLOCKED | TODO | DONE |
 |---|---|---|---|---|---|
@@ -126,7 +126,7 @@ Cleared on 11 Dec 2026 (owner): every earlier ticket was removed for one full re
 | T-4484 | P2 · [perf] read insights over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read insights 574.0 ms against its budget 500.0 ms (in-app timing, over budget for 17 min, 12 Dec 07:50 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4485 | P2 · [perf] read intelligence over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read intelligence 1484 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
 | T-4486 | P2 · [perf] read event-classes over budget | Claude | TODO | Auto-created by the host watchdog's dev perf capture: data read event-classes 2296 ms against its budget 500 ms (perf probe, over budget in 2 probes in a row, 12 Dec 09:03 IST; local-data/perf-probe/latest.json). Find the root cause; the lead closes this after a live check. |
-| T-4487 | P1 - Trades: fix gaps and empty middle column, merge Day review into the page, drop meaningless Open details | Codex | TODO | Owner 12 Dec: Trades Open shows details that make no sense, big gaps, left/right content with empty middle. Done already: targets+stop first, calendar card, Book tab. Open: remove or move irrelevant cards (see CODEX prompt docs/codex-prompt-2026-12-12.txt part C), fill/flow columns with no holes, merge Day review tab into History or Open. Test: `vitest trades tests + cleanup-check`. |
+| T-4487 | P1 - Trades: fix gaps and empty middle column, merge Day review into the page, drop meaningless Open details | Codex | TODO | Owner 12 Dec: Trades Open shows details that make no sense, big gaps, left/right content with empty middle. Done already: targets+stop first, calendar card, Book tab. Open: remove or move irrelevant cards (see CODEX prompt docs/codex-prompt-2026-12-12.txt part C), fill/flow columns with no holes, merge Day review tab into History or Open. Test: `vitest trades tests + cleanup-check`. Owner 12 Dec screenshot: NIFTY27FEBFUT selected shows option-leg and whole-book cards. Rule: one selected position => only cards about it; whole-book cards to Book/folded. See brief 'OWNER FINDING'. Same on Ideas pages (T-4480). |
 | T-4488 | P2 - Research: early-morning (first 30 min) trend check replaced by readings that do not refuse reversals | Codex | TODO | Owner 12 Dec: HCLTECH/TATAELXSI refused 09:20-09:25 by 15-min ADX/DI + NIFTY-since-open. Replay-test replacement (daily trend, prior-day levels, gap). Research and replay report only; do NOT change live alert gates without Claude review. Test: `report in ticket note`. |
 <!-- dates:start -->
 ## When each ticket changed status

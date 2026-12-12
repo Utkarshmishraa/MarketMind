@@ -88,6 +88,22 @@ I. T-4483  Re-test the news edge near the end of January (data then). Leave a da
 Never in this round: T-4395 (2027 holiday list, blocked until the NSE circular), anything in "Never touch".
 The perf tickets T-4394..T-4424 are separate; do them only after A-H.
 
+OWNER FINDING 12 Dec (screenshot of Trades > Open with NIFTY27FEBFUT selected) - applies to C (T-4487), F (T-4480)
+---------------------------------------------------------------------------------------------------------------
+"How is this information relevant to NIFTY27FEBFUT which I am holding?" Cards shown for a FUTURES position that
+are about OTHER things: "Breakeven and odds by expiry" (says there is no option leg), "What changed" listing
+NIFTY 15 Dec 26000/25700/25650 calls (other positions), "Portfolio risk" (3 option legs, BANKNIFTY/NIFTY rows,
+-Rs 1.66 L index grid), "Your day" (Not a trading session), "What if" with empty inputs, "Alerts on your trades".
+Rule to implement: when ONE position is selected, every card on the page is about THAT position only:
+  futures: targets+stop, position, carry/rollover (expiry date, days left, basis), margin and daily P and L,
+  what-if for THIS position (prefilled with a sensible move, not 0), alerts for THIS trade, the stock/index idea.
+  option leg: add breakeven/odds by expiry, time decay, IV.
+Whole-book cards (portfolio risk, what changed on other positions, advisories, your day) move to Trades > Book or a
+single folded "Rest of your book" card, never shown beside a futures position as if related. A card that has
+nothing to say for this position (no option leg, not a session) is NOT drawn (no empty-state cards on Open).
+The same test applies to the Ideas pages (owner: "same issue in idea pages"): each idea card shows only facts
+for that idea; wide whole-market blocks go to their one home page. Include in T-4480 findings.
+
 HAND-BACK (per ticket, as the standard brief says)
 --------------------------------------------------
 Root cause line, exact test files + counts, GUARDS PASSED <sha>, PRECHECK PASSED <sha>, CLEANUP PASSED, ticket set to
