@@ -3,7 +3,7 @@
 /* Owner 12 Dec 2026: the News page is one page of sections; a jump bar on top, each section as tall as its cards */
 .sections { min-height: 0; }
 .sections > section { min-height: 0; margin-bottom: var(--gap); }
-.jump { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--gap); }
+.jump { display: flex; flex-wrap: wrap; gap: var(--sp2); margin-bottom: var(--gap); }
 .jump a { padding: 0 var(--gap); border: 1px solid var(--line); border-radius: var(--r-control); color: var(--text); text-decoration: none; }
 
 /* the slim toolbar over the cards: one row at 1366, wraps on a phone (no sideways scroll) */

@@ -161,7 +161,7 @@ describe('T-2445 System tabs', () => {
     expect(redirectFor({view: 'services', kite_error: 'x'})).toBe('/system?kite_error=x');
     expect(redirectFor({view: 'accounts'})).toBe('/system?view=setup');
     expect(redirectFor({view: 'kite', kite_error: 'x'})).toBe('/system?view=setup&kite_error=x#kite');
-    expect(redirectFor({view: 'kite'})).toBeNull();
+    expect(redirectFor({view: 'kite'})).toBe('/system?view=setup#kite');
     expect(redirectFor({view: 'setup'})).toBeNull();
     expect(redirectFor({})).toBeNull();
     // each old address names a card its new page draws (the anchors the pages scroll to)

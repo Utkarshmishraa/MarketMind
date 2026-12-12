@@ -816,7 +816,7 @@ inventory test):
 
 | Surface | Pages / route modules | HTTP handlers | Domain owner |
 | --- | ---: | ---: | --- |
-| Web Next.js pages | 13 | — | web client views |
+| Web Next.js pages | 12 | — | web client views |
 | Web Next.js API | 0 pages | 11 across 8 route modules | same-origin controllers |
 | Server FastAPI | — | 70 declarations | Server |
 | Orchestrator FastAPI | — | 159 declarations | Orchestrator |
